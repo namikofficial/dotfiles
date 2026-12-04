@@ -59,3 +59,6 @@ external/waylandar-backend/__pycache__/
 external/waylandar-backend/cache_*.json
 .codegraph/
 nvim/tools/node_modules/
+
+# Personal shell aliases
+aliases.local.zsh

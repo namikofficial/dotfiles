@@ -35,12 +35,7 @@ claim against the tree instead of taking it on trust.
   `docs/SETUP_OWNERSHIP_AUDIT.md`.
 - Split the link ownership between `setup/bootstrap.sh` and
   `setup/normalize-links.sh`, which both write the same eleven paths.
-- Give the shell runtime bridges one owner: `setup/install-shell-runtime-bridges.sh`
-  links the same four `~/.local/bin` targets as the bootstrap.
-- Register the browser MCP server in Claude Code's user scope, or drop the
   entry that `setup/bootstrap.sh` links to `~/.claude/.mcp.json`.
-- Untrack `aliases.local.zsh` and ignore it: it is a personal overlay that
-  `zshrc` sources only when present.
 - Give `setup/test-local-models.sh` a headless mode, or keep it as the one
   manual suite: it needs a running `llama-server` and the downloaded models.
 - Keep the daemon configuration and its schema in step. The Rust schema in

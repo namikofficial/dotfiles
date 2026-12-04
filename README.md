@@ -4,7 +4,7 @@ This repository bootstraps an Arch + Hyprland workstation with reproducible shel
 
 ## Includes
 
-- `zshrc`, `aliases.zsh`, `aliases.local.zsh`, `SHELL_CHEATSHEET.md`
+- `zshrc`, `aliases.zsh`, optional ignored `aliases.local.zsh`, `SHELL_CHEATSHEET.md`
 - `tmux/tmux.conf` + `setup/install-tmux-plugins.sh` (TPM plugin sync)
 - `nvim/` Lua-based Neovim config managed in dotfiles
 - `atuin/config.toml` for consistent Atuin history UI/search defaults
