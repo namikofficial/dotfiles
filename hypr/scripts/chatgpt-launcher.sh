@@ -36,7 +36,7 @@ focus_existing() {
 
 chatgpt_binary="${CHATGPT_BINARY:-$HOME/.local/opt/chatgpt/ChatGPT}"
 if [ ! -x "$chatgpt_binary" ]; then
-  chatgpt_binary="$(command -v ChatGPT 2>/dev/null || true)"
+  chatgpt_binary="$(command -v ChatGPT 2>/dev/null || command -v chatgpt 2>/dev/null || true)"
 fi
 
 exec 9>"$lock_file"
