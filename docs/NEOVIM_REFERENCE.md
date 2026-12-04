@@ -213,7 +213,7 @@ nvimcheck                      # Custom health check script
 - `docs/LOCAL_DEVELOPER_WORKFLOW.md` — Post-upgrade verification
 - `SHELL_CHEATSHEET.md` — Quick reference
 - `ai/system/GLOBAL_SYSTEM.md` — Editor stack info
-- `setup/pacman-packages.txt` — Neovim package listing
+- `setup/package-profiles/development.txt` — Neovim and language tooling
 
 ---
 

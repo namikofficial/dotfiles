@@ -2,8 +2,6 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PACMAN_LIST="$SCRIPT_DIR/pacman-packages.txt"
-AUR_LIST="$SCRIPT_DIR/aur-packages.txt"
 NVIDIA_LIST="$SCRIPT_DIR/nvidia-packages.txt"
 WITH_AUR=0
 DRY_RUN=0
@@ -160,11 +158,9 @@ if ((${#PROFILES[@]})); then
       PROFILE_AUR_PACKAGES+=("${profile_aur[@]}")
     fi
   done
-else
-  mapfile -t BASE_PACKAGES < <(read_list "$PACMAN_LIST")
 fi
 if ((${#BASE_PACKAGES[@]} == 0)); then
-  echo "No pacman packages defined in $PACMAN_LIST" >&2
+  echo "No packages defined by the selected profiles" >&2
   exit 1
 fi
 
@@ -211,11 +207,7 @@ if ((WITH_AUR)); then
     exit 1
   fi
 
-  if ((${#PROFILE_AUR_PACKAGES[@]})); then
-    AUR_PACKAGES=("${PROFILE_AUR_PACKAGES[@]}")
-  else
-    mapfile -t AUR_PACKAGES < <(read_list "$AUR_LIST")
-  fi
+  AUR_PACKAGES=("${PROFILE_AUR_PACKAGES[@]}")
   if ((${#AUR_PACKAGES[@]} > 0)); then
     mapfile -t AUR_FILTERED < <(filter_aur_packages "${AUR_PACKAGES[@]}")
     if ((${#AUR_FILTERED[@]} > 0)); then

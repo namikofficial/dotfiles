@@ -1,6 +1,0 @@
-# GUI package manager with AUR support
-google-chrome
-visual-studio-code-bin
-wlogout
-usql
-localsend-bin|localsend-appimage

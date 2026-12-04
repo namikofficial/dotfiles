@@ -49,7 +49,7 @@ die() {
   exit 1
 }
 
-command -v godot >/dev/null 2>&1 || die "godot is not installed (setup/pacman-packages.txt)"
+command -v godot >/dev/null 2>&1 || die "godot is not installed (setup/install-packages.sh --profile game-development)"
 [ -x "$GODOT_JAVA_HOME/bin/javac" ] || die "no JDK at $GODOT_JAVA_HOME (install jdk17-openjdk)"
 SDKMANAGER="$ANDROID_SDK/cmdline-tools/latest/bin/sdkmanager"
 [ -x "$SDKMANAGER" ] || die "sdkmanager not found at $SDKMANAGER"

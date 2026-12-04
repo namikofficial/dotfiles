@@ -158,7 +158,6 @@ You can run package install via `sudo` too; the script now delegates AUR operati
   game-development, local-AI, virtualization, recovery, and optional-applications
   are added with repeated `--profile NAME` options (for example,
   `./setup/install-packages.sh --profile development --profile android`).
-- `setup/pacman-packages.txt`: compatibility manifest retained for older tooling.
 - NoxFlow's official shell runtime is managed by the desktop profile: `quickshell`,
   `qt6-imageformats`, `qt6-multimedia`, and `qt6-5compat`. Quickshell pulls
   `qt6-svg` as an Arch repository dependency.

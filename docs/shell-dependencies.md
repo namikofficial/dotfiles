@@ -3,7 +3,7 @@
 Required:
 
 - `quickshell`, Qt6 image formats/multimedia/5compat
-- `noxd` and `noxctl` built from this repository
+- `noxd` and `noxctl` built from this repository (`setup/bootstrap.sh --install-noxflow`)
 - Hyprland and its IPC socket
 - PipeWire/WirePlumber (`wpctl` or `pactl`)
 - iwd (`iwctl`)
@@ -13,9 +13,8 @@ Required:
 Optional:
 
 - `gcalcli` for the calendar adapter
-- `matugen` for wallpaper-derived palette generation
+- Wayle only for explicit safe mode; install with the recovery profile
 - `grim` and `notify-send` for capture/status feedback
-- Wayle only for explicit safe mode
 
-The package baseline is tracked in `setup/pacman-packages.txt`; no unrelated
-dotfiles or packages are added by this shell change.
+Package declarations are grouped in `setup/package-profiles/`; the normal
+workstation install selects `base` and `desktop`.

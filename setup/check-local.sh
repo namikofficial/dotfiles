@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run all local dotfiles checks before pushing or rebooting.
-# Requires: shellcheck, shfmt (in pacman-packages.txt)
+# Requires: shellcheck, shfmt (in the development package profile)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
