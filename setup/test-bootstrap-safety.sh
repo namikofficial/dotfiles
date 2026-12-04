@@ -18,6 +18,9 @@ set -uo pipefail
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 bootstrap="$repo_dir/setup/bootstrap.sh"
 rollback="$repo_dir/setup/rollback.sh"
+real_home="$HOME"
+cargo_home="${CARGO_HOME:-$real_home/.cargo}"
+rustup_home="${RUSTUP_HOME:-$real_home/.rustup}"
 
 failures=0
 
@@ -56,6 +59,7 @@ run_bootstrap() {
   local home="$1"
   shift
   HOME="$home" XDG_STATE_HOME="$home/.local/state" \
+    CARGO_HOME="$cargo_home" RUSTUP_HOME="$rustup_home" \
     bash "$bootstrap" "${install_flags[@]}" "$@"
 }
 
@@ -131,6 +135,22 @@ if [ -n "$manifest" ]; then
   HOME="$home" bash "$rollback" --manifest "$manifest" --dry-run >/dev/null 2>&1
   assert_eq 0 "$?" "rollback dry run succeeds"
 fi
+
+printf '== NoxFlow binary install and rollback ==\n'
+home="$tmp_root/noxflow-binaries"
+mkdir -p "$home"
+run_bootstrap "$home" --install-noxflow >/dev/null 2>&1
+code=$?
+assert_eq 0 "$code" "NoxFlow binary install succeeds"
+assert_true "noxd is installed executable" test -x "$home/.local/bin/noxd"
+assert_true "noxctl is installed executable" test -x "$home/.local/bin/noxctl"
+manifest="$(ls "$home"/.local/state/dotfiles/manifests/manifest-*.tsv 2>/dev/null | head -1)"
+assert_true "binary copies are recorded in the manifest" grep -q $'^copy\t.*/noxd\t' "$manifest"
+HOME="$home" bash "$rollback" --manifest "$manifest" >/dev/null 2>&1
+code=$?
+assert_eq 0 "$code" "NoxFlow binary rollback succeeds"
+assert_true "rollback removes installed noxd" test ! -e "$home/.local/bin/noxd"
+assert_true "rollback removes installed noxctl" test ! -e "$home/.local/bin/noxctl"
 
 printf '== unmanaged targets are preserved ==\n'
 
