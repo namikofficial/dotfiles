@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regression test for the local model root.
 #
-# The router defaulted to /home/namik/llama-models, which made the public
+# The router defaulted to an account-specific model directory, which made the public
 # repository unusable on any other account. The default is now derived from
 # the user's home directory, and an explicit LLAMA_MODEL_ROOT still wins.
 #

@@ -50,7 +50,7 @@ format comparison — not the claims in TASKS.md, commit messages, or plan docum
 | Escape closes it | **REAL** | `Launcher.qml:107` — `Keys.onEscapePressed: root.close()` |
 | Click outside closes | **REAL** | `Launcher.qml:61` — scrim TapHandler calls `root.close()` |
 | Repeated toggle safe | **REAL** | `Launcher.qml:687-689` — `toggle()` flips `launcherOpen` boolean |
-| 6 modes functional | **PARTIAL** | Apps (REAL: `buildAppResults()` returns scanned + defaults), Windows (REAL: `buildWindowResults()` returns hyprland windows), Commands (REAL: hardcoded list), Calc (PARTIAL: `new Function()` eval, sanitisation is minimal), Ask AI (REAL: XHR to llama-swap), Clipboard (REAL: shows clipboard history items) |
+| 6 modes functional | **PARTIAL** | Apps (REAL: `buildAppResults()` returns scanned + defaults), Windows (REAL: `buildWindowResults()` returns hyprland windows), Commands (REAL: hardcoded list), Calc (PARTIAL: `new Function()` eval, sanitisation is minimal), Ask AI (REAL: XHR to the configured local model endpoint), Clipboard (REAL: shows clipboard history items) |
 | App scanning works | **PARTIAL** | `Launcher.qml:419-429` — Shell command `find ... -name '*.desktop'` + grep parses. Works but fragile — icon lookup is hardcoded emoji map (lines 435-451). Fails silently if `.desktop` file format deviates. |
 | AI mode offline handling | **PARTIAL** | Shows "AI request failed (HTTP n)" on connection error. No retry, no fallback, no timeout display to user. |
 | Calculator mode sanitisation | **FRAGILE** | `Launcher.qml:582` — `new Function("return (" + sanitized + ")")()`. Sanitisation permits spaces, `.`, `/` in `eval`-context. |

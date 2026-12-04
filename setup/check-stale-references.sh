@@ -17,15 +17,58 @@ check_absent() {
   local pattern="$2"
   shift 2
   local tmp
+  local missing=0 path skip_next=0
+  # rg exits non-zero for both "no matches" and unreadable/missing paths.
+  # Validate the search roots first so a moved or misspelled input cannot
+  # turn a stale-reference check into a false pass.
+  for path in "$@"; do
+    if ((skip_next)); then
+      skip_next=0
+      continue
+    fi
+    case "$path" in
+      -g | -P | -e | -f | -t | -m | -A | -B | -C | -U | -F | -M | -d | -j | -w | -S | -r | -u | -x | -L)
+        skip_next=1
+        continue
+        ;;
+      -*) continue ;;
+    esac
+    if [[ ! -e "$path" ]]; then
+      printf 'FAIL  %s search path is missing: %s\n' "$label" "$path" >&2
+      missing=1
+    fi
+  done
+  if ((missing)); then
+    fail=1
+    return
+  fi
   tmp="$(mktemp)"
-  if rg -n -i "$pattern" "$@" >"$tmp" 2>/dev/null; then
+  local rg_status=0
+  rg -n -i "$pattern" "$@" >"$tmp" 2>/dev/null || rg_status=$?
+  if ((rg_status == 0)); then
     printf 'FAIL  stale %s references found\n' "$label"
     sed -n '1,80p' "$tmp"
     fail=1
-  else
+  elif ((rg_status == 1)); then
     printf 'OK    no stale %s references\n' "$label"
+  else
+    printf 'FAIL  %s reference search failed (rg exit %d)\n' "$label" "$rg_status" >&2
+    fail=1
   fi
   rm -f "$tmp"
+}
+
+check_required_file() {
+  local label="$1" file="$2" pattern="$3"
+  if [[ ! -f "$file" ]]; then
+    printf 'FAIL  required %s file is missing: %s\n' "$label" "$file" >&2
+    fail=1
+    return
+  fi
+  if ! rg -q "$pattern" "$file"; then
+    printf 'FAIL  %s is missing required marker: %s\n' "$file" "$pattern"
+    fail=1
+  fi
 }
 
 check_missing_executable() {
@@ -98,12 +141,7 @@ check_absent "superseded plan used as current guidance" \
 
 # The archive must state that it is not current, so an agent that lands there
 # does not follow it as a plan.
-if [ -f docs/archive/README.md ] && rg -q 'superseded|not current|history' docs/archive/README.md; then
-  printf 'OK    docs/archive/README.md marks the archive as historical\n'
-else
-  printf 'FAIL  docs/archive/README.md must say the archive is historical\n'
-  fail=1
-fi
+check_required_file "archive marker" docs/archive/README.md 'superseded|not current|history'
 
 section "VS Code SOPS Settings"
 vscode_settings="code/vscode-user-settings.json"

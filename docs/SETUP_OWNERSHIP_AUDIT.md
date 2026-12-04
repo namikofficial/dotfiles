@@ -111,7 +111,7 @@ tracked wlogout styles are `style.css` and `style-futuristic.css`.
 
 `~/.bashrc` is a symlink to the repository's `bashrc`. The MiniMax Code
 CLI appends its `PATH` entries to `~/.bashrc`, which lands in the
-checkout: that is how `/home/namik/.minimax/bin` ended up in a tracked
+checkout: that is how a personal `~/.minimax/bin` path ended up in a tracked
 file. The entries are now `$HOME`-based, but the hazard remains — any tool
 that appends to a symlinked rc file writes into the repository. The rc files
 should be copied rather than linked, or the tools should own their own

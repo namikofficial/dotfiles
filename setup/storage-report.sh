@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+home="${HOME:?HOME must be set}"
+roots=("$home/.cache/yay" "$home/.cache/pnpm" "$home/.cache/uv" "$home/.gradle/caches" "$home/.local/share/containers" "$home/.docker" "$home/.cache/Google" "$home/llama-models" "$home/.local/share/opencode")
+printf '%-12s %s\n' SIZE PATH
+for path in "${roots[@]}"; do
+  [[ -e "$path" ]] || continue
+  du -sh -- "$path" 2>/dev/null || true
+done
+printf '\nMaintenance commands (run only when wanted):\n'
+printf '  yay -Sc                 review and prune package caches\n'
+printf '  pnpm store prune        prune unused pnpm store entries\n'
+printf '  uv cache prune          prune uv cache\n'
+printf '  docker image prune      remove dangling images only\n'
+printf '  ./setup/maintenance.sh gradle|old-ai-runtimes\n'
+printf 'No databases, sessions, credentials, SDKs, model weights, or volumes are selected.\n'
