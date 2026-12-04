@@ -8,35 +8,16 @@ const __dirname = dirname(__filename);
 // NOXFLOW_ROOT is shell/noxflow (the project root for these tests)
 const NOXFLOW_ROOT = join(__dirname, "..");
 
-// ── NF-17: Clipboard copy must not introduce unsupported daemon action ──
-// ClipboardPanel.qml uses wl-copy directly for clipboard writes. The daemon
-// IPC contract has no clipboard_copy action. This test verifies the copy path
-// uses wl-copy and does NOT send clipboard_copy via runAction.
+// ClipboardPanel and ClipboardModel use Author Clipboard for data access.
 function testClipboardCopyContract() {
     const panel = readFileSync(join(NOXFLOW_ROOT, "surfaces/clipboard/ClipboardPanel.qml"), "utf8");
-
-    // Must use wl-copy for clipboard writes
-    if (!panel.includes("wl-copy")) {
-        throw new Error("ClipboardPanel must use wl-copy for clipboard writes");
-    }
-
-    // Must NOT send clipboard_copy action to daemon
-    if (panel.includes("runAction({") && panel.includes("clipboard_copy")) {
-        throw new Error("ClipboardPanel must not send clipboard_copy via runAction - use wl-copy instead");
-    }
-
-    // copyEntry function must exist and guard against empty entry
-    if (!panel.includes("function copyEntry(entry)")) {
-        throw new Error("ClipboardPanel must have copyEntry function");
-    }
-
-    // copyEntry must check for null/empty entry
+    const model = readFileSync(join(NOXFLOW_ROOT, "ClipboardModel.qml"), "utf8");
+    if (!model.includes('"author-clipboard-ctl", "history", "--json")) throw new Error("ClipboardModel must read Author Clipboard history");
+    if (!model.includes('"author-clipboard-ctl", "copy", String(id)')) throw new Error("ClipboardModel must copy by backend item ID");
+    if (!model.includes("contentType") || !model.includes("mimeType")) throw new Error("ClipboardModel must preserve image and MIME metadata");
     const copyEntryMatch = panel.match(/function copyEntry\(entry\)[\s\S]*?\{[\s\S]*?\}/);
-    if (!copyEntryMatch || !copyEntryMatch[0].includes("if (!entry || !entry.text)")) {
-        throw new Error("copyEntry must guard against null/empty entry");
-    }
-
-    console.log("  clipboard copy contract checks passed");
+    if (!copyEntryMatch || !copyEntryMatch[0].includes("clipModel.copyEntry(entry.id)")) throw new Error("ClipboardPanel must delegate copy to Author Clipboard");
+    console.log("  Author Clipboard integration checks passed");
 }
 
 // ── NF-20: QuickShare must use stable device ID, not array index ──
@@ -81,34 +62,12 @@ function testQuickShareStableIdentity() {
     console.log("  quick share stable identity checks passed");
 }
 
-// ── NF-17: ClipboardModel persistence and error handling ──
-// ClipboardModel must handle first-run (missing file), corrupt JSON, and
-// ensure directory exists before saving. Duplicate entries must not lose data.
+// ClipboardModel must remain a view of the backend, not a second store.
 function testClipboardModelPersistence() {
     const model = readFileSync(join(NOXFLOW_ROOT, "ClipboardModel.qml"), "utf8");
-
-    // Must have storagePath and storageDir
-    if (!model.includes("storagePath") || !model.includes("storageDir")) {
-        throw new Error("ClipboardModel must have storagePath and storageDir properties");
-    }
-
-    // addEntry must handle duplicate text by updating timestamp, not skipping
-    const addEntryMatch = model.match(/function addEntry[\s\S]*?\{[\s\S]*?\}/);
-    if (!addEntryMatch || !addEntryMatch[0].includes("timestamp = Date.now()")) {
-        throw new Error("ClipboardModel addEntry must update timestamp on duplicate");
-    }
-
-    // save() must use try/catch to avoid crashing on write errors
-    if (!model.includes("try {") || !model.includes("catch")) {
-        throw new Error("ClipboardModel save() must use try/catch for error handling");
-    }
-
-    // onLoadFailed must create directory, not silently fail
-    if (!model.includes("ensureDirProcess") || !model.includes("mkdir")) {
-        throw new Error("ClipboardModel must create storage directory on load failure");
-    }
-
-    console.log("  clipboard model persistence checks passed");
+    if (model.includes("clipboard.json") || model.includes("storagePath")) throw new Error("ClipboardModel must not maintain a second history store");
+    if (!model.includes('"author-clipboard-ctl", "clear"')) throw new Error("ClipboardModel clear must use Author Clipboard");
+    console.log("  single-backend clipboard checks passed");
 }
 
 console.log("testing clipboard and share contract...");
