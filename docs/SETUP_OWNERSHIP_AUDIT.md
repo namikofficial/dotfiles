@@ -173,7 +173,7 @@ The same gap existed for the daemon configuration: the daemon loads
 but only `setup/bootstrap-noxflow.sh` installed it. The bootstrap installs
 it now.
 
-## 16. Two files claim to be the NoxFlow configuration — open
+## 16. The NoxFlow configuration files have distinct roles — resolved
 
 `config/default.toml` says "Path: $XDG_CONFIG_HOME/noxflow/config.toml",
 and `configs/noxflow/config.toml` says "Canonical source:

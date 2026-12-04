@@ -6,7 +6,7 @@ tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 mkdir -p "$tmp_dir/home"
 
-HOME="$tmp_dir/home" bash "$repo_dir/setup/normalize-links.sh" >/dev/null
+HOME="$tmp_dir/home" bash "$repo_dir/setup/normalize-links.sh" >/dev/null 2>&1
 
 [[ "$(readlink -f "$tmp_dir/home/.config/dotfiles/repo")" == "$repo_dir" ]]
 [[ "$(readlink -f "$tmp_dir/home/.config/opencode/opencode.json")" == "$repo_dir/configs/opencode/opencode.local-llamacpp.json" ]]
