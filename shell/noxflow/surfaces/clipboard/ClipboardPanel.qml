@@ -56,6 +56,9 @@ Item {
                     Layout.fillWidth: true; Layout.alignment: Qt.AlignHCenter; visible: clipModel.count === 0
                     Layout.topMargin: Theme.Tokens.spacingXl }
 
+                Text { text: clipModel.error; color: Theme.Tokens.textMuted; font.pixelSize: Theme.Tokens.typographyBodySmall
+                    Layout.fillWidth: true; wrapMode: Text.Wrap; visible: clipModel.error !== "" }
+
                 // List
                 ListView {
                     id: list

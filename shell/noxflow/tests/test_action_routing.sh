@@ -69,10 +69,9 @@ if ! grep -Fq 'shellRoot.toggleLauncher' "$RADIAL"; then
     exit 1
 fi
 
-# Clipboard copy must still go through wl-copy so the runAction removal does
-# not regress the actual copy behaviour.
-if ! grep -Fq 'wl-copy' "$CLIPBOARD"; then
-    printf 'missing wl-copy call in %s\n' "$CLIPBOARD" >&2
+# Clipboard reads and writes must share the Author Clipboard history backend.
+if ! grep -Fq 'clipModel.copyEntry(entry.id)' "$CLIPBOARD"; then
+    printf 'missing Author Clipboard item copy in %s\n' "$CLIPBOARD" >&2
     exit 1
 fi
 

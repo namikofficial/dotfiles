@@ -217,11 +217,13 @@ done
 portal_interface_checks
 echo
 
-if pgrep -af 'wl-paste --type text --watch .*cliphist store' >/dev/null 2>&1; then
-  status_ok "clipboard text watcher running"
+if systemctl --user is-active author-clipboard-daemon >/dev/null 2>&1; then
+  status_ok "Author Clipboard service running"
+elif pgrep -af 'wl-paste --type text --watch .*cliphist store' >/dev/null 2>&1; then
+  status_ok "clipboard text recovery watcher running"
 else
-  status_warn "clipboard text watcher missing"
-  add_flag "CLIPBOARD text watcher not running"
+  status_warn "Author Clipboard and cliphist recovery watcher are unavailable"
+  add_flag "CLIPBOARD backend and recovery watcher not running"
 fi
 if pgrep -af 'wl-paste --type image --watch .*cliphist store' >/dev/null 2>&1; then
   status_ok "clipboard image watcher running"

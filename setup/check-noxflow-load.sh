@@ -33,10 +33,6 @@ if [[ ! -f "$config" ]]; then
   exit 1
 fi
 
-# The one benign warning: a first-run read of generated clipboard state.
-# See shell/noxflow/AGENTS.md.
-benign='ClipboardModel.qml.*Read of .*clipboard.json failed'
-
 # ── Live path: the systemd unit is already running ───────────────────────────
 # Restart it and judge the result from its own journal, so the screen never has
 # two shells at once.
@@ -97,8 +93,8 @@ if ! grep -q 'Configuration Loaded' <<<"$out"; then
 fi
 
 # A component that fails at instantiation after load still prints warnings.
-# Treat any scene WARN as a failure, with the documented first-run exception.
-violations="$(grep -E 'WARN' <<<"$out" | grep -vE "$benign" || true)"
+# Treat any scene WARN as a failure.
+violations="$(grep -E 'WARN' <<<"$out" || true)"
 if [[ -n "$violations" ]]; then
   echo "FAIL: the shell loaded but reported warnings:" >&2
   echo "$violations" | head -20 >&2

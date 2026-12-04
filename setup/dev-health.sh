@@ -234,12 +234,15 @@ for svc in wayle xdg-desktop-portal xdg-desktop-portal-hyprland xdg-desktop-port
   esac
 done
 
-if pgrep -af 'wl-paste --type text --watch .*cliphist store' >/dev/null 2>&1; then
-  ok "cliphist text watcher running"
-  record_json desktop_runtime "cliphist:text:running"
+if systemctl --user is-active author-clipboard-daemon >/dev/null 2>&1; then
+  ok "Author Clipboard service running"
+  record_json desktop_runtime "author_clipboard:running"
+elif pgrep -af 'wl-paste --type text --watch .*cliphist store' >/dev/null 2>&1; then
+  ok "cliphist text recovery watcher running"
+  record_json desktop_runtime "cliphist_recovery:running"
 else
-  warn "cliphist text watcher not detected"
-  record_json desktop_runtime "cliphist:text:missing"
+  warn "Author Clipboard and cliphist recovery watcher not detected"
+  record_json desktop_runtime "clipboard:missing"
 fi
 
 section "Local AI / RAG"
