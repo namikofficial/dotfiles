@@ -58,3 +58,5 @@ mpv
 easyeffects
 qpwgraph
 flatpak
+vulkan-tools
+vulkan-icd-loader

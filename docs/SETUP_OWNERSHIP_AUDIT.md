@@ -222,7 +222,8 @@ them. Two of them had been failing since the code they check moved on:
   stale side; it now requires the two core commands to exist and every
   command to be complete, without freezing the set.
 
-Eight suites now run in the gate's integration mode: keybind documentation,
+Eleven setup suites now run in the gate's integration mode: bootstrap safety,
+package profile and drift contracts, local model root, keybind documentation,
 MCP profile, node runtime bridge, pnpm runtime bridge, project resume,
 desktop launch, project profile and AI configuration.
 `setup/test-local-models.sh` stays manual: it needs `llama-server` and the

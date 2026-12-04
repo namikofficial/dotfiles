@@ -196,6 +196,7 @@ run_integration() {
   # exactly what an install recorded, and a path the repository does not own
   # is never deleted. Both run against a throwaway HOME.
   check "bootstrap safety" bash setup/test-bootstrap-safety.sh
+  check "package profiles and drift" bash setup/test-package-profiles.sh
   check "local model root" bash setup/test-llama-router-paths.sh
   # The standalone setup suites. They were never wired into anything, so a
   # stale expectation in one of them went unnoticed.
