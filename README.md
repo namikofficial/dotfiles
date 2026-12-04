@@ -109,6 +109,12 @@ Base installs leave the existing NVIDIA stack untouched. NVIDIA users can opt in
 ./setup/bootstrap.sh --install-packages --with-aur --with-nvidia
 ```
 
+To build and install the NoxFlow Rust binaries with rollback-manifest
+protection, add `--install-noxflow`. Add `--start-noxflow` to enable and start
+the daemon and shell after the links and binaries are installed. The older
+`bootstrap-noxflow.sh` and `install-noxflow-foundation.sh` commands remain as
+compatibility wrappers around this single owner.
+
 For the NoxOrigin workstation integration (without copying any secrets into
 dotfiles), run:
 

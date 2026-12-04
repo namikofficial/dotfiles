@@ -18,8 +18,8 @@ printf 'wayle\n' > "${XDG_STATE_HOME:-$HOME/.local/state}/noxflow/panel.engine"
 systemctl --user start wayle.service
 ```
 
-To restore this implementation, run `setup/install-noxflow-foundation.sh` or
-`setup/bootstrap-noxflow.sh`, then:
+To restore this implementation, run `setup/bootstrap.sh --install-noxflow` or
+the compatibility wrapper `setup/bootstrap-noxflow.sh`, then:
 
 ```sh
 shellctl reload
