@@ -2,6 +2,5 @@
 google-chrome
 visual-studio-code-bin
 wlogout
-avizo
 usql
 localsend-bin|localsend-appimage

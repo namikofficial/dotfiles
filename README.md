@@ -147,12 +147,18 @@ You can run package install via `sudo` too; the script now delegates AUR operati
 
 ## Package manifests
 
-- `setup/pacman-packages.txt`: official repository packages for the base workstation stack
-- NoxFlow's official shell runtime is managed by the base manifest: `quickshell`,
+- `setup/package-profiles/*.txt`: official repository package profiles; package
+  installation defaults to `base` + `desktop`, while development, Android,
+  game-development, local-AI, virtualization, recovery, and optional-applications
+  are added with repeated `--profile NAME` options (for example,
+  `./setup/install-packages.sh --profile development --profile android`).
+- `setup/pacman-packages.txt`: compatibility manifest retained for older tooling.
+- NoxFlow's official shell runtime is managed by the desktop profile: `quickshell`,
   `qt6-imageformats`, `qt6-multimedia`, and `qt6-5compat`. Quickshell pulls
   `qt6-svg` as an Arch repository dependency.
 - `setup/nvidia-packages.txt`: NVIDIA kernel/userspace acceleration stack
-- `setup/aur-packages.txt`: AUR packages (`google-chrome`, `wlogout`, `localsend`)
+- `setup/package-profiles/desktop-aur.txt`: desktop AUR packages. `--with-aur`
+  installs only the selected profile's AUR packages.
 - `setup/install-hypr-plugins.sh`: builds/installs `hyprexpo` locally and loads it when possible
 - `setup/install-godot-android.sh`: after `godot` and `jdk17-openjdk` are installed, adds the
   Android SDK packages Godot's export needs, sets the editor's Java/Android SDK paths, and

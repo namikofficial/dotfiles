@@ -1,0 +1,6 @@
+# Managed package profile: recovery
+timeshift
+restic
+smartmontools
+nvme-cli
+pacman-contrib

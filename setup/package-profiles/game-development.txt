@@ -1,0 +1,10 @@
+# Managed package profile: game-development
+godot
+jdk17-openjdk
+gamemode
+lib32-gamemode
+mangohud
+lib32-mangohud
+gamescope
+vulkan-tools
+vulkan-icd-loader

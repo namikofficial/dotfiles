@@ -10,9 +10,22 @@ DRY_RUN=0
 WITH_NVIDIA=0
 NONCONFIRM=0
 AS_USER="${SUDO_USER:-$USER}"
+PROFILES=(base desktop)
 
-for arg in "$@"; do
+while (($#)); do
+  arg="$1"
   case "$arg" in
+    --profile)
+      (($# >= 2)) || {
+        echo "--profile requires a name" >&2
+        exit 2
+      }
+      PROFILES+=("$2")
+      shift
+      ;;
+    --profile=*)
+      PROFILES+=("${arg#*=}")
+      ;;
     --with-aur) WITH_AUR=1 ;;
     --dry-run) DRY_RUN=1 ;;
     --with-nvidia) WITH_NVIDIA=1 ;;
@@ -20,10 +33,11 @@ for arg in "$@"; do
     --noconfirm) NONCONFIRM=1 ;;
     *)
       echo "Unknown option: $arg" >&2
-      echo "Usage: $0 [--with-aur] [--with-nvidia|--no-nvidia] [--noconfirm] [--dry-run]" >&2
+      echo "Usage: $0 [--profile NAME ...] [--with-aur] [--with-nvidia|--no-nvidia] [--noconfirm] [--dry-run]" >&2
       exit 1
       ;;
   esac
+  shift
 done
 
 read_list() {
@@ -123,7 +137,32 @@ filter_aur_packages() {
   fi
 }
 
-mapfile -t BASE_PACKAGES < <(read_list "$PACMAN_LIST")
+declare -a BASE_PACKAGES=() PROFILE_AUR_PACKAGES=()
+if ((${#PROFILES[@]})); then
+  declare -A seen_profiles=()
+  for profile in "${PROFILES[@]}"; do
+    [[ "$profile" =~ ^[a-z][a-z0-9-]*$ ]] || {
+      echo "Invalid profile: $profile" >&2
+      exit 2
+    }
+    [[ -z "${seen_profiles[$profile]:-}" ]] || continue
+    seen_profiles[$profile]=1
+    pacman_profile="$SCRIPT_DIR/package-profiles/$profile.txt"
+    aur_profile="$SCRIPT_DIR/package-profiles/$profile-aur.txt"
+    [[ -f "$pacman_profile" ]] || {
+      echo "Unknown or missing package profile: $profile" >&2
+      exit 2
+    }
+    mapfile -t profile_packages < <(read_list "$pacman_profile")
+    BASE_PACKAGES+=("${profile_packages[@]}")
+    if [[ -f "$aur_profile" ]]; then
+      mapfile -t profile_aur < <(read_list "$aur_profile")
+      PROFILE_AUR_PACKAGES+=("${profile_aur[@]}")
+    fi
+  done
+else
+  mapfile -t BASE_PACKAGES < <(read_list "$PACMAN_LIST")
+fi
 if ((${#BASE_PACKAGES[@]} == 0)); then
   echo "No pacman packages defined in $PACMAN_LIST" >&2
   exit 1
@@ -172,7 +211,11 @@ if ((WITH_AUR)); then
     exit 1
   fi
 
-  mapfile -t AUR_PACKAGES < <(read_list "$AUR_LIST")
+  if ((${#PROFILE_AUR_PACKAGES[@]})); then
+    AUR_PACKAGES=("${PROFILE_AUR_PACKAGES[@]}")
+  else
+    mapfile -t AUR_PACKAGES < <(read_list "$AUR_LIST")
+  fi
   if ((${#AUR_PACKAGES[@]} > 0)); then
     mapfile -t AUR_FILTERED < <(filter_aur_packages "${AUR_PACKAGES[@]}")
     if ((${#AUR_FILTERED[@]} > 0)); then

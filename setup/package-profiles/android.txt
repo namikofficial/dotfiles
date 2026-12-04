@@ -1,0 +1,4 @@
+# Managed package profile: android
+android-udev
+scrcpy
+jdk17-openjdk

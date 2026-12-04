@@ -1,0 +1,7 @@
+# Managed package profile: optional-applications
+obsidian
+rofi-calc
+fastfetch
+syncthing
+bleachbit
+ufw
