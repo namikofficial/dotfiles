@@ -23,9 +23,9 @@ owners, and `noxd.service` has two. The two installers also disagree about
 where the binaries come from (workspace build output versus `cargo install`),
 so a user who runs both ends up with whichever ran last, silently.
 
-## 2. Eleven paths have two link owners — open
+## 2. Shared link destinations have one active owner — partially resolved
 
-`setup/bootstrap.sh` and `setup/normalize-links.sh` both write:
+The overlap audit identified these duplicate destinations:
 
     ~/.cache/hypr/theme-colors-rofi.rasi
     ~/.config/hypr/hyprland.lua
@@ -38,10 +38,11 @@ so a user who runs both ends up with whichever ran last, silently.
     ~/.config/wayle/config.toml
     ~/.config/xdg-desktop-portal/hyprland-portals.conf
 
-They use different mechanisms — the bootstrap plans first, records a manifest
-and refuses to delete a path it does not own, while `normalize-links.sh`
-moves the old path aside to `<path>.bak.<stamp>` — so a run of one script
-reverts a decision the other made.
+Those destinations have been removed from `setup/normalize-links.sh`; the
+rollback-aware `setup/bootstrap.sh` is their sole writer. `normalize-links.sh`
+still owns distinct OpenCode/Pi links, shared skills, fontconfig, and the
+optional built `noxctl` link. The NoxFlow service and binary overlap described
+in section 1 remains open.
 
 ## 3. A retired Hyprland drop-in had two owners — resolved
 

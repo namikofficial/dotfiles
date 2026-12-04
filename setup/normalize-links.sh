@@ -46,14 +46,7 @@ force_copy() {
   echo "copy $dst <- $src"
 }
 
-force_link "$ROOT_DIR/hypr/hyprland.lua" "$HOME/.config/hypr/hyprland.lua"
-force_link "$ROOT_DIR/hypr/lib" "$HOME/.config/hypr/lib"
-force_link "$ROOT_DIR/hypr/monitor-layout.json" "$HOME/.config/hypr/monitor-layout.json"
-force_link "$ROOT_DIR/uwsm/env" "$HOME/.config/uwsm/env"
-force_link "$ROOT_DIR/wayle/config.toml" "$HOME/.config/wayle/config.toml"
 force_link "$ROOT_DIR/fontconfig/fonts.conf" "$HOME/.config/fontconfig/fonts.conf"
-force_link "$ROOT_DIR/uwsm/env-hyprland" "$HOME/.config/uwsm/env-hyprland"
-force_link "$ROOT_DIR/xdg-desktop-portal/hyprland-portals.conf" "$HOME/.config/xdg-desktop-portal/hyprland-portals.conf"
 force_link "$ROOT_DIR/configs/opencode/opencode.local-llamacpp.json" "$HOME/.config/opencode/opencode.json"
 force_link "$ROOT_DIR/configs/pi/models.json" "$HOME/.pi/agent/models.json"
 
@@ -67,8 +60,6 @@ force_link "$ROOT_DIR/configs/opencode/cli.json" "$HOME/.config/opencode/cli.jso
 force_link "$ROOT_DIR/configs/opencode/plugins/quota-v2" "$HOME/.config/opencode/plugins/quota-v2"
 force_link "$ROOT_DIR/configs/opencode/plugins/linux-notify" "$HOME/.config/opencode/plugins/linux-notify"
 force_link "$ROOT_DIR/configs/opencode/opencode-quota/quota-toast.json" "$HOME/.config/opencode/opencode-quota/quota-toast.json"
-force_link "$HOME/.cache/hypr/theme-colors-rofi.rasi" "$HOME/.config/rofi/theme-colors-rofi.rasi" runtime
-force_copy "$ROOT_DIR/mime/mimeapps.list" "$HOME/.config/mimeapps.list"
 
 # ~/.local/bin/noxctl was a 3.4 MB *copy* of the cargo build output, so it
 # silently drifted: the copy was rebuilt on a different day than target/release

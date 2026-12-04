@@ -30,12 +30,12 @@ claim against the tree instead of taking it on trust.
 
 - Give each installed unit a single installer. `setup/bootstrap.sh`,
   `setup/bootstrap-noxflow.sh` and `setup/install-noxflow-foundation.sh`
-  all link `noxflow-shell.service` and `noxflow-fallback.service`, and the
-  last two both link `noxd.service`. See
+  still overlap on NoxFlow units and binaries. See
   `docs/SETUP_OWNERSHIP_AUDIT.md`.
-- Split the link ownership between `setup/bootstrap.sh` and
-  `setup/normalize-links.sh`, which both write the same eleven paths.
-  entry that `setup/bootstrap.sh` links to `~/.claude/.mcp.json`.
+- Finish consolidating `setup/bootstrap.sh` and `setup/normalize-links.sh`;
+  duplicate Hyprland, UWSM, Wayle, portal, Rofi palette, and MIME targets have
+  been removed from the normalizer, while the remaining unique paths still
+  need ownership documented.
 - Give `setup/test-local-models.sh` a headless mode, or keep it as the one
   manual suite: it needs a running `llama-server` and the downloaded models.
 - Keep the daemon configuration and its schema in step. The Rust schema in
