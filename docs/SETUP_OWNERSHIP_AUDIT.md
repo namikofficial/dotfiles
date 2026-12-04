@@ -19,8 +19,9 @@ that prove it and states whether it is open or already resolved.
   with `cargo install --path` (`:10`).
 
 `setup/bootstrap.sh` is now the only writer and uses the install manifest to
-record binary copies and preserve previous targets. The two older entrypoints
-are compatibility wrappers that delegate to it; the activate-on-completion
+record binary copies and preserve previous targets. `--noxflow-only` limits
+planning to NoxFlow runtime paths, so the compatibility wrappers do not
+silently install unrelated workstation links. The activate-on-completion
 behavior is requested by `bootstrap-noxflow.sh` through explicit flags.
 
 ## 2. Shared link destinations have one active owner — partially resolved
@@ -41,8 +42,7 @@ The overlap audit identified these duplicate destinations:
 Those destinations have been removed from `setup/normalize-links.sh`; the
 rollback-aware `setup/bootstrap.sh` is their sole writer. `normalize-links.sh`
 still owns distinct OpenCode/Pi links, shared skills, fontconfig, and the
-optional built `noxctl` link. The NoxFlow service and binary overlap described
-in section 1 remains open.
+optional built `noxctl` link.
 
 ## 3. A retired Hyprland drop-in had two owners — resolved
 

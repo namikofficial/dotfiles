@@ -4,5 +4,5 @@
 set -euo pipefail
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 exec "$repo_dir/setup/bootstrap.sh" \
-  --install-noxflow --no-ssh-config \
+  --noxflow-only --install-noxflow --no-ssh-config \
   --no-zsh-plugins --no-tmux-plugins --no-local-ai "$@"

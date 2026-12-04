@@ -83,6 +83,20 @@ assert_eq 0 "$code" "dry run with the default option set exits successfully"
 assert_eq 0 "$(find "$home" -mindepth 1 | wc -l | tr -d ' ')" \
   "dry run with the default option set creates nothing under HOME"
 
+home="$tmp_root/dry-noxflow-only"
+mkdir -p "$home"
+out="$(HOME="$home" XDG_STATE_HOME="$home/.local/state" \
+  bash "$bootstrap" --noxflow-only --dry-run --no-local-ai 2>&1)"
+code=$?
+assert_eq 0 "$code" "NoxFlow-only dry run exits successfully"
+assert_eq 0 "$(find "$home" -mindepth 1 | wc -l | tr -d ' ')" \
+  "NoxFlow-only dry run creates nothing under HOME"
+if grep -q '.zshrc\|nvim\|opencode' <<<"$out"; then
+  fail "NoxFlow-only dry run excludes unrelated workstation links"
+else
+  ok "NoxFlow-only dry run excludes unrelated workstation links"
+fi
+
 printf '== install and manifest ==\n'
 
 home="$tmp_root/install"
@@ -139,13 +153,22 @@ fi
 printf '== NoxFlow binary install and rollback ==\n'
 home="$tmp_root/noxflow-binaries"
 mkdir -p "$home"
-run_bootstrap "$home" --install-noxflow >/dev/null 2>&1
+run_bootstrap "$home" --noxflow-only --install-noxflow >/dev/null 2>&1
 code=$?
-assert_eq 0 "$code" "NoxFlow binary install succeeds"
+assert_eq 0 "$code" "scoped NoxFlow install succeeds"
 assert_true "noxd is installed executable" test -x "$home/.local/bin/noxd"
 assert_true "noxctl is installed executable" test -x "$home/.local/bin/noxctl"
+assert_true "NoxFlow launcher is linked" test -L "$home/.local/bin/noxflow-shell"
+assert_true "NoxFlow shell is linked" test -L "$home/.config/noxflow/shell"
+assert_true "NoxFlow units are linked" test -L "$home/.config/systemd/user/noxflow-shell.service"
+assert_true "scoped install leaves unrelated zsh configuration untouched" test ! -e "$home/.zshrc"
 manifest="$(ls "$home"/.local/state/dotfiles/manifests/manifest-*.tsv 2>/dev/null | head -1)"
 assert_true "binary copies are recorded in the manifest" grep -q $'^copy\t.*/noxd\t' "$manifest"
+if grep -q '.zshrc' "$manifest"; then
+  fail "unrelated zsh configuration is absent from the manifest"
+else
+  ok "unrelated zsh configuration is absent from the manifest"
+fi
 HOME="$home" bash "$rollback" --manifest "$manifest" >/dev/null 2>&1
 code=$?
 assert_eq 0 "$code" "NoxFlow binary rollback succeeds"

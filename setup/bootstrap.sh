@@ -33,6 +33,7 @@ INSTALL_HYPR_PLUGINS=0
 INSTALL_SSH_CONFIG=1
 INSTALL_NOXFLOW=0
 START_NOXFLOW=0
+NOXFLOW_ONLY=0
 STAMP="$(date +%Y%m%d-%H%M%S)"
 
 # The manifest records every path this run touches so 'setup/rollback.sh'
@@ -49,6 +50,7 @@ Usage: $0 [options]
   --install-packages   Run setup/install-packages.sh after linking
   --install-noxflow    Build and install noxd/noxctl through the rollback-aware manifest
   --start-noxflow      Enable and start noxd and NoxFlow after installation
+  --noxflow-only       Limit the manifest to NoxFlow runtime paths
   --no-ssh-config      Do not install the repository-managed ~/.ssh/config
   --with-aur           Include AUR packages (requires yay)
   --with-nvidia        Opt in to repo-managed NVIDIA package installation
@@ -82,6 +84,7 @@ while (($#)); do
       INSTALL_NOXFLOW=1
       START_NOXFLOW=1
       ;;
+    --noxflow-only) NOXFLOW_ONLY=1 ;;
     --no-ssh-config) INSTALL_SSH_CONFIG=0 ;;
     --with-aur) WITH_AUR=1 ;;
     --with-nvidia) WITH_NVIDIA="--with-nvidia" ;;
@@ -133,8 +136,26 @@ plan_add() {
   PLAN_DSTS+=("$3")
 }
 
+noxflow_target() {
+  case "$1" in
+    "$HOME/.local/bin/noxd"|"$HOME/.local/bin/noxctl"|"$HOME/.local/bin/noxflow-shell"|\
+    "$HOME/.config/noxflow/shell"|"$HOME/.config/noxflow/config.toml"|\
+    "$HOME/.config/noxflow/profiles"|"$HOME/.config/systemd/user/noxd.service"|\
+    "$HOME/.config/systemd/user/noxflow-shell.service"|\
+    "$HOME/.config/systemd/user/noxflow-fallback.service"|\
+    "$HOME/.config/systemd/user/noxflow-session-optional.service"|\
+    "$HOME/.config/systemd/user/localsend.service"|\
+    "$HOME/.config/hypr/scripts") return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 plan_link() {
   local source="$1" target="$2"
+
+  if ((NOXFLOW_ONLY)) && ! noxflow_target "$target"; then
+    return 0
+  fi
 
   if [ ! -e "$source" ] && [ ! -L "$source" ]; then
     echo "Missing source: $source" >&2
@@ -147,6 +168,10 @@ plan_link() {
 plan_copy() {
   local source="$1" target="$2"
 
+  if ((NOXFLOW_ONLY)) && ! noxflow_target "$target"; then
+    return 0
+  fi
+
   if [ ! -e "$source" ] && [ ! -L "$source" ]; then
     echo "Missing source: $source" >&2
     exit 1
@@ -158,6 +183,9 @@ plan_copy() {
 # A runtime link points at a file a daemon regenerates (a theme cache entry),
 # so the source is allowed to be absent at plan time.
 plan_runtime_link() {
+  if ((NOXFLOW_ONLY)) && ! noxflow_target "$2"; then
+    return 0
+  fi
   plan_add runtime "$1" "$2"
 }
 
@@ -483,7 +511,7 @@ done
 # The obsolete managed drop-in discarded the GPU that env-hyprland selects.
 # Removing it is recorded so a rollback can put the symlink back.
 legacy_gpu_override="$HOME/.config/systemd/user/wayland-wm@hyprland.desktop.service.d/10-aq-drm-devices.conf"
-if [ -L "$legacy_gpu_override" ]; then
+if ((!NOXFLOW_ONLY)) && [ -L "$legacy_gpu_override" ]; then
   previous_link="$(readlink "$legacy_gpu_override" || true)"
   if ((DRY_RUN)); then
     echo "[dry-run] rm '$legacy_gpu_override'"
@@ -494,7 +522,7 @@ if [ -L "$legacy_gpu_override" ]; then
   fi
 fi
 
-if ((! DRY_RUN)) && command -v luac >/dev/null 2>&1; then
+if ((!NOXFLOW_ONLY && ! DRY_RUN)) && command -v luac >/dev/null 2>&1; then
   "$REPO_DIR/hypr/scripts/hypr-validate.sh" "$REPO_DIR/hypr/hyprland.lua"
 fi
 
@@ -512,7 +540,7 @@ if ((START_NOXFLOW)); then
   fi
 fi
 
-if ((RUN_PACKAGES)); then
+if ((!NOXFLOW_ONLY && RUN_PACKAGES)); then
   cmd=("$SCRIPT_DIR/install-packages.sh")
   ((WITH_AUR)) && cmd+=(--with-aur)
   [ -n "$WITH_NVIDIA" ] && cmd+=("$WITH_NVIDIA")
@@ -523,25 +551,25 @@ fi
 # SSH config is owned by this repository. It is installed on every bootstrap
 # because ~/.ssh/config is the one file that silently changes behaviour
 # everywhere: a missing alias fails at the worst moment rather than loudly.
-if ((INSTALL_SSH_CONFIG)); then
+if ((!NOXFLOW_ONLY && INSTALL_SSH_CONFIG)); then
   cmd=("$SCRIPT_DIR/install-ssh-config.sh")
   ((DRY_RUN)) && cmd+=(--dry-run)
   "${cmd[@]}"
 fi
 
-if ((INSTALL_ZSH_PLUGINS)); then
+if ((!NOXFLOW_ONLY && INSTALL_ZSH_PLUGINS)); then
   cmd=("$SCRIPT_DIR/install-zsh-plugins.sh")
   ((DRY_RUN)) && cmd+=(--dry-run)
   "${cmd[@]}"
 fi
 
-if ((INSTALL_TMUX_PLUGINS)); then
+if ((!NOXFLOW_ONLY && INSTALL_TMUX_PLUGINS)); then
   cmd=("$SCRIPT_DIR/install-tmux-plugins.sh")
   ((DRY_RUN)) && cmd+=(--dry-run)
   "${cmd[@]}"
 fi
 
-if ((SET_DEFAULT_SHELL)); then
+if ((!NOXFLOW_ONLY && SET_DEFAULT_SHELL)); then
   zsh_path="$(command -v zsh || true)"
   if [ -z "$zsh_path" ]; then
     echo "Cannot set the default shell: zsh is not installed." >&2
