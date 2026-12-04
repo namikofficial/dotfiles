@@ -23,15 +23,21 @@ PORT="${LLAMA_ROUTER_PORT:-8080}"
 HOST="${LLAMA_ROUTER_HOST:-127.0.0.1}"
 MODEL_ROOT="${LLAMA_MODEL_ROOT:-$HOME/llama-models}"
 PRESET="${LLAMA_ROUTER_PRESET:-$HOME/.config/llama-router/models.ini}"
+INCLUDE_EXPERIMENTAL="${LLAMA_ROUTER_EXPERIMENTAL:-0}"
 
 usage() {
   sed -n '3,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 render_preset() {
+  local -a args=()
+  if [[ "$INCLUDE_EXPERIMENTAL" == 1 ]]; then
+    args+=(--include-experimental)
+  fi
   python3 "$SCRIPT_DIR/render-preset.py" \
     --model-root "$MODEL_ROOT" \
-    --output "$PRESET"
+    --output "$PRESET" \
+    "${args[@]}"
 }
 
 router_health() {

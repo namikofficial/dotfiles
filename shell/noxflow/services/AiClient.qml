@@ -21,7 +21,7 @@ QtObject {
     // Defaults exist so the client is usable before noxd subscribes. They are
     // overwritten by the daemon's settings as soon as getSettings returns.
     property string endpoint: "http://127.0.0.1:8080/v1/chat/completions"
-    property string model: "qwen3-4b-local"
+    property string model: "qwen35-4b-224k"
     property string provider: "openai-compatible"
 
     property bool configuredFromDaemon: false

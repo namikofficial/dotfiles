@@ -1,5 +1,4 @@
-// ClipboardPanel — right-side clipboard history drawer. SUPER+V.
-// Keyboard-navigable list of recent clipboard entries with copy/delete/clear.
+// ClipboardPanel — Author Clipboard history drawer. SUPER+V.
 
 import QtQuick
 import QtQuick.Controls
@@ -25,7 +24,7 @@ Item {
 
     Connections {
         target: lifecycle
-        function onOpened() { list.positionViewAtBeginning(); }
+        function onOpened() { clipModel.refresh(); list.positionViewAtBeginning(); }
     }
 
     FocusScope {
@@ -85,19 +84,16 @@ Item {
                                 Text { text: root.preview(modelData.text); color: Theme.Tokens.textPrimary; font.pixelSize: Theme.Tokens.typographyBodyMedium; elide: Text.ElideRight; Layout.fillWidth: true }
                                 Text { text: root.timeLabel(modelData.timestamp); color: Theme.Tokens.textMuted; font.pixelSize: Theme.Tokens.typographyLabelSmall }
                             }
-                            Components.IconButton { iconText: "\uF12C"; accessibleName: "Delete entry"; visible: list.currentIndex === index
-                                onClicked: clipModel.removeEntry(modelData.id) }
                         }
 
                         TapHandler { onTapped: { list.currentIndex = index; root.copyEntry(modelData); } }
                         HoverHandler { onHoveredChanged: { if (hovered) list.currentIndex = index; } cursorShape: Qt.PointingHandCursor }
                     }
 
-                    // Keyboard: up/down move, enter copies, delete removes
+                    // Keyboard: up/down move and enter copies through Author Clipboard.
                     Keys.onUpPressed: list.currentIndex = Math.max(0, list.currentIndex - 1)
                     Keys.onDownPressed: list.currentIndex = Math.min(clipModel.count - 1, list.currentIndex + 1)
                     Keys.onReturnPressed: { if (list.currentIndex >= 0 && list.currentIndex < clipModel.history.length) root.copyEntry(clipModel.history[list.currentIndex]); }
-                    Keys.onDeletePressed: { if (list.currentIndex >= 0 && list.currentIndex < clipModel.history.length) clipModel.removeEntry(clipModel.history[list.currentIndex].id); }
 
                     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                 }
@@ -112,32 +108,9 @@ Item {
     }
     function timeLabel(ts) { return clipModel.formatTime ? clipModel.formatTime(ts) : ""; }
 
-    // ── Copy to clipboard via wl-copy (detached, no shell session) ──
-    // Avoid duplicate process races by checking running state before each copy.
-    property Components.Command copyProcess: Components.Command {
-        label: "Copy clipboard entry"
-        onExited: function(code) {
-            copyRunning = false;
-            // Surface a wl-copy failure instead of only clearing the spinner.
-            if (code !== 0) copyError = root.copyProcess.failureText();
-        }
-    }
-    property string copyError: ""
-    property bool copyRunning: false
-
     function copyEntry(entry) {
-        if (!entry || !entry.text) return;
-        if (copyRunning) {
-            console.warn("clipboard: copy already in progress, ignoring duplicate request");
-            return;
-        }
-        // wl-copy reads the entry from stdin; the text is passed as a
-        // string arg to sh -c to avoid injection.
-        copyRunning = true;
-        copyProcess.run(["sh", "-c", "printf %s \"$1\" | wl-copy --type text/plain", "clipboard-panel", String(entry.text)]);
-        // Clipboard copy is fully shell-local: wl-copy owns the actual write
-        // and the daemon does not own a clipboard provider. There is no typed
-        // `clipboard_copy` action in the IPC contract, so do not send one.
+        if (!entry || !entry.id) return;
+        clipModel.copyEntry(entry.id);
     }
 
     function toggle() { lifecycle.toggle(); }

@@ -356,7 +356,7 @@ daemon → setting_updated { key, value }
 | `bar.mode` | string | `"normal"` | `normal`, `compact`, `auto-hide` |
 | `ai.provider` | string | `"local"` | non-empty |
 | `ai.endpoint` | string | `"http://127.0.0.1:8080/v1"` | valid URL |
-| `ai.model` | string | `"qwen3-4b-local"` | non-empty |
+| `ai.model` | string | `"qwen35-4b-224k"` | non-empty; must match a configured router lane |
 | `calendar.sync_enabled` | bool | `false` | boolean |
 | `island.enabled` | bool | `true` | boolean |
 | `animation.speed` | f64 | `1.0` | 0.0–2.0 |

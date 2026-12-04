@@ -60,9 +60,7 @@
 #   qwen35-9b-160k    strongest reasoning that still fits at 160K
 #   qwen36-35b-400k   the only lane that holds a 400K session
 #
-# A/B only (each costs roughly 4x the context of the base model and did not
-# beat it on the hard eval):
-#   omnicoder-9b-96k, qwopus-9b-96k, maestro-9b-16k, ling-tiny-64k
+# Experimental A/B lanes are kept in models.experimental.ini.template.
 
 version = 1
 
@@ -86,7 +84,3 @@ qwen36-35b-131k | chat/qwen3.6-35b/Qwen3.6-35B-A3B-UD-IQ2_XXS.gguf | 131072 | n-
 qwen35-4b-224k | chat/qwen3.5-4b/Qwen3.5-4B-Q4_K_M.gguf | 229376 |
 qwen35-4b-288k | chat/qwen3.5-4b/Qwen3.5-4B-UD-IQ3_XXS.gguf | 294912 |
 qwen35-9b-160k | chat/qwen3.5-9b/Qwen3.5-9B-UD-IQ3_XXS.gguf | 163840 |
-omnicoder-9b-96k | chat/omnicoder-9b/omnicoder-9b-q3_k_m.gguf | 98304 |
-qwopus-9b-96k | chat/qwopus-9b-coder/Qwopus3.5-9B-coder-Exp-Q3_K_M.gguf | 98304 |
-maestro-9b-16k | chat/maestro-9b/Maestro-2-9B-Preview-Q4_K_M.gguf | 16384 |
-ling-tiny-64k | chat/ling-tiny/Ling-3.0-tiny-sft-agentic-Q4_K_M.gguf | 65536 |

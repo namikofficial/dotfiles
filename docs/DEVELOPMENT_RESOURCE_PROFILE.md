@@ -87,7 +87,10 @@ llama-router stop
 ```
 
 The router is llama.cpp in router mode, serving the agentic-coding lanes
-defined in `system/llama-router/models.ini.template`. Two properties of it are
+defined in `system/llama-router/models.ini.template`. Production Qwen lane IDs
+are shared with NoxFlow, Pi, and OpenCode. Optional A/B lanes live in
+`models.experimental.ini.template` and are excluded by default. To include them
+for one render/start, set `LLAMA_ROUTER_EXPERIMENTAL=1`. Two properties of it are
 load-bearing on this hardware and must not be changed casually:
 
 - It runs with `--models-max 1`. The llama.cpp default keeps four models

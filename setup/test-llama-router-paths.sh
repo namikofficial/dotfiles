@@ -54,7 +54,7 @@ fi
 printf '== the renderer honours the default and the override ==\n'
 
 # One lane is enough: the renderer skips lanes whose GGUF is missing.
-lane_rel='chat/ling-tiny/Ling-3.0-tiny-sft-agentic-Q4_K_M.gguf'
+lane_rel='chat/qwen3.5-4b/Qwen3.5-4B-Q4_K_M.gguf'
 
 fake_home="$tmp_root/home"
 mkdir -p "$fake_home/llama-models/$(dirname "$lane_rel")"

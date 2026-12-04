@@ -29,6 +29,7 @@ DEFAULT_OUTPUT = Path(
         str(Path.home() / ".config" / "llama-router" / "models.ini"),
     )
 )
+EXPERIMENTAL_TEMPLATE = HERE / "models.experimental.ini.template"
 
 SHARED_MARKER = "# lane-id | path | ctx-size | extra args"
 
@@ -83,6 +84,11 @@ def main() -> int:
     parser.add_argument("--model-root", default=str(DEFAULT_MODEL_ROOT))
     parser.add_argument("--output", default=str(DEFAULT_OUTPUT))
     parser.add_argument("--template", default=str(TEMPLATE))
+    parser.add_argument(
+        "--include-experimental",
+        action="store_true",
+        help="append optional experimental lanes to the production lane table",
+    )
     parser.add_argument("--print", dest="print_only", action="store_true")
     args = parser.parse_args()
 
@@ -92,8 +98,15 @@ def main() -> int:
         return 1
 
     try:
+        template_text = template_path.read_text(encoding="utf-8")
+        if args.include_experimental:
+            if not EXPERIMENTAL_TEMPLATE.is_file():
+                print(f"missing experimental template: {EXPERIMENTAL_TEMPLATE}", file=sys.stderr)
+                return 1
+            experimental_text = EXPERIMENTAL_TEMPLATE.read_text(encoding="utf-8")
+            template_text += "\n" + experimental_text.partition(SHARED_MARKER)[2]
         rendered, present = render(
-            Path(args.model_root), template_path.read_text(encoding="utf-8")
+            Path(args.model_root), template_text
         )
     except ValueError as exc:
         print(f"template error: {exc}", file=sys.stderr)

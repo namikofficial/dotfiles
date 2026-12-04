@@ -338,7 +338,7 @@ impl Default for AiConfig {
             enabled: true,
             provider: "local".into(),
             endpoint: "http://127.0.0.1:8080/v1".into(),
-            model: "qwen3-4b-local".into(),
+            model: "qwen35-4b-224k".into(),
             fallback_provider: "cerebras".into(),
             temperature: 0.7,
             max_tokens: 4096,

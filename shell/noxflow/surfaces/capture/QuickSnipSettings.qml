@@ -10,7 +10,7 @@ QtObject {
     readonly property string ocrLanguage: Quickshell.env("NOXFLOW_OCR_LANG") || "eng"
     readonly property string searchEngine: Quickshell.env("NOXFLOW_SEARCH_ENGINE") || "google"
     readonly property string aiEndpoint: Quickshell.env("NOXFLOW_AI_ENDPOINT") || "http://127.0.0.1:8080/v1/chat/completions"
-    readonly property string aiModel: Quickshell.env("NOXFLOW_AI_MODEL") || "qwen3-4b-local"
+    readonly property string aiModel: Quickshell.env("NOXFLOW_AI_MODEL") || "qwen35-4b-224k"
     readonly property int aiThreshold: parseInt(Quickshell.env("NOXFLOW_AI_THRESHOLD"), 10) || 15
     readonly property bool autoCopy: Quickshell.env("NOXFLOW_OCR_AUTOCOPY") === "1"
     readonly property bool autoSave: Quickshell.env("NOXFLOW_OCR_AUTOSAVE") === "1"

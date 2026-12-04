@@ -1,0 +1,6 @@
+# Optional experimental lanes. Not rendered unless --include-experimental is passed.
+# lane-id | path | ctx-size | extra args
+omnicoder-9b-96k | chat/omnicoder-9b/omnicoder-9b-q3_k_m.gguf | 98304 |
+qwopus-9b-96k | chat/qwopus-9b-coder/Qwopus3.5-9B-coder-Exp-Q3_K_M.gguf | 98304 |
+maestro-9b-16k | chat/maestro-9b/Maestro-2-9B-Preview-Q4_K_M.gguf | 16384 |
+ling-tiny-64k | chat/ling-tiny/Ling-3.0-tiny-sft-agentic-Q4_K_M.gguf | 65536 |

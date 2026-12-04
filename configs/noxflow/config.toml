@@ -24,7 +24,7 @@ reduced_motion = false
 [ai]
 provider = "local"
 endpoint = "http://127.0.0.1:8080/v1"
-model = "qwen3-4b-local"
+model = "qwen35-4b-224k"
 
 [brightness]
 minimum = 1
