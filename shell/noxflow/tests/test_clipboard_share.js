@@ -12,7 +12,7 @@ const NOXFLOW_ROOT = join(__dirname, "..");
 function testClipboardCopyContract() {
     const panel = readFileSync(join(NOXFLOW_ROOT, "surfaces/clipboard/ClipboardPanel.qml"), "utf8");
     const model = readFileSync(join(NOXFLOW_ROOT, "ClipboardModel.qml"), "utf8");
-    if (!model.includes('"author-clipboard-ctl", "history", "--json")) throw new Error("ClipboardModel must read Author Clipboard history");
+    if (!model.includes('"author-clipboard-ctl", "history", "--json"')) throw new Error("ClipboardModel must read Author Clipboard history");
     if (!model.includes('"author-clipboard-ctl", "copy", String(id)')) throw new Error("ClipboardModel must copy by backend item ID");
     if (!model.includes("contentType") || !model.includes("mimeType")) throw new Error("ClipboardModel must preserve image and MIME metadata");
     const copyEntryMatch = panel.match(/function copyEntry\(entry\)[\s\S]*?\{[\s\S]*?\}/);
