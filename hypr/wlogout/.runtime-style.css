@@ -57,8 +57,8 @@ button:hover {
 }
 
 #shutdown {
-  background-color: rgba(228,4,38, 0.3);
-  border-color: #e40426;
+  background-color: rgba(241,35,50, 0.3);
+  border-color: #f12332;
   background-image: url("/usr/share/wlogout/icons/shutdown.png");
 }
 
@@ -68,21 +68,21 @@ button:hover {
 
 /* Generated palette overrides. */
 window {
-  background-color: rgba(0,0,0, 0.90);
-  background-image: linear-gradient(rgba(0,0,0, 0.80), rgba(0,0,0, 0.80)), url("/home/namik/Pictures/wallpaper/handpicked/4k/44. wallhaven-ogjo5m_1920x1080.jpg"); background-size: cover; background-position: center;
+  background-color: rgba(3,4,3, 0.90);
+  background-image: linear-gradient(rgba(3,4,3, 0.80), rgba(3,4,3, 0.80)), url("/home/namik/Pictures/wallpaper/handpicked/1080p/42. wallhaven-n65epw_1920x1080.jpg"); background-size: cover; background-position: center;
 }
 
 button {
   color: #f2f2f2;
-  background-color: rgba(6,13,16, 0.94);
-  border-color: rgba(47,143,158, 0.66);
+  background-color: rgba(31,28,17, 0.94);
+  border-color: rgba(79,139,149, 0.66);
 }
 
 button:hover,
 button:focus,
 button:active {
-  background-color: rgba(0,1,2, 0.98);
-  border-color: #0097b5;
+  background-color: rgba(12,9,3, 0.98);
+  border-color: #0092a7;
 }
 
 #firmware {
