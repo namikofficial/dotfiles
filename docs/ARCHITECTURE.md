@@ -17,6 +17,8 @@ authoritative operating instructions.
 | Wallpaper/theme compiler | `nox-theme.py` | `hypr/scripts/nox-theme.py` |
 | Theme adapters | `theme-sync.sh` and hook directory | generated files under `$XDG_CACHE_HOME`/`$HOME/.cache` |
 | Fallback shell | Wayle | explicit safe-mode only; never co-runs with NoxFlow |
+| Clipboard history | Author Clipboard daemon and `author-clipboard-ctl` | NoxFlow adapts backend JSON; cliphist watchers are startup recovery only |
+| Package installation | `setup/install-packages.sh` | base + desktop by default; specialty profiles are opt-in |
 
 ## Shell composition
 
