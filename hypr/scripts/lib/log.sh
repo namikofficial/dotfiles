@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# shellcheck source=hypr/scripts/lib/dotfiles-root.sh
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/dotfiles-root.sh"
+
 NOTIF_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/hypr/notif"
 EVENTS_FILE="$NOTIF_DIR/events.jsonl"
 STATE_FILE="$NOTIF_DIR/state.json"
 MAX_EVENTS="${HYPR_NOTIF_MAX_EVENTS:-160}"
-LOG_DIR="${NOXFLOW_LOG_DIR:-$HOME/Documents/code/dotfiles/logs/hypr}"
+LOG_DIR="${NOXFLOW_LOG_DIR:-$DOTFILES_ROOT/logs/hypr}"
 
 notif_init() {
   mkdir -p "$NOTIF_DIR" "$LOG_DIR"

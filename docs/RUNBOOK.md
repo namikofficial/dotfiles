@@ -5,15 +5,15 @@ Use this when you want one clean apply/verify flow with persistent logs.
 ## 3 Commands Only
 
 ```bash
-sudo ~/Documents/code/dotfiles/setup/pre-reboot-apply.sh
+sudo ./setup/pre-reboot-apply.sh
 sudo reboot
-~/Documents/code/dotfiles/setup/post-reboot-verify.sh
+./setup/post-reboot-verify.sh
 ```
 
 ## One-time Safety Setup (recommended)
 
 ```bash
-sudo ~/Documents/code/dotfiles/setup/configure-timeshift.sh
+sudo ./setup/configure-timeshift.sh
 ```
 
 This enables daily Timeshift automation and keeps only the latest 5 daily snapshots.

@@ -18,6 +18,7 @@ grim
 slurp
 swappy
 satty
+swayosd
 wf-recorder
 tesseract
 tesseract-data-eng

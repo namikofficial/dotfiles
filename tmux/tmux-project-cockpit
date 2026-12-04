@@ -2,6 +2,8 @@
 set -Eeuo pipefail
 
 start_dir="${1:-$PWD}"
+script_path="$(readlink -f -- "${BASH_SOURCE[0]}")"
+repo_root="$(cd "$(dirname "$script_path")/.." && pwd)"
 roots=("$HOME/Documents/code" "$HOME/dev")
 choices=()
 for root in "${roots[@]}"; do
@@ -37,7 +39,7 @@ case "$action" in
     git -C "$selected" status -sb; read -r
     ;;
   logs*)
-    log_script="${DOTFILES_HOME:-$HOME/Documents/code/dotfiles}/hypr/scripts/project-logs.sh"
+    log_script="$repo_root/hypr/scripts/project-logs.sh"
     if [[ -x "$log_script" ]]; then exec "$log_script" "$selected"; fi
     git -C "$selected" --no-pager log --oneline -n 40; read -r
     ;;

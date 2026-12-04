@@ -13,6 +13,8 @@ import "../../CommandHistory.js" as CommandHistory
 
 Item {
     id: root
+
+    readonly property string dotfilesRoot: Quickshell.env("NOXFLOW_DOTFILES_ROOT") || ""
     required property var noxd
     required property var hyprland
     property var clipboardModel: null
@@ -492,7 +494,8 @@ Item {
     function scanProjects() {
         if (projectScanner.running || projectScanStarted) return
         projectScanStarted = true
-        projectScanner.run([Quickshell.env("HOME") + "/Documents/code/dotfiles/setup/project-profile.sh", "list-json"])
+        if (!root.dotfilesRoot) return;
+        projectScanner.run([root.dotfilesRoot + "/setup/project-profile.sh", "list-json"])
     }
     function iconSource(item) {
         // launcher.sh resolves most icons to files; load those directly. The
@@ -783,8 +786,8 @@ Item {
         case "project_action":
             if (!item.actionParams || !item.actionParams.id
                     || ["edit", "shell", "tmux"].indexOf(item.actionParams.command) < 0) return
-            Quickshell.execDetached([Quickshell.env("HOME")
-                + "/Documents/code/dotfiles/setup/project-profile.sh",
+            if (!root.dotfilesRoot) return
+            Quickshell.execDetached([root.dotfilesRoot + "/setup/project-profile.sh",
                 String(item.actionParams.command), String(item.actionParams.id)])
             recordRecentCommand(item)
             lifecycle.requestClose("action")

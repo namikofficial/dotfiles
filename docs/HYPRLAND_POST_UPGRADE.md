@@ -17,7 +17,7 @@ Here `0.54.3` is the upstream Hyprland version. The `-3 -> -4` suffix is the Arc
 ## Verify
 
 ```sh
-~/Documents/code/dotfiles/setup/post-reboot-verify.sh
+./setup/post-reboot-verify.sh
 ~/.config/hypr/scripts/compositor-facts.sh
 ```
 

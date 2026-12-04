@@ -28,11 +28,18 @@ jq -e '([.instructions[]] | any(contains("NOXORIGIN_SYSTEM.md"))) | not' "$openc
 jq -e '([.instructions[]] | any(contains("worker_contract.md"))) | not' "$opencode" >/dev/null
 jq -e '([.instructions[] | select(contains("quality_contract.md") or contains("verification_policy.md"))] | length) == 2' "$opencode" >/dev/null
 while IFS= read -r instruction; do
+  case "$instruction" in
+    '~/.config/dotfiles/repo/'*) instruction="$root/${instruction#'~/.config/dotfiles/repo/'}" ;;
+    '~/'*) instruction="$HOME/${instruction#'~/'}" ;;
+  esac
   [ -f "$instruction" ] || {
     printf 'missing instruction file: %s\n' "$instruction" >&2
     exit 1
   }
 done < <(jq -r '.instructions[]' "$opencode")
+! rg -q '/home/[A-Za-z0-9_-]+/' "$opencode"
+rg -q 'force_link "\$ROOT_DIR" "\$HOME/.config/dotfiles/repo"' "$root/setup/normalize-links.sh"
+rg -q 'plugins/tmux-tools.*\.config/opencode/plugins/tmux-tools' "$root/setup/normalize-links.sh"
 jq -e '(([.agent.build.permission.subagent | to_entries[] | select(.key != "*") | .key]) - (.agent | keys)) == []' "$opencode" >/dev/null
 jq -e '([.agent | to_entries[] | select(.key != "general") | .value]) | (all(.[]; ((.description // "") | length) > 0)) and (all(.[]; ((.model // "") | length) > 0))' "$opencode" >/dev/null
 jq -e '([.agent[] | select(.mode == "subagent") | .prompt] | all(contains("worker_contract.md")))' "$opencode" >/dev/null

@@ -42,7 +42,7 @@
 - Explorer toggle: `<leader>e`
 - Choose OpenCode or Codex: `<leader>aa`
 - Open LazyGit: `<leader>gg`
-- Main config: `~/Documents/code/dotfiles/nvim/init.lua`
+- Main config: `~/.config/nvim/init.lua`
 
 ## Handy Aliases
 - Disk usage in current dir: `duh`
@@ -123,7 +123,7 @@
 - New/attach named session: `tns work`
 - Sessionizer picker: `tms`
 - List sessions: `tls`
-- Reload tmux config from `~/Documents/code/dotfiles/tmux/tmux.conf`: `treload` (or `prefix r`)
+- Reload the managed tmux config: `treload` (or `prefix r`)
 - tmux keys: `prefix ?` help · `prefix F` hint-copy · `prefix C-f` fzf menu · `prefix \` menus · `prefix g` lazygit · `prefix t` scratch shell
 - Kill session: `tk work`
 - Kill tmux server: `tka`

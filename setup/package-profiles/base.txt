@@ -15,7 +15,7 @@ zsh-completions
 zsh-history-substring-search
 zsh-syntax-highlighting
 jq
-tealdeer
+tldr
 navi
 git
 git-lfs

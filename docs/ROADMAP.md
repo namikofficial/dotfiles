@@ -28,24 +28,21 @@ claim against the tree instead of taking it on trust.
 
 ## P2 — source-of-truth cleanup
 
-- Add rollback coverage for NoxFlow binary replacement and verify the two
-  compatibility wrappers' no-start and start behavior. The shared owner is
-  now `setup/bootstrap.sh`; see `docs/SETUP_OWNERSHIP_AUDIT.md`.
-- Finish consolidating `setup/bootstrap.sh` and `setup/normalize-links.sh`;
-  duplicate Hyprland, UWSM, Wayle, portal, Rofi palette, and MIME targets have
-  been removed from the normalizer, while the remaining unique paths still
-  need ownership documented.
-- Give `setup/test-local-models.sh` a headless mode, or keep it as the one
-  manual suite: it needs a running `llama-server` and the downloaded models.
 - Keep the daemon configuration and its schema in step. The Rust schema in
   `core/noxflow-config` is authoritative; `config/default.toml` documents
   it and `configs/noxflow/config.toml` is the installed instance, and both
   are checked by `core/noxflow-config/tests/repository_config.rs`. A new
   setting belongs in the schema first.
-- Introduce a machine-readable service-ownership matrix and package profiles.
 - Extend keybind generation to cover the remaining non-Lua helper bindings and
   conflict checks.
-- Archive obsolete shell plans after the migration milestones above land.
+
+## P3 — workstation portability
+
+- Remove the checkout-specific absolute paths from the canonical OpenCode
+  configuration after replacing them with a verified portable install path.
+- Review remaining `~/Documents/code/dotfiles` examples in shell startup,
+  cheatsheets, and historical records; current runtime paths are resolved from
+  the installed NoxFlow launcher or managed links.
 
 ## Verification still required
 

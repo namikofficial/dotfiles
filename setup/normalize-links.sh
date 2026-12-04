@@ -47,8 +47,12 @@ force_copy() {
 }
 
 force_link "$ROOT_DIR/fontconfig/fonts.conf" "$HOME/.config/fontconfig/fonts.conf"
+force_link "$ROOT_DIR" "$HOME/.config/dotfiles/repo"
 force_link "$ROOT_DIR/configs/opencode/opencode.local-llamacpp.json" "$HOME/.config/opencode/opencode.json"
 force_link "$ROOT_DIR/configs/pi/models.json" "$HOME/.pi/agent/models.json"
+force_link "$ROOT_DIR/configs/opencode/skills" "$HOME/.config/opencode/skills"
+force_link "$ROOT_DIR/configs/opencode/plugins/tmux-tools" "$HOME/.config/opencode/plugins/tmux-tools"
+force_link "$ROOT_DIR/configs/opencode/plugins/safety-guards" "$HOME/.config/opencode/plugins/safety-guards"
 
 # Official Expo skills are installed once in the shared user skill directory.
 for skill in expo-overview expo-native-ui expo-router expo-data-fetching expo-dev-client expo-upgrade; do
@@ -60,19 +64,6 @@ force_link "$ROOT_DIR/configs/opencode/cli.json" "$HOME/.config/opencode/cli.jso
 force_link "$ROOT_DIR/configs/opencode/plugins/quota-v2" "$HOME/.config/opencode/plugins/quota-v2"
 force_link "$ROOT_DIR/configs/opencode/plugins/linux-notify" "$HOME/.config/opencode/plugins/linux-notify"
 force_link "$ROOT_DIR/configs/opencode/opencode-quota/quota-toast.json" "$HOME/.config/opencode/opencode-quota/quota-toast.json"
-
-# ~/.local/bin/noxctl was a 3.4 MB *copy* of the cargo build output, so it
-# silently drifted: the copy was rebuilt on a different day than target/release
-# and neither the gate nor any check noticed. Link it instead.
-#
-# Skipped when the binary has not been built yet — a dangling symlink is worse
-# than a stale copy, and `cargo build --release -p noxctl` fixes it.
-if [[ -x "$ROOT_DIR/target/release/noxctl" ]]; then
-  force_link "$ROOT_DIR/target/release/noxctl" "$HOME/.local/bin/noxctl"
-else
-  echo "skip ~/.local/bin/noxctl: target/release/noxctl not built" >&2
-  echo "  fix: cargo build --release --manifest-path cli/noxctl/Cargo.toml" >&2
-fi
 
 # The managed DRM override was retired. DRM selection belongs to
 # uwsm/env-hyprland, which exports AQ_DRM_DEVICES; a drop-in that pins the

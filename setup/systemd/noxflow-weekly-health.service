@@ -4,4 +4,4 @@ After=graphical-session.target
 
 [Service]
 Type=oneshot
-ExecStart=%h/Documents/code/dotfiles/setup/weekly-health-check.sh
+ExecStart=%h/.local/bin/weekly-health-check

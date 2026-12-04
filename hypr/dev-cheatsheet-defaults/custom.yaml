@@ -9,20 +9,20 @@ entries:
   - key: Dev health
     description: run fast local developer readiness check
     copy: dev-health
-    source: ~/Documents/code/dotfiles/setup/dev-health.sh
+    source: ~/.local/bin/dev-health
     tags: [daily]
   - key: Deep health
     description: run full workstation health log
     copy: dev-health --full
-    source: ~/Documents/code/dotfiles/setup/dev-health.sh
+    source: ~/.local/bin/dev-health
   - key: Stale guard
     description: check for retired stack references in docs/scripts
     copy: dotfiles-stale-check
-    source: ~/Documents/code/dotfiles/setup/check-stale-references.sh
+    source: ~/.local/bin/dotfiles-stale-check
   - key: Project profiles
     description: show known project paths and git state
     copy: project-profile status
-    source: ~/Documents/code/dotfiles/setup/project-profile.sh
+    source: ~/.local/bin/project-profile
     tags: [daily]
   - key: Recover desktop
     description: open desktop recovery menu

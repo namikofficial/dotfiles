@@ -51,7 +51,7 @@ QtObject {
         return s + "/noxflow";
     }
     readonly property string cachePath: stateDir + "/calendar.json"
-    readonly property string syncScript: Quickshell.env("HOME") + "/Documents/code/dotfiles/external/waylandar-backend/sync.py"
+    readonly property string syncScript: (Quickshell.env("NOXFLOW_DOTFILES_ROOT") || "") + "/external/waylandar-backend/sync.py"
     readonly property int syncInterval: 300000  // 5 min
     readonly property int staleThreshold: syncInterval * 2  // 10 min
 

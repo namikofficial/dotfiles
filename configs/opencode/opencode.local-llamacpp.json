@@ -149,10 +149,10 @@
     ]
   },
   "instructions": [
-    "/home/namik/Documents/code/dotfiles/ai/system/GLOBAL_SYSTEM.md",
-    "/home/namik/Documents/code/dotfiles/configs/opencode/instructions/quality_contract.md",
-    "/home/namik/Documents/code/dotfiles/configs/opencode/instructions/verification_policy.md",
-    "/home/namik/Documents/code/dotfiles/configs/opencode/instructions/shell_strategy.md"
+    "~/.config/dotfiles/repo/ai/system/GLOBAL_SYSTEM.md",
+    "~/.config/dotfiles/repo/configs/opencode/instructions/quality_contract.md",
+    "~/.config/dotfiles/repo/configs/opencode/instructions/verification_policy.md",
+    "~/.config/dotfiles/repo/configs/opencode/instructions/shell_strategy.md"
   ],
   "permissions": [
     {
@@ -201,8 +201,9 @@
       "maestro": {
         "type": "local",
         "command": [
-          "/home/namik/Documents/code/dotfiles/configs/opencode/mcp-scoped.sh",
-          "maestro"
+          "/usr/bin/bash",
+          "-c",
+          "exec \"$HOME/.config/dotfiles/repo/configs/opencode/mcp-scoped.sh\" maestro"
         ],
         "environment": {
           "NOXFLOW_MCP_PROFILE": "mobile"
@@ -215,8 +216,9 @@
       "browser": {
         "type": "local",
         "command": [
-          "/home/namik/Documents/code/dotfiles/configs/opencode/mcp-scoped.sh",
-          "browser"
+          "/usr/bin/bash",
+          "-c",
+          "exec \"$HOME/.config/dotfiles/repo/configs/opencode/mcp-scoped.sh\" browser"
         ],
         "environment": {
           "NOXFLOW_MCP_PROFILE": "web"
@@ -229,7 +231,7 @@
     }
   },
   "skills": [
-    "/home/namik/Documents/code/dotfiles/configs/opencode/skills"
+    "~/.config/opencode/skills"
   ],
   "commands": {
     "fix": {
@@ -239,7 +241,7 @@
     },
     "ui": {
       "description": "Implement a focused UI change using the project UI contract.",
-      "template": "Handle this UI outcome: $ARGUMENTS\n\nFor Expo work, use the official Expo skills when relevant. If this is NoxOrigin mobile work, first read /home/namik/Documents/code/dotfiles/ai/system/NOXORIGIN_SYSTEM.md. Inspect existing screens, states, tokens, and owner components; make the smallest coherent change; verify on the affected native target where available; report untested targets explicitly.",
+      "template": "Handle this UI outcome: $ARGUMENTS\n\nFor Expo work, use the official Expo skills when relevant. If this is NoxOrigin mobile work, first read ~/.config/dotfiles/repo/ai/system/NOXORIGIN_SYSTEM.md. Inspect existing screens, states, tokens, and owner components; make the smallest coherent change; verify on the affected native target where available; report untested targets explicitly.",
       "agent": "build"
     },
     "capture-eval": {
@@ -255,7 +257,7 @@
   },
   "plugins": [
     {
-      "package": "/home/namik/Documents/code/dotfiles/configs/opencode/plugins/tmux-tools",
+      "package": "./plugins/tmux-tools",
       "options": {
         "socketName": "nox",
         "sharedSessions": [
@@ -263,7 +265,7 @@
         ]
       }
     },
-    "/home/namik/Documents/code/dotfiles/configs/opencode/plugins/safety-guards"
+    "./plugins/safety-guards"
   ],
   "tool_output": {
     "max_lines": 500,
@@ -333,7 +335,7 @@
         "skill": "allow",
         "subagent": "deny"
       },
-      "prompt": "Read /home/namik/Documents/code/dotfiles/configs/opencode/instructions/worker_contract.md and follow it. Answer one bounded repository question. Inspect only relevant files, callers, tests, and history. Do not modify files or launch children. Return concise findings with file:line evidence, uncertainty, and the next useful action."
+      "prompt": "Read ~/.config/dotfiles/repo/configs/opencode/instructions/worker_contract.md and follow it. Answer one bounded repository question. Inspect only relevant files, callers, tests, and history. Do not modify files or launch children. Return concise findings with file:line evidence, uncertainty, and the next useful action."
     },
     "explore-m2.5": {
       "description": "Cheaper MiniMax M2.5 explorer for straightforward repository search and mapping.",
@@ -346,7 +348,7 @@
         "skill": "allow",
         "subagent": "deny"
       },
-      "prompt": "Read /home/namik/Documents/code/dotfiles/configs/opencode/instructions/worker_contract.md and follow it. Answer one narrow repository question. Use targeted search and relevant files only. Do not modify files or launch children. Return concise findings with file:line evidence and uncertainty."
+      "prompt": "Read ~/.config/dotfiles/repo/configs/opencode/instructions/worker_contract.md and follow it. Answer one narrow repository question. Use targeted search and relevant files only. Do not modify files or launch children. Return concise findings with file:line evidence and uncertainty."
     },
     "worker-m2.7": {
       "description": "MiniMax M2.7 implementation worker.",
@@ -358,7 +360,7 @@
         "skill": "allow",
         "subagent": "deny"
       },
-      "prompt": "Read /home/namik/Documents/code/dotfiles/configs/opencode/instructions/worker_contract.md and follow it. Complete the assigned implementation end to end. Stay within the stated scope, preserve unrelated work, use relevant tools and skills, run proportional validation, inspect the diff, and return files changed, checks, blockers, and assumptions. Do not launch children, commit, or push."
+      "prompt": "Read ~/.config/dotfiles/repo/configs/opencode/instructions/worker_contract.md and follow it. Complete the assigned implementation end to end. Stay within the stated scope, preserve unrelated work, use relevant tools and skills, run proportional validation, inspect the diff, and return files changed, checks, blockers, and assumptions. Do not launch children, commit, or push."
     },
     "worker-m3": {
       "description": "MiniMax M3 implementation worker for larger or harder bounded tasks.",
@@ -370,7 +372,7 @@
         "skill": "allow",
         "subagent": "deny"
       },
-      "prompt": "Read /home/namik/Documents/code/dotfiles/configs/opencode/instructions/worker_contract.md and follow it. Complete the assigned implementation end to end. Stay within the stated scope, preserve unrelated work, use relevant tools and skills, run proportional validation, inspect the diff, and return files changed, checks, blockers, and assumptions. Do not launch children, commit, or push."
+      "prompt": "Read ~/.config/dotfiles/repo/configs/opencode/instructions/worker_contract.md and follow it. Complete the assigned implementation end to end. Stay within the stated scope, preserve unrelated work, use relevant tools and skills, run proportional validation, inspect the diff, and return files changed, checks, blockers, and assumptions. Do not launch children, commit, or push."
     },
     "worker-m3.1": {
       "description": "MiniMax M3.1 Flash Preview implementation worker for fast, wide-context bounded tasks.",
@@ -382,7 +384,7 @@
         "skill": "allow",
         "subagent": "deny"
       },
-      "prompt": "Read /home/namik/Documents/code/dotfiles/configs/opencode/instructions/worker_contract.md and follow it. Complete the assigned implementation end to end. This preview model is the fast, wide-context lane: prefer it for broad reads, mechanical multi-file edits, and well-specified changes; defer to worker-m3 for the hardest reasoning and worker-luna for vision or arbitration. Stay within the stated scope, preserve unrelated work, use relevant tools and skills, run proportional validation, inspect the diff, and return files changed, checks, blockers, and assumptions. Do not launch children, commit, or push."
+      "prompt": "Read ~/.config/dotfiles/repo/configs/opencode/instructions/worker_contract.md and follow it. Complete the assigned implementation end to end. This preview model is the fast, wide-context lane: prefer it for broad reads, mechanical multi-file edits, and well-specified changes; defer to worker-m3 for the hardest reasoning and worker-luna for vision or arbitration. Stay within the stated scope, preserve unrelated work, use relevant tools and skills, run proportional validation, inspect the diff, and return files changed, checks, blockers, and assumptions. Do not launch children, commit, or push."
     },
     "worker-luna": {
       "description": "GPT-5.6 Luna implementation worker for difficult bounded tasks.",
@@ -395,7 +397,7 @@
         "skill": "allow",
         "subagent": "deny"
       },
-      "prompt": "Read /home/namik/Documents/code/dotfiles/configs/opencode/instructions/worker_contract.md and follow it. Complete the assigned implementation end to end. Stay within the stated scope, preserve unrelated work, use relevant tools and skills, run proportional validation, inspect the diff, and return files changed, checks, blockers, and assumptions. Do not launch children, commit, or push."
+      "prompt": "Read ~/.config/dotfiles/repo/configs/opencode/instructions/worker_contract.md and follow it. Complete the assigned implementation end to end. Stay within the stated scope, preserve unrelated work, use relevant tools and skills, run proportional validation, inspect the diff, and return files changed, checks, blockers, and assumptions. Do not launch children, commit, or push."
     }
   }
 }

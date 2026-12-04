@@ -2,7 +2,7 @@
   "mcpServers": {
     "browser": {
       "command": "sh",
-      "args": ["-c", "exec \"$HOME/Documents/code/dotfiles/configs/opencode/chrome-devtools-mcp.sh\""]
+      "args": ["-c", "exec \"$HOME/.local/bin/chrome-devtools-mcp\""]
     }
   }
 }

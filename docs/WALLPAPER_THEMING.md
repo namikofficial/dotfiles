@@ -91,7 +91,7 @@ Core UI consumers also read the generated palette directly:
 `~/.config/hypr/scripts/wallpaper-add.sh <path-to-image>`
 
 - List current pool and browse manually-curated sources:
-`~/Documents/code/dotfiles/setup/wallpaper-handpicked.sh`
+`./setup/wallpaper-handpicked.sh` (from the repository root)
 
 ## Environment knobs
 

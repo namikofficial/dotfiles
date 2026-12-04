@@ -28,8 +28,6 @@ fail() {
 # Files that are allowed to keep an absolute home path, each with a reason.
 #
 #   historical records  a transcript of what the machine actually did
-#   opencode config     a live, symlinked config whose path resolution for
-#                       'mcp.servers.*.command' cannot be verified offline
 #   vscode settings     points into the optional private submodule, whose
 #                       location the installer resolves at run time
 exceptions=(
@@ -37,7 +35,6 @@ exceptions=(
   'docs/audits/'
   'docs/SPRINT_1_AUDIT.md'
   'configs/opencode/agent-lab/results/'
-  'configs/opencode/opencode.local-llamacpp.json'
   'code/vscode-user-settings.json'
 )
 

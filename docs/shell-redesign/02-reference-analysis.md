@@ -209,7 +209,7 @@ the NixOS deployment structure.
 
 ### Detection (already in repo)
 
-- `setup/aur-packages.txt:7` → `localsend-bin|localsend-appimage`
+- Current package declaration: `setup/package-profiles/desktop-aur.txt`
 - `hypr/scripts/lib/quick-actions.sh:126` → `flatpak run org.localsend.localsend_app`
 
 ### Integration plan (M12)

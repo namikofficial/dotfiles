@@ -24,7 +24,7 @@ planning to NoxFlow runtime paths, so the compatibility wrappers do not
 silently install unrelated workstation links. The activate-on-completion
 behavior is requested by `bootstrap-noxflow.sh` through explicit flags.
 
-## 2. Shared link destinations have one active owner — partially resolved
+## 2. Shared link destinations have one active owner — resolved
 
 The overlap audit identified these duplicate destinations:
 
@@ -42,7 +42,8 @@ The overlap audit identified these duplicate destinations:
 Those destinations have been removed from `setup/normalize-links.sh`; the
 rollback-aware `setup/bootstrap.sh` is their sole writer. `normalize-links.sh`
 still owns distinct OpenCode/Pi links, shared skills, fontconfig, and the
-optional built `noxctl` link.
+OpenCode plugins. NoxFlow binaries are installed only by
+`bootstrap.sh --install-noxflow`.
 
 ## 3. A retired Hyprland drop-in had two owners — resolved
 
@@ -90,7 +91,7 @@ The file's content is now portable (the command resolves the script through
 `$HOME` instead of an account path), but registering the server is a
 user-scope action:
 
-    claude mcp add --scope user browser -- sh -c 'exec "$HOME/Documents/code/dotfiles/configs/opencode/chrome-devtools-mcp.sh"'
+    claude mcp add --scope user browser -- sh -c 'exec "$HOME/.local/bin/chrome-devtools-mcp"'
 
 ## 7. A pre-commit hook was installed where git never looks — resolved
 
@@ -118,34 +119,25 @@ that appends to a symlinked rc file writes into the repository. The rc files
 should be copied rather than linked, or the tools should own their own
 fragment.
 
-## 10. `aliases.local.zsh` is tracked but is a personal overlay — open
+## 10. `aliases.local.zsh` is a local personal overlay — preserved
 
-The file holds the account's private project aliases and is sourced by
-`zshrc` only when it exists (`zshrc:849`). The paths are now portable,
-but the file should be untracked and ignored, like `AGENTS.local.md`: it is
-personal state that happens to live in the checkout.
+The local file holds personal aliases and is sourced by `zshrc` only when it
+exists. It is ignored by `.gitignore` and is not part of the tracked repository;
+the bootstrap continues to preserve that optional local overlay.
 
-## 11. The OpenCode config is the one remaining home-path cluster — open
+## 11. OpenCode paths resolve through managed links — resolved
 
-`configs/opencode/opencode.local-llamacpp.json` still carries 18 absolute
-paths into the checkout. It was left as-is on purpose:
+`configs/opencode/opencode.local-llamacpp.json` now uses home-relative
+instruction/skill paths, config-relative local plugin paths, and a shell
+command for MCP scripts. `setup/normalize-links.sh` owns the
+`~/.config/dotfiles/repo` checkout alias and the local plugin links. The live
+`opencode debug config` output resolves the instruction paths to existing files.
 
-- it is the canonical config and is symlinked into
-  `~/.config/opencode/opencode.json`, so it is a live config whose edits
-  apply immediately — a rendered copy would break that workflow;
-- OpenCode resolves file paths relative to the config file's directory
-  (documented), but the resolution of `mcp.servers.*.command` could not be
-  verified offline, and getting it wrong breaks four MCP servers.
+## 12. The duplicate shell runtime bridge installer was removed — resolved
 
-The remedy is to render the file from a template at install time, which keeps
-the absolute paths and substitutes only the checkout location.
-
-## 12. `install-shell-runtime-bridges.sh` duplicates the bootstrap — open
-
-`setup/install-shell-runtime-bridges.sh` links `node`, `npm`, `npx` and
-`pnpm` into `~/.local/bin` — the same four targets `setup/bootstrap.sh`
-links, with a different mechanism (`ln -sfn` instead of a planned link with
-a backup and a manifest entry). One owner should link them.
+`setup/install-shell-runtime-bridges.sh` duplicated four bootstrap links and
+has been removed. `setup/bootstrap.sh` is the rollback-aware owner of those
+runtime command links.
 
 ## 13. The Android environment file looked broken but is not — verified
 
@@ -252,8 +244,6 @@ mentions are not all the same kind of thing:
   intentionally untracked), `configure-prism-performance.sh`,
   `install-devin-cli.sh`, `install-vscode-development.sh` and
   `install-git-hooks.sh` (run once after cloning).
-- **A duplicate of the bootstrap** (1): `install-shell-runtime-bridges.sh`
-  links the same four `~/.local/bin` targets as `setup/bootstrap.sh`.
 
 ## 19. The release gate mixed repository checks with desktop state — resolved
 

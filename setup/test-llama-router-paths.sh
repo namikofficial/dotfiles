@@ -32,7 +32,7 @@ for script in \
   setup/test-local-models.sh \
   system/llama-router/llama-router.sh; do
   path="$repo_dir/$script"
-  if grep -q '/home/namik' "$path"; then
+  if grep -qE '/home/[A-Za-z0-9_-]+/' "$path"; then
     fail "$script has no hard-coded account path"
   else
     ok "$script has no hard-coded account path"
@@ -45,7 +45,7 @@ for script in \
   fi
 done
 
-if grep -q '/home/namik' "$renderer"; then
+if grep -qE '/home/[A-Za-z0-9_-]+/' "$renderer"; then
   fail "render-preset.py has no hard-coded account path"
 else
   ok "render-preset.py has no hard-coded account path"

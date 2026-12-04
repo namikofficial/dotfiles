@@ -1,6 +1,12 @@
 # Git aliases - ga is now a function to handle dynamic args
 # Define all functions BEFORE any aliases that reference them
 
+if [[ -z "${DOTFILES_HOME:-}" ]]; then
+  alias_source="${${(%):-%N}:A}"
+  DOTFILES_HOME="${alias_source:h}"
+  unset alias_source
+fi
+
 gs() { git status "$@"; }
 
 ga() {
@@ -222,8 +228,8 @@ alias ....="cd ../../.."
 
 # Explicit AI router functions. Functions preserve all arguments (`--yolo`,
 # prompts, sessions, and profiles); normal codex/opencode commands are unchanged.
-ai-opencode() { "${DOTFILES_HOME:-$HOME/Documents/code/dotfiles}/setup/ai-session.sh" opencode "$@"; }
-ai-codex() { "${DOTFILES_HOME:-$HOME/Documents/code/dotfiles}/setup/ai-session.sh" codex "$@"; }
+ai-opencode() { "$DOTFILES_HOME/setup/ai-session.sh" opencode "$@"; }
+ai-codex() { "$DOTFILES_HOME/setup/ai-session.sh" codex "$@"; }
 alias ai-route='ai-session.sh --explain'
 
 # Quick edits

@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# shellcheck source=hypr/scripts/lib/dotfiles-root.sh
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/dotfiles-root.sh"
+
 noxflow_state_dir() {
   printf '%s\n' "${XDG_STATE_HOME:-$HOME/.local/state}/noxflow"
 }

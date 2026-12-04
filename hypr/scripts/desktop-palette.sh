@@ -76,10 +76,10 @@ EOF
         exec "$HOME/.config/hypr/scripts/desktop-recovery.sh" menu
         ;;
       "run dev health")
-        exec kitty --title "dev-health" -e /usr/bin/zsh -lic "cd '$HOME/Documents/code/dotfiles' && setup/dev-health.sh; read -r -p 'Press enter to close'"
+        exec kitty --title "dev-health" -e /usr/bin/zsh -lic "'$DOTFILES_ROOT/setup/dev-health.sh'; read -r -p 'Press enter to close'"
         ;;
       "project profiles")
-        exec kitty --title "project profiles" -e /usr/bin/zsh -lic "cd '$HOME/Documents/code/dotfiles' && setup/project-profile.sh status; read -r -p 'Press enter to close'"
+        exec kitty --title "project profiles" -e /usr/bin/zsh -lic "'$DOTFILES_ROOT/setup/project-profile.sh' status; read -r -p 'Press enter to close'"
         ;;
       "run schemathesis")
         exec kitty --title "schemathesis" -e /usr/bin/zsh -lic 'command -v schemathesis >/dev/null 2>&1 && exec schemathesis --help || exec zsh -l'

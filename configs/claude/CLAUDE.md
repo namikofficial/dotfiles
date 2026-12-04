@@ -59,8 +59,8 @@ checksums, `git diff --check`, or anything whose output you must quote verbatim.
 
 ### Project roots
 
-- `~/Documents/code/dotfiles` — workstation config; read its `AGENTS.md` and the
-  nearest nested `AGENTS.md` before editing. Checks: `./setup/check-shell.sh --all`,
+- The installed dotfiles checkout — read its `AGENTS.md` and the nearest
+  nested `AGENTS.md` before editing. Checks: `./setup/check-shell.sh --all`,
   `./setup/check-dotfiles.sh --all`, `cargo check --workspace`.
 - `~/Documents/code/noxorigin` — `noxorigin` (product monorepo, `justfile`), `noxorigin-docs`, `noxorigin-website`.
 - `~/Documents/code/trackMe`, `~/Documents/code/WellVantage`.

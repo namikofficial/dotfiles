@@ -3,8 +3,10 @@ set -eu
 
 kind="${1:-default}"
 override_id="${2:-}"
-settings_file="$HOME/Documents/code/dotfiles/settings/defaults.json"
-state_file="$HOME/Documents/code/dotfiles/settings/state.json"
+script_path="$(readlink -f "$0")"
+dotfiles_root="$(cd "$(dirname "$script_path")/../.." && pwd)"
+settings_file="$dotfiles_root/settings/defaults.json"
+state_file="$dotfiles_root/settings/state.json"
 
 if ! command -v canberra-gtk-play >/dev/null 2>&1; then
   exit 0

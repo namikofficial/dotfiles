@@ -57,7 +57,7 @@ journalctl --user -u noxd --no-pager             # daemon logs
 ## Quick start
 
 ```sh
-cd ~/Documents/code/dotfiles
+# Run from the cloned repository root.
 git submodule update --init private/scripts
 ./setup/bootstrap.sh
 ```
@@ -99,7 +99,7 @@ the kernel console cannot display the complete Nerd Font icon set.
 ## Full install (packages + links)
 
 ```sh
-cd ~/Documents/code/dotfiles
+# Run from the cloned repository root.
 ./setup/bootstrap.sh --install-packages --with-aur
 ```
 
@@ -540,16 +540,11 @@ Git bindings remain available through the existing developer palette.
 
 ## LocalSend (AirDrop-style sharing)
 
-If `localsend` is not in pacman/AUR on your mirror state, use Flatpak:
+LocalSend is declared once in the desktop AUR package profile and runs through
+the managed `localsend.service` unit:
 
 ```sh
-flatpak install -y flathub org.localsend.localsend_app
-```
-
-Or use repo automation:
-
-```sh
-./setup/install-flatpak-apps.sh
+./setup/install-packages.sh --profile desktop --with-aur
 ```
 
 ## NVIDIA stability notes (hybrid laptops)

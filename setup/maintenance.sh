@@ -38,8 +38,18 @@ case "${1:-}" in
     exec docker image prune
     ;;
   old-ai-runtimes)
-    printf 'Review old runtimes under %s/.local/opt and %s/.cache first.\n' "$HOME" "$HOME"
-    printf 'No runtime was removed; choose exact paths explicitly.\n'
+    printf 'AI runtime candidate directories (review manually; nothing is removed):\n'
+    for root in "$HOME/.local/opt" "$HOME/.cache"; do
+      [[ -d "$root" ]] || continue
+      while IFS= read -r -d '' path; do
+        case "$(basename "$path")" in
+          *llama* | *ollama* | *kobold* | *lmstudio* | *local-ai* | *gpt4all*)
+            du -sh -- "$path" 2>/dev/null || true
+            ;;
+        esac
+      done < <(find "$root" -mindepth 1 -maxdepth 2 -type d -print0)
+    done
+    printf 'Sessions, credentials, model weights, and active runtimes are never selected.\n'
     ;;
   *)
     printf 'Usage: %s aur|gradle|pnpm|uv|docker|old-ai-runtimes\n' "$0" >&2

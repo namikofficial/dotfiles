@@ -113,7 +113,7 @@ the exact installed version.
 | System stats | QML-side sampling | — | `SystemModel.qml` |
 
 Transfer backend (planned): **LocalSend** — already declared in
-`setup/aur-packages.txt` (`localsend-bin|localsend-appimage`) and referenced in
+the desktop AUR package profile (`setup/package-profiles/desktop-aur.txt`) and referenced in
 `hypr/scripts/lib/quick-actions.sh` (`flatpak run org.localsend.localsend_app`).
 No `TransferService.qml` exists yet. Syncthing is installed and working
 (`hypr/scripts/syncthing-control.sh`, systemd user service) and stays as a

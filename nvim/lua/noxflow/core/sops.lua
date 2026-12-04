@@ -19,7 +19,8 @@
 -- New encrypted files are created with the sops CLI, not here.
 local M = {}
 
-local default_key = vim.fn.expand("~/Documents/code/dotfiles/private/scripts/noxorigin/sops/age/keys.txt")
+local repo_root = vim.fn.fnamemodify(vim.fn.resolve(vim.fn.stdpath("config")), ":h")
+local default_key = repo_root .. "/private/scripts/noxorigin/sops/age/keys.txt"
 
 local function sops_env()
   local env = {}

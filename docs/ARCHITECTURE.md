@@ -20,6 +20,27 @@ authoritative operating instructions.
 | Clipboard history | Author Clipboard daemon and `author-clipboard-ctl` | NoxFlow adapts backend JSON; cliphist watchers are startup recovery only |
 | Package installation | `setup/install-packages.sh` | base + desktop by default; specialty profiles are opt-in |
 
+## Installation and maintenance ownership
+
+`setup/bootstrap.sh` owns rollback-aware links and copied NoxFlow binaries.
+The compatibility scripts `bootstrap-noxflow.sh` and
+`install-noxflow-foundation.sh` delegate to it with `--noxflow-only`; the first
+also enables and starts the shell. `setup/normalize-links.sh` owns the stable
+`~/.config/dotfiles/repo` checkout link and separate OpenCode, pi, shared-skill,
+plugin, and fontconfig links. Package manifests live in
+`setup/package-profiles/`; `setup/package-drift.sh` compares declared packages
+with explicitly installed packages and is read-only.
+
+Profiles are `base`, `desktop`, `development`, `android`, `game-development`,
+`local-ai`, `virtualization`, `recovery`, and `optional-applications`. AUR
+entries use matching `*-aur.txt` manifests. Run the installer with one or more
+`--profile NAME` options; it never removes undeclared packages.
+
+`setup/storage-report.sh` only reports cache and data directory sizes.
+`setup/maintenance.sh` exposes explicit cache-pruning commands. Its Docker
+operation prunes dangling images only. Database files, AI sessions, credentials,
+Android SDKs, model weights, and Docker volumes are not maintenance targets.
+
 ## Shell composition
 
 NoxFlow keeps one daemon client and typed provider models at the composition
@@ -32,6 +53,10 @@ The current island is a migration boundary. New work must not add launcher,
 calendar, dashboard or settings responsibilities to `NoxIsland.qml`. The
 target is a narrow Activity Capsule fed by one shell-level activity stream;
 the remaining migration is tracked in `ROADMAP.md`.
+
+`setup/noxflow-shell-launcher.sh` exports the resolved checkout as
+`NOXFLOW_DOTFILES_ROOT`; QML that invokes repository tools uses that runtime
+value instead of assuming the checkout is under a particular home path.
 
 ## Theme data flow
 

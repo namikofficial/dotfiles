@@ -82,7 +82,7 @@ done
 workbench_cache="${XDG_CACHE_HOME:-$HOME/.cache}/ai-workbench/project-status-v1.json"
 registry_cache="${XDG_CACHE_HOME:-$HOME/.cache}/ai-workbench/project-registry-v1.json"
 project_profile="${NOXFLOW_PROJECT_PROFILE:-$(command -v project-profile 2>/dev/null || true)}"
-[ -n "$project_profile" ] || project_profile="$HOME/Documents/code/dotfiles/setup/project-profile.sh"
+[ -n "$project_profile" ] || project_profile="$DOTFILES_ROOT/setup/project-profile.sh"
 scratchpad_manager="${NOXFLOW_SCRATCHPAD_MANAGER:-$SCRIPT_DIR/scratchpad-manager.sh}"
 sidepanel="${NOXFLOW_SIDEPANEL:-$SCRIPT_DIR/sidepanel.sh}"
 
