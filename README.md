@@ -521,6 +521,12 @@ workstationctl diagnose login
 journalctl -b -u sddm --no-pager
 ```
 
+Wayle remains the interactive shell fallback; install its executable through
+the opt-in recovery profile with `./setup/install-packages.sh --profile recovery
+--with-aur`. `setup/check-recovery-paths.sh` checks the actual `wayle` and `rofi`
+executables and their launcher paths; a package database entry alone is not a
+successful recovery check.
+
 Android shortcuts are `Super+Ctrl+I` for the emulator/ADB menu,
 `Super+Ctrl+Shift+I` for Android Studio, and `Super+Alt+I` for Logcat. VS Code
 is `Super+I`; the scratch terminal, logs, clipboard, browser, and AI-assisted
