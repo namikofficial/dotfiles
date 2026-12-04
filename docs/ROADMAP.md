@@ -28,10 +28,9 @@ claim against the tree instead of taking it on trust.
 
 ## P2 — source-of-truth cleanup
 
-- Give each installed unit a single installer. `setup/bootstrap.sh`,
-  `setup/bootstrap-noxflow.sh` and `setup/install-noxflow-foundation.sh`
-  still overlap on NoxFlow units and binaries. See
-  `docs/SETUP_OWNERSHIP_AUDIT.md`.
+- Add rollback coverage for NoxFlow binary replacement and verify the two
+  compatibility wrappers' no-start and start behavior. The shared owner is
+  now `setup/bootstrap.sh`; see `docs/SETUP_OWNERSHIP_AUDIT.md`.
 - Finish consolidating `setup/bootstrap.sh` and `setup/normalize-links.sh`;
   duplicate Hyprland, UWSM, Wayle, portal, Rofi palette, and MIME targets have
   been removed from the normalizer, while the remaining unique paths still

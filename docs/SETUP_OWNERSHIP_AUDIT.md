@@ -4,7 +4,7 @@ Duplicate scripts, competing owners and dead references in `setup/`, found by
 reading the code rather than by listing filenames. Each finding names the lines
 that prove it and states whether it is open or already resolved.
 
-## 1. Three scripts link the same systemd units — open
+## 1. Three scripts link the same systemd units — resolved
 
 - `setup/bootstrap.sh` links `noxflow-shell.service`,
   `noxflow-fallback.service` and `noxflow-session-optional.service` into
@@ -18,10 +18,10 @@ that prove it and states whether it is open or already resolved.
   `localsend.service` with `ln -sfn` (`:12`) and installs the binaries
   with `cargo install --path` (`:10`).
 
-`noxflow-shell.service` and `noxflow-fallback.service` therefore have three
-owners, and `noxd.service` has two. The two installers also disagree about
-where the binaries come from (workspace build output versus `cargo install`),
-so a user who runs both ends up with whichever ran last, silently.
+`setup/bootstrap.sh` is now the only writer and uses the install manifest to
+record binary copies and preserve previous targets. The two older entrypoints
+are compatibility wrappers that delegate to it; the activate-on-completion
+behavior is requested by `bootstrap-noxflow.sh` through explicit flags.
 
 ## 2. Shared link destinations have one active owner — partially resolved
 

@@ -39,7 +39,7 @@ declare -A providers=(
 # checked.
 declare -A generated=(
   ["%h/.config/llama-router/models.ini"]="written by render-preset.py at install time"
-  ["%h/.local/bin/noxd"]="cargo build output, installed by setup/bootstrap-noxflow.sh"
+  ["%h/.local/bin/noxd"]="cargo build output, installed by setup/bootstrap.sh --install-noxflow"
 )
 
 # Units that are installed by hand, with the reason.

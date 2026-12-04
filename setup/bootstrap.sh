@@ -31,6 +31,8 @@ INSTALL_ZSH_PLUGINS=1
 INSTALL_TMUX_PLUGINS=1
 INSTALL_HYPR_PLUGINS=0
 INSTALL_SSH_CONFIG=1
+INSTALL_NOXFLOW=0
+START_NOXFLOW=0
 STAMP="$(date +%Y%m%d-%H%M%S)"
 
 # The manifest records every path this run touches so 'setup/rollback.sh'
@@ -45,6 +47,8 @@ usage() {
 Usage: $0 [options]
   --scripts-dir PATH   Path to scripts repo (default: auto-detect private/scripts, then legacy locations)
   --install-packages   Run setup/install-packages.sh after linking
+  --install-noxflow    Build and install noxd/noxctl through the rollback-aware manifest
+  --start-noxflow      Enable and start noxd and NoxFlow after installation
   --no-ssh-config      Do not install the repository-managed ~/.ssh/config
   --with-aur           Include AUR packages (requires yay)
   --with-nvidia        Opt in to repo-managed NVIDIA package installation
@@ -73,6 +77,11 @@ while (($#)); do
       }
       ;;
     --install-packages) RUN_PACKAGES=1 ;;
+    --install-noxflow) INSTALL_NOXFLOW=1 ;;
+    --start-noxflow)
+      INSTALL_NOXFLOW=1
+      START_NOXFLOW=1
+      ;;
     --no-ssh-config) INSTALL_SSH_CONFIG=0 ;;
     --with-aur) WITH_AUR=1 ;;
     --with-nvidia) WITH_NVIDIA="--with-nvidia" ;;
@@ -104,6 +113,11 @@ while (($#)); do
   esac
   shift
 done
+
+if ((INSTALL_NOXFLOW)); then
+  echo "Building NoxFlow workspace binaries..."
+  cargo build --release --workspace --manifest-path "$REPO_DIR/Cargo.toml"
+fi
 
 # ── Plan ─────────────────────────────────────────────────────────────────
 #
@@ -354,6 +368,10 @@ link_path "$REPO_DIR/setup/workstationctl" "$HOME/.local/bin/workstationctl"
 # noxflow-shell.service starts this launcher. The bootstrap links the unit,
 # so it has to link the launcher too.
 link_path "$REPO_DIR/setup/noxflow-shell-launcher.sh" "$HOME/.local/bin/noxflow-shell"
+if ((INSTALL_NOXFLOW)); then
+  plan_copy "$REPO_DIR/target/release/noxd" "$HOME/.local/bin/noxd"
+  plan_copy "$REPO_DIR/target/release/noxctl" "$HOME/.local/bin/noxctl"
+fi
 link_path "$REPO_DIR/system/node-runtime" "$HOME/.local/bin/node"
 link_path "$REPO_DIR/system/node-runtime" "$HOME/.local/bin/npm"
 link_path "$REPO_DIR/system/node-runtime" "$HOME/.local/bin/npx"
@@ -481,6 +499,16 @@ fi
 
 if ((! DRY_RUN)) && command -v systemctl >/dev/null 2>&1; then
   systemctl --user daemon-reload 2>/dev/null || true
+fi
+
+if ((START_NOXFLOW)); then
+  if ((DRY_RUN)); then
+    echo "[dry-run] systemctl --user enable --now noxd.service noxflow-shell.service"
+  else
+    systemctl --user enable noxd.service noxflow-shell.service
+    systemctl --user restart noxd.service
+    systemctl --user restart noxflow-shell.service
+  fi
 fi
 
 if ((RUN_PACKAGES)); then
