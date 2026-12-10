@@ -1,5 +1,6 @@
 {
   "dependencies": {
-    "@opencode-ai/plugin": "1.18.21"
+    "@opencode-ai/plugin": "^1.19.6",
+    "@tarquinen/opencode-dcp": "^3.2.2"
   }
 }

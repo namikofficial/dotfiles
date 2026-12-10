@@ -109,13 +109,8 @@
       }
     }
   },
-  "enabled_providers": [
-    "openai",
-    "minimax-coding-plan",
-    "llama-cpp"
-  ],
-  "model": "minimax-coding-plan/MiniMax-M2.7",
-  "small_model": "minimax-coding-plan/MiniMax-M2.7",
+  "model": "opencode/deepseek-v4.1-flash-free",
+  "small_model": "opencode/mimo-v2.6-flash-free",
   "default_agent": "build",
   "share": "manual",
   "experimental": {
@@ -194,6 +189,31 @@
       "action": "read",
       "resource": "~/.codex/archived_sessions/**",
       "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "~/.local/share/opencode/auth.json",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "~/.pi/agent/token",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "~/.omp/agent/agent.db",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "~/.omp/agent/history.db",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "~/.omp/agent/models.db",
+      "effect": "deny"
     }
   ],
   "mcp": {
@@ -213,16 +233,13 @@
           "execution": 600000
         }
       },
-      "browser": {
+      "nox-browser-bridge": {
         "type": "local",
         "command": [
           "/usr/bin/bash",
           "-c",
-          "exec \"$HOME/.config/dotfiles/repo/configs/opencode/mcp-scoped.sh\" browser"
+          "exec \"$HOME/.config/dotfiles/repo/configs/opencode/nox-browser-bridge-mcp.sh\""
         ],
-        "environment": {
-          "NOXFLOW_MCP_PROFILE": "web"
-        },
         "timeout": {
           "catalog": 120000,
           "execution": 600000
@@ -246,12 +263,12 @@
     },
     "capture-eval": {
       "description": "Package the current successful fix into a reusable agent-lab golden case.",
-      "template": "Capture the just-verified fix into an agent-lab golden case.\n\nFollow configs/opencode/agent-lab/commands/capture-eval.md exactly.\n\n1. Read .agent-profile.yaml from the workdir to find golden_root and profile.\n2. Resolve before/after git SHAs from the workdir.\n3. Compute changedFiles.\n4. Slug the task title.\n5. Create the golden directory and write problem.md, meta.json, expected-files.json, expected-invariants.json.\n6. Move the failing-then-passing test into hidden-tests/.\n7. Run `node configs/opencode/agent-lab/runners/opencode.mjs <scenario> <workdir> --baseline` to record the baseline run.\n8. Verify the run is re-runnable: `node configs/opencode/agent-lab/runners/opencode.mjs <scenario> <workdir>` should reproduce PASS.\n\nArgument: $ARGUMENTS \u2014 the original task title / problem statement.\n\nDo NOT commit the captured case without explicit user approval.",
+      "template": "Capture the just-verified fix into an agent-lab golden case.\n\nFollow configs/opencode/agent-lab/commands/capture-eval.md exactly.\n\n1. Read .agent-profile.yaml from the workdir to find golden_root and profile.\n2. Resolve before/after git SHAs from the workdir.\n3. Compute changedFiles.\n4. Slug the task title.\n5. Create the golden directory and write problem.md, meta.json, expected-files.json, expected-invariants.json.\n6. Move the failing-then-passing test into hidden-tests/.\n7. Run `node configs/opencode/agent-lab/runners/opencode.mjs <scenario> <workdir> --baseline` to record the baseline run.\n8. Verify the run is re-runnable: `node configs/opencode/agent-lab/runners/opencode.mjs <scenario> <workdir>` should reproduce PASS.\n\nArgument: $ARGUMENTS — the original task title / problem statement.\n\nDo NOT commit the captured case without explicit user approval.",
       "agent": "build"
     },
     "agent-lab": {
       "description": "Run an agent-lab scenario or suite and record results.",
-      "template": "Run agent-lab.\n\nArguments: $ARGUMENTS \u2014 one of:\n  --scenario <path>       run a single scenario\n  --suite golden          run all golden cases\n  --baseline              also save to results/baseline/\n\nExample:\n  /agent-lab --scenario configs/opencode/agent-lab/scenarios/ui/shipment-table-redesign.json --baseline\n\nImplementation: node configs/opencode/agent-lab/runners/opencode.mjs <scenario> <workdir> [--baseline]\n\nFor UI scenarios, the runner expects pre-captured browser evidence at the paths named in scenario.expected_artifacts[].type='screenshot'.\n\nFor qualitative scenarios, the runner expects either:\n  - a vision agent response (JSON) for UI scoring, or\n  - an LLM grader response (JSON) for text-only scoring.\n\nWhen invoked without browser evidence / pre-computed grader responses, the runner still records what it CAN determine (deterministic + security + structural checks) and marks the visual/llm graders as INCOMPLETE. To complete the run, follow up with the agent that captures the missing evidence.",
+      "template": "Run agent-lab.\n\nArguments: $ARGUMENTS — one of:\n  --scenario <path>       run a single scenario\n  --suite golden          run all golden cases\n  --baseline              also save to results/baseline/\n\nExample:\n  /agent-lab --scenario configs/opencode/agent-lab/scenarios/ui/shipment-table-redesign.json --baseline\n\nImplementation: node configs/opencode/agent-lab/runners/opencode.mjs <scenario> <workdir> [--baseline]\n\nFor UI scenarios, the runner expects pre-captured browser evidence at the paths named in scenario.expected_artifacts[].type='screenshot'.\n\nFor qualitative scenarios, the runner expects either:\n  - a vision agent response (JSON) for UI scoring, or\n  - an LLM grader response (JSON) for text-only scoring.\n\nWhen invoked without browser evidence / pre-computed grader responses, the runner still records what it CAN determine (deterministic + security + structural checks) and marks the visual/llm graders as INCOMPLETE. To complete the run, follow up with the agent that captures the missing evidence.",
       "agent": "build"
     }
   },
@@ -265,11 +282,12 @@
         ]
       }
     },
-    "./plugins/safety-guards"
+    "./plugins/safety-guards",
+    "@tarquinen/opencode-dcp"
   ],
   "tool_output": {
-    "max_lines": 500,
-    "max_bytes": 32768
+    "max_lines": 300,
+    "max_bytes": 24576
   },
   "compaction": {
     "auto": true,
@@ -283,9 +301,9 @@
       "disable": true
     },
     "build": {
-      "description": "Primary M2.7 implementation agent with all configured tools and skills, including native mobile UI design tools.",
+      "description": "Free-first primary implementation agent with all configured tools and skills; heavy models are opt-in only.",
       "mode": "primary",
-      "model": "minimax-coding-plan/MiniMax-M2.7",
+      "model": "opencode/deepseek-v4.1-flash-free",
       "steps": 250,
       "color": "primary",
       "permission": {
@@ -306,15 +324,16 @@
           "worker-m2.7": "allow",
           "worker-m3": "allow",
           "worker-m3.1": "allow",
-          "worker-luna": "allow"
+          "worker-luna": "allow",
+          "worker-local": "allow"
         }
       },
       "prompt": "Finish the requested outcome. Use any configured tool or skill that materially helps. Work directly by default; spawn one explicit explorer or model worker only for a substantial independent slice. Preserve unrelated work, inspect the final diff, run risk-appropriate validation, and never claim unobserved proof."
     },
     "plan": {
-      "description": "Read-only M2.7 planning mode with the full skill catalog and inspection tools.",
+      "description": "Free-first read-only planning mode with the full skill catalog and inspection tools.",
       "mode": "primary",
-      "model": "minimax-coding-plan/MiniMax-M2.7",
+      "model": "opencode/deepseek-v4.1-flash-free",
       "steps": 120,
       "color": "info",
       "permission": {
@@ -325,9 +344,9 @@
       "prompt": "Produce a concise implementation plan grounded in repository evidence. Use any relevant configured skill or inspection tool. Name owners, acceptance criteria, risks, non-goals, and proportional validation. Do not edit or delegate."
     },
     "explore-m2.7": {
-      "description": "MiniMax M2.7 explorer for difficult repository investigation.",
+      "description": "Free wide-context explorer for difficult repository investigation.",
       "mode": "subagent",
-      "model": "minimax-coding-plan/MiniMax-M2.7",
+      "model": "opencode/muse-ember-1.1-free",
       "steps": 60,
       "color": "info",
       "permission": {
@@ -338,9 +357,9 @@
       "prompt": "Read ~/.config/dotfiles/repo/configs/opencode/instructions/worker_contract.md and follow it. Answer one bounded repository question. Inspect only relevant files, callers, tests, and history. Do not modify files or launch children. Return concise findings with file:line evidence, uncertainty, and the next useful action."
     },
     "explore-m2.5": {
-      "description": "Cheaper MiniMax M2.5 explorer for straightforward repository search and mapping.",
+      "description": "Free fast explorer for straightforward repository search and mapping.",
       "mode": "subagent",
-      "model": "minimax-coding-plan/MiniMax-M2.5",
+      "model": "opencode/mimo-v2.6-flash-free",
       "steps": 50,
       "color": "info",
       "permission": {
@@ -351,9 +370,9 @@
       "prompt": "Read ~/.config/dotfiles/repo/configs/opencode/instructions/worker_contract.md and follow it. Answer one narrow repository question. Use targeted search and relevant files only. Do not modify files or launch children. Return concise findings with file:line evidence and uncertainty."
     },
     "worker-m2.7": {
-      "description": "MiniMax M2.7 implementation worker.",
+      "description": "Free default implementation worker.",
       "mode": "subagent",
-      "model": "minimax-coding-plan/MiniMax-M2.7",
+      "model": "opencode/deepseek-v4.1-flash-free",
       "steps": 200,
       "color": "primary",
       "permission": {
@@ -363,9 +382,9 @@
       "prompt": "Read ~/.config/dotfiles/repo/configs/opencode/instructions/worker_contract.md and follow it. Complete the assigned implementation end to end. Stay within the stated scope, preserve unrelated work, use relevant tools and skills, run proportional validation, inspect the diff, and return files changed, checks, blockers, and assumptions. Do not launch children, commit, or push."
     },
     "worker-m3": {
-      "description": "MiniMax M3 implementation worker for larger or harder bounded tasks.",
+      "description": "Free 4.2M-context worker for large or hard bounded tasks.",
       "mode": "subagent",
-      "model": "minimax-coding-plan/MiniMax-M3",
+      "model": "opencode-go/subq-savant-1.4-free",
       "steps": 220,
       "color": "warning",
       "permission": {
@@ -375,22 +394,21 @@
       "prompt": "Read ~/.config/dotfiles/repo/configs/opencode/instructions/worker_contract.md and follow it. Complete the assigned implementation end to end. Stay within the stated scope, preserve unrelated work, use relevant tools and skills, run proportional validation, inspect the diff, and return files changed, checks, blockers, and assumptions. Do not launch children, commit, or push."
     },
     "worker-m3.1": {
-      "description": "MiniMax M3.1 Flash Preview implementation worker for fast, wide-context bounded tasks.",
+      "description": "Free fast, wide-context worker for broad reads and mechanical multi-file edits.",
       "mode": "subagent",
-      "model": "minimax-coding-plan/MiniMax-M3.1-Flash-Preview",
+      "model": "opencode/muse-ember-1.1-free",
       "steps": 200,
       "color": "#38bdf8",
       "permission": {
         "skill": "allow",
         "subagent": "deny"
       },
-      "prompt": "Read ~/.config/dotfiles/repo/configs/opencode/instructions/worker_contract.md and follow it. Complete the assigned implementation end to end. This preview model is the fast, wide-context lane: prefer it for broad reads, mechanical multi-file edits, and well-specified changes; defer to worker-m3 for the hardest reasoning and worker-luna for vision or arbitration. Stay within the stated scope, preserve unrelated work, use relevant tools and skills, run proportional validation, inspect the diff, and return files changed, checks, blockers, and assumptions. Do not launch children, commit, or push."
+      "prompt": "Read ~/.config/dotfiles/repo/configs/opencode/instructions/worker_contract.md and follow it. Complete the assigned implementation end to end. This preview model is the fast, wide-context lane: prefer it for broad reads, mechanical multi-file edits, and well-specified changes; defer to worker-m3 for the largest context and worker-luna for vision or arbitration. Stay within the stated scope, preserve unrelated work, use relevant tools and skills, run proportional validation, inspect the diff, and return files changed, checks, blockers, and assumptions. Do not launch children, commit, or push."
     },
     "worker-luna": {
-      "description": "GPT-5.6 Luna implementation worker for difficult bounded tasks.",
+      "description": "Free vision/arbitration worker.",
       "mode": "subagent",
-      "model": "openai/gpt-5.6-luna",
-      "variant": "medium",
+      "model": "opencode/deepseek-v4.1-flash-free",
       "steps": 160,
       "color": "error",
       "permission": {
@@ -398,6 +416,18 @@
         "subagent": "deny"
       },
       "prompt": "Read ~/.config/dotfiles/repo/configs/opencode/instructions/worker_contract.md and follow it. Complete the assigned implementation end to end. Stay within the stated scope, preserve unrelated work, use relevant tools and skills, run proportional validation, inspect the diff, and return files changed, checks, blockers, and assumptions. Do not launch children, commit, or push."
+    },
+    "worker-local": {
+      "description": "Local llama.cpp worker (tool-capable, no network) for offline or privacy-scoped work.",
+      "mode": "subagent",
+      "model": "llama-cpp/qwen36-35b-400k",
+      "steps": 160,
+      "color": "#a3a3a3",
+      "permission": {
+        "skill": "allow",
+        "subagent": "deny"
+      },
+      "prompt": "Read ~/.config/dotfiles/repo/configs/opencode/instructions/worker_contract.md and follow it. Complete the assigned implementation locally. Stay within the stated scope, preserve unrelated work, run proportional validation, inspect the diff, and return files changed, checks, blockers, and assumptions. Do not launch children, commit, or push."
     }
   }
 }
