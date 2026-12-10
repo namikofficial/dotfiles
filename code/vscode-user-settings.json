@@ -23,5 +23,7 @@
   "sops.binPath": "/usr/bin/sops",
   "sops.defaults.ageKeyFile": "/home/namik/Documents/code/dotfiles/private/scripts/noxorigin/sops/age/keys.txt",
   "intellij.region": "apac",
-  "intellij.dataSharing": "none"
+  "intellij.dataSharing": "none",
+  "editor.textMateWebAssembly": true,
+  "editor.experimentalGpuAcceleration": "on"
 }

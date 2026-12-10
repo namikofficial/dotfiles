@@ -910,3 +910,9 @@ export PATH="$BUN_INSTALL/bin:$PATH"
 # kimi-code
 export PATH="$HOME/.kimi-code/bin:$PATH"
 export TINYFISH_API_KEY='sk-tinyfish-_P3-iDg6XM9GhRyyAokFu_0sKPvvasO-'
+
+# opencode
+export PATH=/home/namik/.opencode/bin:$PATH
+
+# bun completions
+[ -s "/home/namik/.bun/_bun" ] && source "/home/namik/.bun/_bun"
