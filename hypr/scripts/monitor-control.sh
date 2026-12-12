@@ -369,7 +369,8 @@ apply_state() {
 
   apply_state_inner
   mkdir -p "$(dirname "$LAYOUT_SIG_FILE")"
-  printf '%s\n' "$sig" >"$LAYOUT_SIG_FILE"
+  # Store the post-apply geometry; applying can itself change it.
+  current_layout_signature >"$LAYOUT_SIG_FILE"
 }
 
 recover_outputs() {
@@ -389,8 +390,8 @@ show_menu() {
 Recover displays|recover
 External: ${current_external}|noop
 Mirror / duplicate external on laptop$([[ "$current_layout" == "mirror" ]] && printf ' (Current)')|layout:mirror
-Extend: external above laptop (recommended)$([[ "$current_layout" == "dynamic-up" ]] && printf ' (Current)')|layout:dynamic-up
-Extend: external right of laptop$([[ "$current_layout" == "dynamic-right" ]] && printf ' (Current)')|layout:dynamic-right
+Extend: external right of laptop (recommended)$([[ "$current_layout" == "dynamic-right" ]] && printf ' (Current)')|layout:dynamic-right
+Extend: external above laptop$([[ "$current_layout" == "dynamic-up" ]] && printf ' (Current)')|layout:dynamic-up
 External above laptop$([[ "$current_layout" == "external-up" ]] && printf ' (Current)')|layout:external-up
 External right of laptop$([[ "$current_layout" == "external-right" ]] && printf ' (Current)')|layout:external-right
 External left of laptop$([[ "$current_layout" == "external-left" ]] && printf ' (Current)')|layout:external-left
@@ -484,7 +485,7 @@ case "${1:-menu}" in
     apply_state
     ;;
   extend)
-    state_set layout dynamic-up
+    state_set layout dynamic-right
     apply_state
     ;;
   recover)

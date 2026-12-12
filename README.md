@@ -269,7 +269,7 @@ The bootstrap script automatically runs `setup/install-tmux-plugins.sh` unless y
 - `Super + Ctrl + ,`: quick settings toggle (notification sounds)
 - `Super + Alt + ,`: open the Rofi settings editor
 - `Super + Ctrl + Alt + ,`: apply per-app routing to focused app
-- `Super + Alt + P`: open monitor control/recovery menu
+- `Super + P`: open monitor control menu (extend, mirror/duplicate, recover)
 - `Super + .`: fullscreen dev cheatsheet overlay (searchable + tabbed)
 - `Super + F`: toggle floating on active window
 - `Super + M`: maximize/unmaximize active window
