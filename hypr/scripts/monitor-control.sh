@@ -33,7 +33,13 @@ current_layout_signature() {
   marker="$(pgrep -x Hyprland 2>/dev/null | head -n1 || printf 'none')"
   printf '%s|' "$marker"
   hyprctl monitors -j 2>/dev/null |
-    jq -r 'sort_by(.name) | map("\(.name):\(.x)x\(.y):\(.width)x\(.height):\(.scale)") | join(",")'
+    jq -r 'sort_by(.name) | map([.name, (.x|tostring), (.y|tostring), (.width|tostring), (.height|tostring), (.scale|tostring), (.mirrorOf // "none")] | join(":")) | join(",")'
+}
+
+hypr_monitor() {
+  local output="$1" mode="$2" position="$3" scale="$4" mirror="${5:-}"
+  local code="hl.monitor({output = \"$output\", mode = \"$mode\", position = \"$position\", scale = $scale, mirror = \"$mirror\"})"
+  hyprctl eval "$code" >/dev/null 2>&1
 }
 
 state_get() {
@@ -48,6 +54,9 @@ state_set() {
   tmp="$(mktemp)"
   jq --arg key "$key" --arg value "$value" '.[$key] = $value' "$STATE_FILE" >"$tmp"
   mv "$tmp" "$STATE_FILE"
+  # A changed preference must always be applied, even if the current output
+  # geometry happens to match the cached signature.
+  rm -f "$LAYOUT_SIG_FILE"
 }
 
 notify() {
@@ -177,8 +186,8 @@ position_row_no_overlap() {
       scale="$external_scale"
     fi
 
-    hyprctl keyword monitor "$mon,$mode,${x}x0,$scale" >/dev/null ||
-      hyprctl keyword monitor "$mon,preferred,${x}x0,$scale" >/dev/null || true
+    hypr_monitor "$mon" "$mode" "${x}x0" "$scale" ||
+      hypr_monitor "$mon" preferred "${x}x0" "$scale" || true
 
     width="$(hyprctl monitors -j 2>/dev/null | jq -r --arg mon "$mon" '.[] | select(.name == $mon) | .width // 1920' | head -n1)"
     step="$(awk -v w="${width:-1920}" -v s="${scale:-1}" 'BEGIN { if (s <= 0) s = 1; v = int((w / s) + 0.5); if (v < 640) v = 640; print v }')"
@@ -220,7 +229,7 @@ position_stack_up_no_overlap() {
 
   # Anchor internal panel at 0x0 when present.
   if [[ "$have_internal" -eq 1 ]]; then
-    hyprctl keyword monitor "$INTERNAL_MONITOR,preferred,0x0,$internal_scale" >/dev/null || true
+    hypr_monitor "$INTERNAL_MONITOR" preferred 0x0 "$internal_scale" || true
     y=0
     for mon in "${ordered[@]}"; do
       [[ "$mon" == "$INTERNAL_MONITOR" ]] && continue
@@ -231,8 +240,8 @@ position_stack_up_no_overlap() {
       step="$(awk -v h="${height:-1080}" -v s="${scale:-1}" 'BEGIN { if (s <= 0) s = 1; v = int((h / s) + 0.5); if (v < 480) v = 480; print v }')"
       y=$((y - step))
 
-      hyprctl keyword monitor "$mon,$mode,0x${y},$scale" >/dev/null ||
-        hyprctl keyword monitor "$mon,preferred,0x${y},$scale" >/dev/null || true
+      hypr_monitor "$mon" "$mode" "0x${y}" "$scale" ||
+        hypr_monitor "$mon" preferred "0x${y}" "$scale" || true
     done
     return 0
   fi
@@ -242,8 +251,8 @@ position_stack_up_no_overlap() {
   for mon in "${ordered[@]}"; do
     mode="$external_mode"
     scale="$external_scale"
-    hyprctl keyword monitor "$mon,$mode,0x${y},$scale" >/dev/null ||
-      hyprctl keyword monitor "$mon,preferred,0x${y},$scale" >/dev/null || true
+    hypr_monitor "$mon" "$mode" "0x${y}" "$scale" ||
+      hypr_monitor "$mon" preferred "0x${y}" "$scale" || true
 
     height="$(hyprctl monitors -j 2>/dev/null | jq -r --arg mon "$mon" '.[] | select(.name == $mon) | .height // 1080' | head -n1)"
     step="$(awk -v h="${height:-1080}" -v s="${scale:-1}" 'BEGIN { if (s <= 0) s = 1; v = int((h / s) + 0.5); if (v < 480) v = 480; print v }')"
@@ -261,10 +270,31 @@ apply_state_inner() {
   internal_scale="$(state_get internal_scale)"
   external_name="$(resolve_external_name)"
 
+  if [[ "$layout" == "mirror" ]]; then
+    # Mirror the laptop panel onto the external output. Both screens show the
+    # same image, so all workspaces must live on the internal monitor.
+    if [[ -z "$external_name" ]]; then
+      hypr_monitor "$INTERNAL_MONITOR" preferred 0x0 "$internal_scale" || true
+      apply_workspace_routing
+      hyprctl dispatch dpms on >/dev/null || true
+      emit_event info "Monitor layout applied" "Layout=mirror (internal only)"
+      return 0
+    fi
+
+    hypr_monitor "$INTERNAL_MONITOR" preferred 0x0 "$internal_scale" || true
+    hypr_monitor "$external_name" "$external_mode" 0x0 "$external_scale" "$INTERNAL_MONITOR"
+    for ws in $(seq 1 10); do
+      hyprctl dispatch moveworkspacetomonitor "$ws" "$INTERNAL_MONITOR" >/dev/null 2>&1 || true
+    done
+    hyprctl dispatch dpms on >/dev/null || true
+    emit_event info "Monitor layout applied" "Layout=mirror mode=$external_mode"
+    return 0
+  fi
+
   if [[ "$layout" == "dynamic-right" ]]; then
     position_row_no_overlap
     apply_workspace_routing
-    hyprctl keyword monitor ",preferred,auto-right,1" >/dev/null || true
+    hypr_monitor "" preferred auto-right 1 || true
     hyprctl dispatch dpms on >/dev/null || true
     emit_event info "Monitor layout applied" "Layout=dynamic-right"
     return 0
@@ -273,16 +303,16 @@ apply_state_inner() {
   if [[ "$layout" == "dynamic-up" ]]; then
     position_stack_up_no_overlap
     apply_workspace_routing
-    hyprctl keyword monitor ",preferred,auto-up,1" >/dev/null || true
+    hypr_monitor "" preferred auto-up 1 || true
     hyprctl dispatch dpms on >/dev/null || true
     emit_event info "Monitor layout applied" "Layout=dynamic-up"
     return 0
   fi
 
   if [[ -z "$external_name" ]]; then
-    hyprctl keyword monitor "$INTERNAL_MONITOR,preferred,0x0,$internal_scale" >/dev/null || true
+    hypr_monitor "$INTERNAL_MONITOR" preferred 0x0 "$internal_scale" || true
     apply_workspace_routing
-    hyprctl keyword monitor ",preferred,auto-right,1" >/dev/null || true
+    hypr_monitor "" preferred auto-right 1 || true
     hyprctl dispatch dpms on >/dev/null || true
     emit_event info "Monitor layout applied" "Internal-only fallback active"
     return 0
@@ -290,20 +320,20 @@ apply_state_inner() {
 
   case "$layout" in
     external-up)
-      hyprctl keyword monitor "$external_name,$external_mode,0x0,$external_scale" >/dev/null
-      hyprctl keyword monitor "$INTERNAL_MONITOR,preferred,auto-down,$internal_scale" >/dev/null
+      hypr_monitor "$external_name" "$external_mode" 0x0 "$external_scale"
+      hypr_monitor "$INTERNAL_MONITOR" preferred auto-down "$internal_scale"
       ;;
     external-right)
-      hyprctl keyword monitor "$INTERNAL_MONITOR,preferred,0x0,$internal_scale" >/dev/null
-      hyprctl keyword monitor "$external_name,$external_mode,auto-right,$external_scale" >/dev/null
+      hypr_monitor "$INTERNAL_MONITOR" preferred 0x0 "$internal_scale"
+      hypr_monitor "$external_name" "$external_mode" auto-right "$external_scale"
       ;;
     external-left)
-      hyprctl keyword monitor "$external_name,$external_mode,0x0,$external_scale" >/dev/null
-      hyprctl keyword monitor "$INTERNAL_MONITOR,preferred,auto-right,$internal_scale" >/dev/null
+      hypr_monitor "$external_name" "$external_mode" 0x0 "$external_scale"
+      hypr_monitor "$INTERNAL_MONITOR" preferred auto-right "$internal_scale"
       ;;
     external-down)
-      hyprctl keyword monitor "$INTERNAL_MONITOR,preferred,0x0,$internal_scale" >/dev/null
-      hyprctl keyword monitor "$external_name,$external_mode,auto-down,$external_scale" >/dev/null
+      hypr_monitor "$INTERNAL_MONITOR" preferred 0x0 "$internal_scale"
+      hypr_monitor "$external_name" "$external_mode" auto-down "$external_scale"
       ;;
     *)
       echo "unknown layout: $layout" >&2
@@ -312,7 +342,7 @@ apply_state_inner() {
   esac
 
   apply_workspace_routing
-  hyprctl keyword monitor ",preferred,auto-right,1" >/dev/null || true
+  hypr_monitor "" preferred auto-right 1 || true
   hyprctl dispatch dpms on >/dev/null || true
   emit_event info "Monitor layout applied" "Layout=$layout mode=$external_mode"
 }
@@ -352,8 +382,9 @@ show_menu() {
     cat <<EOF | rofi -dmenu -i -p "Monitor Control" -theme "$ROFI_THEME" || true
 Recover displays|recover
 External: ${current_external}|noop
-Dynamic auto layout up (recommended)$([[ "$current_layout" == "dynamic-up" ]] && printf ' (Current)')|layout:dynamic-up
-Dynamic auto layout (recommended)$([[ "$current_layout" == "dynamic-right" ]] && printf ' (Current)')|layout:dynamic-right
+Mirror / duplicate external on laptop$([[ "$current_layout" == "mirror" ]] && printf ' (Current)')|layout:mirror
+Extend: external above laptop (recommended)$([[ "$current_layout" == "dynamic-up" ]] && printf ' (Current)')|layout:dynamic-up
+Extend: external right of laptop$([[ "$current_layout" == "dynamic-right" ]] && printf ' (Current)')|layout:dynamic-right
 External above laptop$([[ "$current_layout" == "external-up" ]] && printf ' (Current)')|layout:external-up
 External right of laptop$([[ "$current_layout" == "external-right" ]] && printf ' (Current)')|layout:external-right
 External left of laptop$([[ "$current_layout" == "external-left" ]] && printf ' (Current)')|layout:external-left
@@ -371,6 +402,11 @@ EOF
     recover)
       recover_outputs
       notify "Monitors" "Display rules reapplied"
+      ;;
+    layout:mirror)
+      state_set layout mirror
+      apply_state
+      notify "Monitors" "Mirror mode enabled"
       ;;
     layout:dynamic-right)
       state_set layout dynamic-right
@@ -419,6 +455,7 @@ EOF
       ;;
     reset)
       rm -f "$STATE_FILE"
+      rm -f "$LAYOUT_SIG_FILE"
       ensure_state
       apply_state
       notify "Monitors" "Monitor state reset to defaults"
@@ -436,6 +473,14 @@ case "${1:-menu}" in
   apply)
     apply_state
     ;;
+  mirror)
+    state_set layout mirror
+    apply_state
+    ;;
+  extend)
+    state_set layout dynamic-up
+    apply_state
+    ;;
   recover)
     recover_outputs
     ;;
@@ -443,7 +488,7 @@ case "${1:-menu}" in
     show_menu
     ;;
   *)
-    echo "Usage: monitor-control.sh [menu|apply|recover]" >&2
+    echo "Usage: monitor-control.sh [menu|apply|recover|mirror|extend]" >&2
     exit 1
     ;;
 esac
