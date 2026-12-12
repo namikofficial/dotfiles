@@ -1,0 +1,10 @@
+{
+  "name": "sms",
+  "description": "",
+  "source": "coreyhaines31/marketingskills",
+  "sourceType": "github",
+  "subpath": "sms",
+  "installedAt": "2026-12-06T01:41:39.287Z",
+  "enabled": true,
+  "checksum": "1fd7d9cb070269fe"
+}

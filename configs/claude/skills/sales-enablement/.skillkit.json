@@ -1,0 +1,10 @@
+{
+  "name": "sales-enablement",
+  "description": "",
+  "source": "coreyhaines31/marketingskills",
+  "sourceType": "github",
+  "subpath": "sales-enablement",
+  "installedAt": "2026-12-06T01:41:39.246Z",
+  "enabled": true,
+  "checksum": "6869bac9c9f5e404"
+}
