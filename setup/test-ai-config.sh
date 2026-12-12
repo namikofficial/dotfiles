@@ -26,7 +26,7 @@ jq -e '[.mcp.servers[]] | all(.timeout == {"catalog":120000,"execution":600000})
 jq -e '(.watcher.ignore | index("**/target/**")) != null and (.watcher.ignore | index("target/**")) != null and (.watcher.ignore | index(".codegraph/**")) != null' "$opencode" >/dev/null
 jq -e '([.instructions[]] | any(contains("NOXORIGIN_SYSTEM.md"))) | not' "$opencode" >/dev/null
 jq -e '([.instructions[]] | any(contains("worker_contract.md"))) | not' "$opencode" >/dev/null
-jq -e '([.instructions[] | select(contains("quality_contract.md") or contains("verification_policy.md"))] | length) == 2' "$opencode" >/dev/null
+jq -e '([.instructions[] | select(contains("ai/system/GLOBAL.md") or contains("ai/system/VERIFICATION.md"))] | length) == 2 and ([.instructions[] | select(contains("GLOBAL_SYSTEM.md") or contains("quality_contract.md") or contains("verification_policy.md") or contains("shell_strategy.md"))] | length) == 0' "$opencode" >/dev/null
 while IFS= read -r instruction; do
   case "$instruction" in
     '~/.config/dotfiles/repo/'*) instruction="$root/${instruction#'~/.config/dotfiles/repo/'}" ;;

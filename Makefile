@@ -5,7 +5,7 @@ CARGO ?= cargo
 INSTALL_ROOT ?= $(HOME)/.local
 BIN_DIR ?= $(INSTALL_ROOT)/bin
 
-.PHONY: all build test install clean install-bin install-systemd install-shell
+.PHONY: all build test clippy install clean install-bin install-systemd install-shell
 
 all: build
 
@@ -14,6 +14,9 @@ build:
 
 test:
 	$(CARGO) test --workspace
+
+clippy:
+	$(CARGO) clippy --workspace --all-targets -- -D warnings
 
 install-bin: build
 	$(CARGO) install --path core/noxd --root $(INSTALL_ROOT) --force

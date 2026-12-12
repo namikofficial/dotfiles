@@ -144,10 +144,8 @@
     ]
   },
   "instructions": [
-    "~/.config/dotfiles/repo/ai/system/GLOBAL_SYSTEM.md",
-    "~/.config/dotfiles/repo/configs/opencode/instructions/quality_contract.md",
-    "~/.config/dotfiles/repo/configs/opencode/instructions/verification_policy.md",
-    "~/.config/dotfiles/repo/configs/opencode/instructions/shell_strategy.md"
+    "~/.config/dotfiles/repo/ai/system/GLOBAL.md",
+    "~/.config/dotfiles/repo/ai/system/VERIFICATION.md"
   ],
   "permissions": [
     {

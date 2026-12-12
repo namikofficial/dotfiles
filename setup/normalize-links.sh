@@ -54,6 +54,15 @@ force_link "$ROOT_DIR/configs/opencode/skills" "$HOME/.config/opencode/skills"
 force_link "$ROOT_DIR/configs/opencode/plugins/tmux-tools" "$HOME/.config/opencode/plugins/tmux-tools"
 force_link "$ROOT_DIR/configs/opencode/plugins/safety-guards" "$HOME/.config/opencode/plugins/safety-guards"
 
+# User-authored skills live in dotfiles (ai/skills/<name>/SKILL.md) and are
+# linked into the shared user skill directory + per-harness skill roots.
+for skill in android-release react-native-debug postgres-query-debug hyprland-debug; do
+  force_link "$ROOT_DIR/ai/skills/$skill" "$HOME/.agents/skills/$skill"
+  for skill_root in "$HOME/.claude/skills" "$ROOT_DIR/configs/opencode/skills"; do
+    force_link "$HOME/.agents/skills/$skill" "$skill_root/$skill"
+  done
+done
+
 # Official Expo skills are installed once in the shared user skill directory.
 for skill in expo-overview expo-native-ui expo-router expo-data-fetching expo-dev-client expo-upgrade; do
   for skill_root in "$HOME/.claude/skills" "$HOME/.pi/agent/skills" "$HOME/.gemini/skills" "$HOME/.gemini/antigravity/skills" "$ROOT_DIR/configs/opencode/skills"; do

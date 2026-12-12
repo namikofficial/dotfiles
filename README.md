@@ -30,20 +30,10 @@ This repository bootstraps an Arch + Hyprland workstation with reproducible shel
 
 ## Unified shell redesign (2026-07-31, branch `codex/unified-shell-redesign-20260728`)
 
-One Quickshell process owns bar + central island + panels. Full docs:
-`docs/shell-redesign/` (`00-baseline` → `09-rollback`).
-
-- **Morphing central island** — panels morph from the bar chip that opened
-  them (phased geometry + crossfade, retained window height on collapse)
-- **Nox Atlas** — `SUPER+TAB` opens one visual overview of live windows and
-  workspaces, with keyboard focus and drag-to-move.
-- **Quick Share panel** — `SUPER+S` left-side panel backed by LocalSend
-  (`localsend.service`); transfers are app-owned, panel shows honest daemon state
-- **Clipboard panel** — `SUPER+V` history drawer (wl-copy)
-- **Wallpaper & theme panel** — `SUPER+W` indexed grid + theme pass
-- **Keybind contract** — `SUPER+C` control, `SUPER+M` media, `SUPER+W` wallpaper
-- **Bug fixes** — no volume OSD flash on login; minimize/restore/group workflow
-  repaired; dual-shell startup race removed
+One Quickshell process owns bar + central island + panels. Feature
+details (morphing island, Nox Atlas `SUPER+TAB`, Quick Share, clipboard,
+wallpaper/theme panels, keybind contract) live in `docs/shell-redesign/`
+(`00-baseline` → `09-rollback`) — this README keeps only operations.
 
 ### Shell service commands
 
