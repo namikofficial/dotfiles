@@ -32,11 +32,20 @@ maybe_reload() {
   fi
 }
 
+settle_seconds="${MONITOR_HOTPLUG_SETTLE_SECONDS:-5}"
+
 prev="$(snapshot_connectors)"
 printf '%s\n' "$prev" >"$STATE_FILE"
 
 while :; do
   sleep 2
+  current="$(snapshot_connectors)"
+  [ "$current" = "$prev" ] && continue
+
+  # A flapping connector can flip status during link training. Reapplying the
+  # layout on every flip retrains the link again and warps the pointer, so
+  # only react when the new state persists.
+  sleep "$settle_seconds"
   current="$(snapshot_connectors)"
   [ "$current" = "$prev" ] && continue
 

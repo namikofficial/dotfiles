@@ -2,6 +2,8 @@
 set -euo pipefail
 
 STATE_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/monitor-layout.json"
+RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+LAYOUT_SIG_FILE="$RUNTIME_DIR/noxflow/monitor-layout.sig"
 ROFI_THEME="$HOME/.config/rofi/actions.rasi"
 INTERNAL_MONITOR="eDP-1"
 LOG_LIB="$HOME/.config/hypr/scripts/lib/log.sh"
@@ -24,6 +26,14 @@ EOF
       | del(.external_desc)
     ' "$STATE_FILE" >"$tmp" && mv "$tmp" "$STATE_FILE"
   fi
+}
+
+current_layout_signature() {
+  local marker
+  marker="$(pgrep -x Hyprland 2>/dev/null | head -n1 || printf 'none')"
+  printf '%s|' "$marker"
+  hyprctl monitors -j 2>/dev/null |
+    jq -r 'sort_by(.name) | map("\(.name):\(.x)x\(.y):\(.width)x\(.height):\(.scale)") | join(",")'
 }
 
 state_get() {
@@ -241,20 +251,7 @@ position_stack_up_no_overlap() {
   done
 }
 
-disable_disconnected_outputs() {
-  local path connector status
-  for path in /sys/class/drm/card*-*/status; do
-    [[ -e "$path" ]] || continue
-    status="$(cat "$path" 2>/dev/null || true)"
-    [[ "$status" == "disconnected" ]] || continue
-    connector="${path%/status}"
-    connector="${connector##*/}"
-    connector="${connector#*-}"
-    hyprctl keyword monitor "$connector,disable" >/dev/null 2>&1 || true
-  done
-}
-
-apply_state() {
+apply_state_inner() {
   ensure_state
 
   local layout external_mode external_scale internal_scale external_name
@@ -263,8 +260,6 @@ apply_state() {
   external_scale="$(state_get external_scale)"
   internal_scale="$(state_get internal_scale)"
   external_name="$(resolve_external_name)"
-
-  disable_disconnected_outputs
 
   if [[ "$layout" == "dynamic-right" ]]; then
     position_row_no_overlap
@@ -320,6 +315,25 @@ apply_state() {
   hyprctl keyword monitor ",preferred,auto-right,1" >/dev/null || true
   hyprctl dispatch dpms on >/dev/null || true
   emit_event info "Monitor layout applied" "Layout=$layout mode=$external_mode"
+}
+
+apply_state() {
+  ensure_state
+
+  # Reapplying an unchanged layout makes Hyprland warp the pointer to the
+  # centre of the monitor and can retrain a flaky link. Only apply when the
+  # actual output set/geometry changed, and never reuse a signature from a
+  # previous compositor session.
+  local sig saved
+  sig="$(current_layout_signature)"
+  saved="$(cat "$LAYOUT_SIG_FILE" 2>/dev/null || true)"
+  if [[ -n "$sig" && "$sig" == "$saved" ]]; then
+    return 0
+  fi
+
+  apply_state_inner
+  mkdir -p "$(dirname "$LAYOUT_SIG_FILE")"
+  printf '%s\n' "$sig" >"$LAYOUT_SIG_FILE"
 }
 
 recover_outputs() {

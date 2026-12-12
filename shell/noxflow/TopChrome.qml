@@ -9,7 +9,9 @@ import "theme" as Theme
 // transparent pixels cannot create competing layer-surface hitboxes.
 PanelWindow {
     id: root
-    required property var screen
+    // Must not shadow PanelWindow.screen: binding it to itself leaves the
+    // surface on the primary monitor instead of the requested one.
+    required property var targetScreen
     required property var noxd
     required property var hyprland
     required property var audio
@@ -27,7 +29,7 @@ PanelWindow {
     required property var launcherComponent
     required property var activityController
 
-    screen: root.screen
+    screen: root.targetScreen
     anchors.top: true; anchors.left: true; anchors.right: true
     exclusiveZone: Theme.Tokens.scaled(Theme.Tokens.heightToolbar)
     // Bar pills are vertically centred in the toolbar; offset the island by the
@@ -56,7 +58,7 @@ PanelWindow {
         id: bar
         anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
         height: Theme.Tokens.scaled(Theme.Tokens.heightToolbar)
-        screen: root.screen
+        screen: root.targetScreen
         noxd: root.noxd; hyprland: root.hyprland; audio: root.audio
         battery: root.battery; network: root.network; bluetooth: root.bluetooth
         media: root.media; notificationModel: root.notificationModel
@@ -69,7 +71,7 @@ PanelWindow {
         id: island
         anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
         anchors.topMargin: root.islandTopMargin
-        screen: root.screen
+        screen: root.targetScreen
         noxd: root.noxd; audio: root.audio; brightness: root.brightness
         hyprland: root.hyprland
         battery: root.battery; network: root.network; bluetooth: root.bluetooth
@@ -95,11 +97,11 @@ PanelWindow {
     }
 
     Component.onCompleted: {
-        shellRoot.registerIslandHost(root.screen, island);
-        root.activityController.registerHost(root.screen, island);
+        shellRoot.registerIslandHost(root.targetScreen, island);
+        root.activityController.registerHost(root.targetScreen, island);
     }
     Component.onDestruction: {
-        shellRoot.unregisterIslandHost(root.screen);
-        root.activityController.unregisterHost(root.screen);
+        shellRoot.unregisterIslandHost(root.targetScreen);
+        root.activityController.unregisterHost(root.targetScreen);
     }
 }

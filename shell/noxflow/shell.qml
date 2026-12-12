@@ -179,7 +179,7 @@ ShellRoot {
         Core.MorphSurface {
             id: morphSurface
             required property var modelData
-            screen: modelData
+            targetScreen: modelData
             notificationModel: notifStore
             panelComponents: ({
                 "quick-settings": quickSettingsComponent,
@@ -508,7 +508,7 @@ ShellRoot {
         model: Quickshell.screens
         TopChrome {
             required property var modelData
-            screen: modelData
+            targetScreen: modelData
             noxd: daemonClient; hyprland: hyprlandModel; audio: audioModel
             battery: powerModel; network: networkModel; bluetooth: bluetoothModel
             media: mediaModel; notificationModel: notifStore

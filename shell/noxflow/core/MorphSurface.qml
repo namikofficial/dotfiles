@@ -26,7 +26,8 @@ import "../surfaces/notifications/NotificationGrouping.js" as NotifGrouping
 PanelWindow {
     id: root
     signal panelClosed(string panelName)
-    required property var screen
+    // Do not shadow PanelWindow.screen: panels must open on their own monitor.
+    required property var targetScreen
     required property var panelComponents
     property var notificationModel: null
     property string activePanel: ""
@@ -67,7 +68,7 @@ PanelWindow {
     // the window toward another. Every size now comes from panelSize().
     readonly property var targetSize: panelSize(activePanel)
     readonly property real targetWidth: targetSize.width
-    readonly property real targetSurfaceWidth: screen ? screen.width : Theme.Tokens.scaled(1920)
+    readonly property real targetSurfaceWidth: targetScreen ? targetScreen.width : Theme.Tokens.scaled(1920)
     readonly property real targetHeight: targetSize.height
     readonly property int morphDuration: Config.Motion.panelOpen
     property bool switching: pendingPanel !== ""
@@ -113,7 +114,7 @@ PanelWindow {
     // loaded child as a user-requested close.
     property bool contentReady: false
 
-    screen: root.screen
+    screen: root.targetScreen
     anchors.top: true; anchors.right: true
     margins.top: topMargin; margins.right: rightMargin
     implicitWidth: surfaceWidth; implicitHeight: surfaceHeight
@@ -330,7 +331,7 @@ PanelWindow {
 
     function geometryFor(name, rect) {
         var hasOrigin = rect && rect.width > 0 && rect.height > 0;
-        if (hasOrigin) return { top: Math.max(0, rect.y), right: Math.max(0, screen.width - rect.x - rect.width), width: rect.width, height: rect.height };
+        if (hasOrigin) return { top: Math.max(0, rect.y), right: Math.max(0, targetScreen.width - rect.x - rect.width), width: rect.width, height: rect.height };
         return targetGeometryFor(name);
     }
 
@@ -340,7 +341,7 @@ PanelWindow {
     /// the available space (quick-settings, notifications) or are short enough
     /// to always fit (media, calendar, launcher, sync, quick-share).
     function panelSize(name) {
-        var available = screen ? screen.height - targetTopMargin - targetBottomMargin : Theme.Tokens.scaled(700);
+        var available = targetScreen ? targetScreen.height - targetTopMargin - targetBottomMargin : Theme.Tokens.scaled(700);
 
         var width = Theme.Tokens.scaled(Config.ShellConfig.panelPreferredWidth);
         if (name === "calendar" || name === "sync") width = Theme.Tokens.scaled(520);

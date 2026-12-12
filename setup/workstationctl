@@ -214,16 +214,16 @@ apply_system() {
     mkdir -p "$(dirname "$backup${entry}")"
     cp -a "$entry" "$backup${entry}"
     if grep -Eq 'nvidia[-_]drm\.modeset=' "$entry"; then
-      sed -i -E 's/nvidia[-_]drm\.modeset=[01]/nvidia_drm.modeset=0/g' "$entry"
+      sed -i -E 's/nvidia[-_]drm\.modeset=[01]/nvidia_drm.modeset=1/g' "$entry"
     else
-      sed -i -E '/^options[[:space:]]+/ s|$| nvidia_drm.modeset=0|' "$entry"
+      sed -i -E '/^options[[:space:]]+/ s|$| nvidia_drm.modeset=1|' "$entry"
     fi
   done
   if [[ -f /etc/kernel/cmdline ]]; then
     if grep -Eq 'nvidia[-_]drm\.modeset=' /etc/kernel/cmdline; then
-      sed -i -E 's/nvidia[-_]drm\.modeset=[01]/nvidia_drm.modeset=0/g' /etc/kernel/cmdline
+      sed -i -E 's/nvidia[-_]drm\.modeset=[01]/nvidia_drm.modeset=1/g' /etc/kernel/cmdline
     else
-      sed -i -E 's|$| nvidia_drm.modeset=0|' /etc/kernel/cmdline
+      sed -i -E 's|$| nvidia_drm.modeset=1|' /etc/kernel/cmdline
     fi
   fi
   install_virtualization
