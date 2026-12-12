@@ -270,6 +270,12 @@ apply_state_inner() {
   internal_scale="$(state_get internal_scale)"
   external_name="$(resolve_external_name)"
 
+  # A mirrored output disappears from the layout; restore it as a normal
+  # output before any extend/position rule can see it.
+  if [[ "$layout" != "mirror" && -n "$external_name" ]]; then
+    hypr_monitor "$external_name" "$external_mode" auto-right "$external_scale" ""
+  fi
+
   if [[ "$layout" == "mirror" ]]; then
     # Mirror the laptop panel onto the external output. Both screens show the
     # same image, so all workspaces must live on the internal monitor.
