@@ -47,7 +47,7 @@ The fast check covers:
 - settings links and generated config health
 - stale retired-stack references
 - shell script lint/format checks when `shellcheck` and `shfmt` are installed
-- Hyprland/Wayle/portal status
+- Hyprland/NoxFlow/portal status
 - clipboard watcher state
 - local AI/RAG status
 - known project profile state
@@ -183,7 +183,7 @@ Use the recovery menu when the desktop is functional but one layer is stale:
 It offers:
 
 - run `dev-health`
-- restore Wayle panel
+- restart the NoxFlow shell
 - restart portals
 - safe Hyprland reload
 - reapply theme

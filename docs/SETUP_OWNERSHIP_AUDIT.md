@@ -4,25 +4,9 @@ Duplicate scripts, competing owners and dead references in `setup/`, found by
 reading the code rather than by listing filenames. Each finding names the lines
 that prove it and states whether it is open or already resolved.
 
-## 1. Three scripts link the same systemd units — resolved
+## 1. Systemd unit installation
 
-- `setup/bootstrap.sh` links `noxflow-shell.service`,
-  `noxflow-fallback.service` and `noxflow-session-optional.service` into
-  `~/.config/systemd/user`.
-- `setup/bootstrap-noxflow.sh` links a list of units with `ln -sf`
-  (`setup/bootstrap-noxflow.sh:40`), installs the binaries from
-  `target/release` (`:27`), writes `panel.engine` (`:67`) and enables and
-  restarts the services (`:72`).
-- `setup/install-noxflow-foundation.sh` links `noxd.service`,
-  `noxflow-shell.service`, `noxflow-fallback.service` and
-  `localsend.service` with `ln -sfn` (`:12`) and installs the binaries
-  with `cargo install --path` (`:10`).
-
-`setup/bootstrap.sh` is now the only writer and uses the install manifest to
-record binary copies and preserve previous targets. `--noxflow-only` limits
-planning to NoxFlow runtime paths, so the compatibility wrappers do not
-silently install unrelated workstation links. The activate-on-completion
-behavior is requested by `bootstrap-noxflow.sh` through explicit flags.
+`setup/bootstrap.sh` owns unit installation. The NoxFlow installers delegate to it with `--noxflow-only`.
 
 ## 2. Shared link destinations have one active owner — resolved
 
@@ -36,7 +20,6 @@ The overlap audit identified these duplicate destinations:
     ~/.config/rofi/theme-colors-rofi.rasi
     ~/.config/uwsm/env
     ~/.config/uwsm/env-hyprland
-    ~/.config/wayle/config.toml
     ~/.config/xdg-desktop-portal/hyprland-portals.conf
 
 Those destinations have been removed from `setup/normalize-links.sh`; the
@@ -76,22 +59,6 @@ a warning instead of aborting the workstation setup.
 `configs/claude/CLAUDE.md`, `configs/claude/agents/verifier.md` and
 `docs/VSCODE_THEME_PLAN.md`. Removing it would break five references for no
 gain, so it stays and is documented as an alias.
-
-## 6. The browser MCP entry is installed where Claude Code never reads it — open
-
-`setup/bootstrap.sh` links `configs/claude/mcp.json` to
-`~/.claude/.mcp.json`. Claude Code's MCP scopes are local and project
-(`.mcp.json` in the project root) and user (`~/.claude.json`);
-`~/.claude/.mcp.json` is not one of them. `claude mcp list` reports the
-user-scope servers (`playwright`, `obsidian`, `codegraph`, `mcode`) and
-never the `browser` entry this file defines, so the browser MCP server is
-not configured at all.
-
-The file's content is now portable (the command resolves the script through
-`$HOME` instead of an account path), but registering the server is a
-user-scope action:
-
-    claude mcp add --scope user browser -- sh -c 'exec "$HOME/.local/bin/chrome-devtools-mcp"'
 
 ## 7. A pre-commit hook was installed where git never looks — resolved
 

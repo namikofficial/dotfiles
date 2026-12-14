@@ -278,7 +278,6 @@ enum ShellCommand {
         shell: ShellName,
     },
     Restart,
-    SafeMode,
     Toggle {
         target: ShellTarget,
     },
@@ -302,7 +301,6 @@ enum IslandMuteState {
 #[derive(ValueEnum, Clone, Debug)]
 enum ShellName {
     Noxflow,
-    Wayle,
 }
 #[derive(ValueEnum, Clone, Debug)]
 enum ShellTarget {
@@ -697,9 +695,6 @@ fn shell_script() -> PathBuf {
 fn shell_command(command: &ShellCommand) -> Result<(), CliError> {
     let (program, args): (PathBuf, Vec<&str>) = match command {
         ShellCommand::Use {
-            shell: ShellName::Wayle,
-        } => (shell_script(), vec!["wayle"]),
-        ShellCommand::Use {
             shell: ShellName::Noxflow,
         } => (shell_script(), vec!["noxflow"]),
         ShellCommand::Toggle {
@@ -718,7 +713,6 @@ fn shell_command(command: &ShellCommand) -> Result<(), CliError> {
             vec!["--user", "start", "noxflow-notifications.service"],
         ),
         ShellCommand::Restart => (shell_script(), vec!["restart"]),
-        ShellCommand::SafeMode => (shell_script(), vec!["safe-mode"]),
         ShellCommand::Island { .. } => {
             return Err(CliError::Usage(
                 "Island test command must be handled through noxd".into(),
@@ -1254,7 +1248,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
             println!("socket: {}", c.socket.display());
             println!("config: {}", resolve_config_dir().display());
             if full {
-                let cfg = config_for(None)?;
+                config_for(None)?;
                 println!("config validation: ok");
                 for command in ["systemctl", "qmllint"] {
                     let available = Command::new("sh")
@@ -1325,21 +1319,6 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                         "FAIL: Quickshell launched but did not connect to `noxd`\nFix: journalctl --user -u noxflow-shell.service -n 80 --no-pager".into(),
                     ));
                 }
-                let fallback = cfg.fallback.shell;
-                if fallback != "wayle"
-                    || !Command::new("sh")
-                        .args(["-c", "command -v wayle"])
-                        .stdout(Stdio::null())
-                        .stderr(Stdio::null())
-                        .status()
-                        .map(|s| s.success())
-                        .unwrap_or(false)
-                {
-                    return Err(CliError::Local(
-                        "configured fallback shell is unavailable".into(),
-                    ));
-                }
-                println!("fallback shell: {fallback}");
                 println!("full checks: ok");
             }
             Ok(())

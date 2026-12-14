@@ -39,11 +39,8 @@ Use the stronger media restart only when screen sharing still fails:
 
 ## Panel Policy
 
-NoxFlow is the primary panel shell. Wayle is the fallback shell and should
-remain stopped and disabled while NoxFlow is active; Dunst remains the current
-desktop notification bus owner.
+Check or restore NoxFlow through the user service.
 
 ```sh
-~/.config/hypr/scripts/panel-switch.sh wayle
 ~/.config/hypr/scripts/panel-switch.sh show
 ```

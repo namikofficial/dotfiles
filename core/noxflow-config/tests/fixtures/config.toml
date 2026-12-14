@@ -11,7 +11,6 @@ transparency = "balanced"
 
 [shell]
 name = "noxflow"
-fallback = "wayle"
 reduced_motion = false
 
 [providers]
@@ -62,10 +61,3 @@ model = "qwen35-4b-224k"
 fallback_provider = "cerebras"
 temperature = 0.7
 max_tokens = 4096
-
-[fallback]
-shell = "wayle"
-compositor = "hyprland"
-launcher = "rofi"
-panel = "wayle"
-term = "kitty"

@@ -1,7 +1,7 @@
 {
   "machine": { "profile": "dock" },
   "power": { "default_profile": "balanced", "auto_profile": true },
-  "panel": { "engine": "wayle", "visible": true },
+  "panel": { "visible": true },
   "startup": { "nm_applet_autostart": true, "blueman_applet_autostart": false },
   "wallpaper": { "rotate_enabled": true, "rotate_interval_minutes": 720 }
 }

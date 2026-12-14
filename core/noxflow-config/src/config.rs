@@ -74,7 +74,6 @@ pub struct Config {
     pub brightness: BrightnessConfig,
     pub developer: DeveloperConfig,
     pub ai: AiConfig,
-    pub fallback: FallbackConfig,
     /// Runtime paths set from the environment. Never read from TOML.
     #[serde(skip)]
     pub runtime: ConfigPaths,
@@ -96,7 +95,6 @@ impl Default for Config {
             brightness: BrightnessConfig::default(),
             developer: DeveloperConfig::default(),
             ai: AiConfig::default(),
-            fallback: FallbackConfig::default(),
             runtime: ConfigPaths::default(),
         }
     }
@@ -134,7 +132,6 @@ impl Default for AppearanceConfig {
 #[serde(default)]
 pub struct ShellConfig {
     pub name: String,
-    pub fallback: String,
     pub reduced_motion: bool,
 }
 
@@ -142,7 +139,6 @@ impl Default for ShellConfig {
     fn default() -> Self {
         Self {
             name: "noxflow".into(),
-            fallback: "wayle".into(),
             reduced_motion: false,
         }
     }
@@ -347,28 +343,6 @@ impl Default for AiConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct FallbackConfig {
-    pub shell: String,
-    pub compositor: String,
-    pub launcher: String,
-    pub panel: String,
-    pub term: String,
-}
-
-impl Default for FallbackConfig {
-    fn default() -> Self {
-        Self {
-            shell: "wayle".into(),
-            compositor: "hyprland".into(),
-            launcher: "rofi".into(),
-            panel: "wayle".into(),
-            term: "kitty".into(),
-        }
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Validation
 // ---------------------------------------------------------------------------
@@ -419,12 +393,6 @@ impl Config {
         // shell
         if self.shell.name.is_empty() {
             errors.push(ConfigError::validation("shell.name", "must not be empty"));
-        }
-        if self.shell.fallback.is_empty() {
-            errors.push(ConfigError::validation(
-                "shell.fallback",
-                "must not be empty",
-            ));
         }
 
         // notifications

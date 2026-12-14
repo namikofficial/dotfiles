@@ -33,9 +33,7 @@ noxctl config --profile focus
 noxctl doctor
 noxctl doctor --full
 noxctl shell use noxflow
-noxctl shell use wayle
 noxctl shell restart
-noxctl shell safe-mode
 ```
 
 The direct panel commands are aliases for the more explicit compatibility

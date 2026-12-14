@@ -29,5 +29,4 @@ geometry and layer-shell ownership belong to `MorphSurface`. `MorphRegistry`
 provides the triggering chip geometry and is intentionally not used for small
 OSD updates.
 
-Wayle is fallback-only. `panel-switch.sh` selects NoxFlow by default and stops
-the other shell before starting either engine.
+The user systemd manager supervises NoxFlow through `noxflow-shell.service`.

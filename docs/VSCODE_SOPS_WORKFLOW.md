@@ -4,8 +4,7 @@ The `signageos.signageos-vscode-sops` extension decrypts SOPS files in memory
 when they are opened and re-encrypts them on save. The file on disk always
 stays encrypted.
 
-Three settings in `code/vscode-user-settings.json` make this work, and
-`setup/check-stale-references.sh` fails if any of them is removed:
+The settings in `code/vscode-user-settings.json` configure VS Code to decrypt these files.
 
 - `sops.enabled` and `sops.binPath`: turn the extension on.
 - `sops.defaults.ageKeyFile`: the private age key in the private scripts

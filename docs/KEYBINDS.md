@@ -70,7 +70,7 @@ flowchart LR
 | `Super + Alt + `` | Execute command | `~/.config/hypr/scripts/sidepanel.sh toggle` |
 | `Super + O` | Execute command | `~/.config/hypr/scripts/set-wallpaper.sh --pick` |
 | `Super + Shift + O` | Execute command | `~/.config/hypr/scripts/set-wallpaper.sh --next` |
-| `Super + Alt + N` | Execute command | `~/.config/hypr/scripts/notif-dnd-toggle.sh` |
+| `Super + Alt + N` | Execute command | `~/.local/bin/noxctl panel toggle dnd` |
 | `Super + Shift + N` | Execute command | `~/.config/hypr/scripts/open-notes.sh` |
 | `Super + Alt + E` | Execute command | `~/.config/hypr/scripts/open-notes.sh` |
 | `Super + Shift + Q` | Close active window | `—` |

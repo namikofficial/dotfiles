@@ -124,7 +124,7 @@ Item {
 
     // The island's height in its layer-shell window. TopChrome sizes itself to
     // `Math.max(heightToolbar, island.implicitHeight)`, so this binding is the
-    // only thing that makes room for the dashboard, calendar and launcher. The
+    // only thing that makes room for the dashboard, calendar and launcher.
     implicitHeight: launcherVisible ? root.launcherHeight
         : calendarExpanded ? root.calendarHeight
         : dashboardVisible ? Math.min(screen ? screen.height - Theme.Tokens.scaled(Theme.Tokens.heightToolbar + 24) : Theme.Tokens.scaled(520), Theme.Tokens.scaled(520))

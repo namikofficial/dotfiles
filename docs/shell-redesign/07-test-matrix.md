@@ -24,7 +24,7 @@ systemd-analyze --user verify systemd/user/*.service
 
 | # | Test | How | Expected |
 |---|---|---|---|
-| 1 | Cold login | Log out → log in | Exactly 1 quickshell, 0 wayle, bar + island visible |
+| 1 | Cold login | Log out → log in | Exactly 1 quickshell, bar + island visible |
 | 2 | Quickshell restart | `systemctl --user restart noxflow-shell.service` | No duplicate instance; journal shows clean start |
 | 3 | Hyprland reload | `hyprctl reload` | No config errors; shell surfaces persist |
 | 4 | Service health | `systemctl --user status noxd noxflow-shell` | Both active; no crash loops |

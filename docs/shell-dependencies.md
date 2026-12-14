@@ -13,7 +13,6 @@ Required:
 Optional:
 
 - `gcalcli` for the calendar adapter
-- Wayle only for explicit safe mode; install with the recovery profile
 - `grim` and `notify-send` for capture/status feedback
 
 Package declarations are grouped in `setup/package-profiles/`; the normal

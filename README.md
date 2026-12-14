@@ -19,7 +19,6 @@ This repository bootstraps an Arch + Hyprland workstation with reproducible shel
 - `docs/NOXCTL.md` stable NoxFlow CLI commands, JSON output, exit codes, and completions
 - `hypr/` for Hyprland, the NoxFlow shell launcher/IPC scripts, Rofi, wlogout, lockscreen, and helpers
 - `shell/noxflow/` for the canonical Quickshell bar, coordinated panels, services, and theme tokens
-- `wayle/` remains an explicit safe-mode fallback and is never started alongside NoxFlow
 - `kitty/kitty.conf` so new terminals always load login `zsh`, show a dashboard banner, and expose app-like tabs
 - `chrome/chrome-flags.conf` for smooth Chrome defaults on Wayland
 - `cursor/cursor-flags.conf` and `code/code-flags.conf` for native Wayland app rendering
@@ -63,7 +62,7 @@ That command:
 - links Starship config into `~/.config/starship.toml`
 - links UWSM compositor env (`~/.config/uwsm/env` and `~/.config/uwsm/env-hyprland`)
 - selects the compositor GPU through `uwsm/env-hyprland` (which exports `AQ_DRM_DEVICES`); the retired Hyprland service override at `~/.config/systemd/user/wayland-wm@hyprland.desktop.service.d/10-aq-drm-devices.conf` is removed, not installed
-- links the modular Hyprland entrypoint (`hyprland.lua` + `hypr/conf/*.lua`), Wayle, Rofi, wlogout, and Kitty configs into `~/.config`
+- links the modular Hyprland entrypoint (`hyprland.lua` + `hypr/conf/*.lua`), Rofi, wlogout, and Kitty configs into `~/.config`
 - links GTK theme configs into `~/.config`
 - links portal routing so screen sharing uses XDPH and file picking uses GTK
 - links Chrome flags to `~/.config/chrome-flags.conf`
@@ -203,12 +202,6 @@ Neovim startup, scrcpy encoders, Android SDK availability, KVM access, and
 libvirt domains/networks/storage pools. Warnings are diagnostic and do not
 modify system or VM state.
 
-Remove legacy shell experiments after the Wayle-first shell cleanup:
-
-```sh
-./setup/remove-legacy-shell-packages.sh
-```
-
 ## Local Developer Health
 
 Use the fast readiness check before focused work:
@@ -299,7 +292,6 @@ The bootstrap script automatically runs `setup/install-tmux-plugins.sh` unless y
 - `Super + Shift + T`: screenshot OCR -> clipboard (`ocr-capture.sh`)
 - In-workspace-hub hotkeys: `Ctrl + Alt + R` rename, `Ctrl + Alt + Backspace` clear label, `Ctrl + Alt + F` favorite, `Ctrl + Alt + S` shortcuts, `Ctrl + Alt + M/O/P` window move/send actions
 - `Super + Ctrl + Shift + Y`: apply theme pass (GTK + app refresh)
-- `Super + Ctrl + Y`: switch panel to Wayle when installed
 - `Super + Shift + Y`: toggle panel visibility only (show/hide current panel)
 - `Super + Ctrl + Alt + Y`: toggle the current panel shell
 - `Super + T`: toggle window group (tab-like stacks)
@@ -362,7 +354,6 @@ Normalize existing copied files to symlinks:
 - Neovim config is in `nvim/` and bootstraps plugins with `lazy.nvim`
 - `dotfiles-center`: one-stop control center for health, settings, project resume, launcher, and AI entrypoints
 
-Notification panel now routes through the Wayle-first shell path with sticky System Hub controls for GPU/media/network/panel status, copy summary, widget toggles, and quick controls.
 
 AI helper behavior:
 
@@ -403,12 +394,6 @@ You can run the bundled checker too:
 
 ```sh
 ./setup/verify-nvidia.sh
-```
-
-If you want the Wayle shell to refresh low-noise runtime status after GPU/theme changes, run:
-
-```sh
-~/.config/hypr/scripts/panel-switch.sh show
 ```
 
 ## 3-command reboot workflow
@@ -516,12 +501,6 @@ For a failed login, select the recovery session in SDDM or use a TTY and run:
 workstationctl diagnose login
 journalctl -b -u sddm --no-pager
 ```
-
-Wayle remains the interactive shell fallback; install its executable through
-the opt-in recovery profile with `./setup/install-packages.sh --profile recovery
---with-aur`. `setup/check-recovery-paths.sh` checks the actual `wayle` and `rofi`
-executables and their launcher paths; a package database entry alone is not a
-successful recovery check.
 
 Android shortcuts are `Super+Ctrl+I` for the emulator/ADB menu,
 `Super+Ctrl+Shift+I` for Android Studio, and `Super+Alt+I` for Logcat. VS Code

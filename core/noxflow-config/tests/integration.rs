@@ -412,10 +412,6 @@ fn all_sections_present() {
     assert!(!cfg.ai.provider.is_empty());
     assert!(cfg.ai.temperature > 0.0);
     assert!(cfg.ai.max_tokens > 0);
-    // fallback
-    assert!(!cfg.fallback.shell.is_empty());
-    assert!(!cfg.fallback.compositor.is_empty());
-    assert!(!cfg.fallback.launcher.is_empty());
 }
 
 // ---------------------------------------------------------------------------

@@ -95,21 +95,12 @@ If the shell fails to start and leaves you without a bar:
 # 1. Stop the shell (systemd will retry; stop it to break the loop)
 systemctl --user stop noxflow-shell.service
 
-# 2. The fallback service (Wayle) exists but is masked — unmask it temporarily
-#    only if you need a UI: (Wayle is NOT recommended; it's the legacy shell)
-# systemctl --user unmask wayle.service && systemctl --user start wayle.service
-
-# 3. Better: fix the shell instead
+# Repair and restart the shell
 journalctl --user -u noxflow-shell -n 80 --no-pager   # read the error
 git checkout 575442b                                   # last known-good
 make install-shell && systemctl --user restart noxflow-shell.service
 ```
 
-> **Wayle is a safe-mode fallback, not the default.** `noxflow-fallback.service`
-> has no `[Install]` section (2026-07-31) — it fires only via
-> `OnFailure=noxflow-shell.service` (genuine crash). Wayle can be started
-> manually with `panel-switch.sh wayle` but will never auto-start at login.
-> Unmask/start it only in a genuine emergency.
 
 ## 9. Data preserved during rollback
 

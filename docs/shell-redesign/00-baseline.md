@@ -32,10 +32,7 @@ Rollback anchor: `git checkout 0dd17a0845a5009b048937f6366a467a3886823a` (or the
 
 ## 2. Shell ownership (single-process audit)
 
-The repository defines **one** Quickshell shell: `noxflow` (NoxFlow), with
-Wayle as an explicit safe-mode fallback. Ownership is enforced by
-`hypr/scripts/panel-switch.sh` (`start_wayle` stops `noxflow-shell.service` and
-vice-versa).
+`noxflow-shell.service` owns the Quickshell session.
 
 ### systemd user services (in repo)
 
@@ -44,7 +41,6 @@ vice-versa).
 | `noxd.service` | Desktop state daemon (event bus + 7 providers) | `graphical-session.target` |
 | `noxflow-shell.service` | Quickshell shell (NoxFlow) | `graphical-session.target` |
 | `noxflow-session-optional.service` | Oneshot → `startup.sh` (applets, warmers) | `graphical-session.target` |
-| `noxflow-fallback.service` | Emergency Wayle fallback (OnFailure only; no `[Install]` section) | not enabled |
 | `ai-workbench-*.service` | AI workbench observers | separate |
 
 ### Startup chain
@@ -53,9 +49,7 @@ vice-versa).
 graphical-session.target
  ├─ noxd.service
  ├─ noxflow-shell.service            ExecStart=%h/.local/bin/noxflow-shell
- ├─ noxflow-session-optional.service ── startup.sh
- │    └─ panel-switch.sh show ── systemctl --user start noxflow-shell.service
- └─ noxflow-fallback.service (OnFailure of shell → Wayle)
+ └─ noxflow-session-optional.service ── startup.sh
 ```
 
 **Known risk:** `startup.sh` → `panel-switch.sh show` issues
@@ -67,9 +61,8 @@ hardened in M3.
 **Current state verification (to be run on the live system):**
 
 ```sh
-systemctl --user is-active noxflow-shell.service wayle.service noxd.service
+systemctl --user is-active noxflow-shell.service noxd.service
 pgrep -ax quickshell        # expect exactly 1
-pgrep -ax wayle             # expect 0 (fallback disabled)
 systemctl --user is-enabled noxflow-shell.service
 ```
 
@@ -217,7 +210,6 @@ Canonical map: `docs/KEYBINDS.md` (generated from `hypr/conf/*.lua`).
   hardcode DRM card numbers.
 - **No CI/CD** in repo.
 - **`Cargo.lock` tracked.**
-- **Wayle is the fallback shell** — must never run alongside NoxFlow.
 - **OpenCode config** lives in `configs/opencode/opencode.local-llamacpp.json`
   (not root `opencode.json`).
 - **Settings system:** `settingsctl` for validated state updates;

@@ -19,7 +19,7 @@
 - lockscreen wallpaper sync
 - deterministic `nox-theme.py` compilation from wallpaper bytes
 - runtime color files for Rofi/Kitty/Hyprlock
-- unified palette contract for wlogout, SDDM, clipboard, scratchpad, and Wayle
+- unified palette contract for wlogout, SDDM, clipboard, and scratchpad
 - GTK3/GTK4 override CSS generation
 - generated adapters only; user-owned VS Code settings are not rewritten
 
@@ -70,7 +70,6 @@ Core UI consumers also read the generated palette directly:
 - wlogout runtime CSS
 - SDDM `palette.js` when the installed theme is writable or `sudo -n` is available
 - clipboard browser and scratchpad dashboard GTK styles
-- Wayle palette and notification surfaces
 
 ## Scripts
 

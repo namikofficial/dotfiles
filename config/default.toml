@@ -34,7 +34,6 @@ transparency = "balanced"           # Transparency level
 
 [shell]
 name = "noxflow"                    # Active shell name
-fallback = "wayle"                  # Fallback shell on failure
 reduced_motion = false              # Respect reduced-motion preference
 
 [providers]
@@ -100,10 +99,3 @@ fallback_provider = "cerebras"      # Fallback provider
 temperature = 0.7                   # Model temperature (0.0-2.0)
 max_tokens = 4096                   # Maximum response tokens (1-128000)
 # api_key = "sk-..."                # API key (redacted in config output)
-
-[fallback]
-shell = "wayle"                     # Fallback shell binary
-compositor = "hyprland"             # Fallback compositor
-launcher = "rofi"                   # Fallback application launcher
-panel = "wayle"                     # Fallback panel
-term = "kitty"                      # Fallback terminal

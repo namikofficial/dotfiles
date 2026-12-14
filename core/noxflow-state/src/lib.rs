@@ -34,7 +34,6 @@ impl Default for ProviderHealth {
 pub struct PersistentState {
     pub schema_version: u32,
     pub active_appearance_profile: Option<String>,
-    pub last_working_shell: Option<String>,
     pub last_successful_daemon_version: Option<String>,
     pub dnd_enabled: bool,
     pub preferred_audio_output_id: Option<String>,
@@ -49,7 +48,6 @@ impl Default for PersistentState {
         Self {
             schema_version: CURRENT_SCHEMA_VERSION,
             active_appearance_profile: None,
-            last_working_shell: None,
             last_successful_daemon_version: None,
             dnd_enabled: false,
             preferred_audio_output_id: None,
@@ -337,7 +335,7 @@ mod tests {
         let (mut store, info) = StateStore::load(&path).unwrap();
         assert_eq!(store.state(), &PersistentState::default());
         assert!(!info.recovered);
-        store.state_mut().last_working_shell = Some("noxflow".into());
+        store.state_mut().dnd_enabled = true;
         store.save().unwrap();
         assert!(path.exists());
         let _ = fs::remove_dir_all(path.parent().unwrap().parent().unwrap());
@@ -376,11 +374,11 @@ mod tests {
         let dir = temp();
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("state.toml");
-        fs::write(&path, "schema_version = 0\nlast_working_shell = 'wayle'\n").unwrap();
+        fs::write(&path, "schema_version = 0\ndnd_enabled = true\n").unwrap();
         let (store, info) = StateStore::load(&path).unwrap();
         assert!(info.migrated && store.is_dirty());
         assert_eq!(store.state().schema_version, 1);
-        assert_eq!(store.state().last_working_shell.as_deref(), Some("wayle"));
+        assert!(store.state().dnd_enabled);
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
 
