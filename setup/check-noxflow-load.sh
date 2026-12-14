@@ -46,7 +46,8 @@ if grep -q 'Failed to load configuration' <<<"$out" || ! grep -q 'Configuration 
   exit 1
 fi
 
-violations="$(grep -E 'WARN' <<<"$out" || true)"
+# A daemon restart can briefly disconnect an otherwise healthy shell.
+violations="$(grep -E 'WARN' <<<"$out" | grep -Ev 'QLocalSocket::PeerClosedError|noxd socket disconnected' || true)"
 if [[ -n "$violations" ]]; then
   echo "FAIL: the running shell reported warnings:" >&2
   head -20 <<<"$violations" >&2
