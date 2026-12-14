@@ -73,7 +73,6 @@ pub struct Config {
     pub audio: AudioConfig,
     pub brightness: BrightnessConfig,
     pub developer: DeveloperConfig,
-    pub ai: AiConfig,
     /// Runtime paths set from the environment. Never read from TOML.
     #[serde(skip)]
     pub runtime: ConfigPaths,
@@ -94,7 +93,6 @@ impl Default for Config {
             audio: AudioConfig::default(),
             brightness: BrightnessConfig::default(),
             developer: DeveloperConfig::default(),
-            ai: AiConfig::default(),
             runtime: ConfigPaths::default(),
         }
     }
@@ -147,26 +145,12 @@ impl Default for ShellConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProvidersConfig {
-    pub audio: bool,
-    pub network: bool,
-    pub bluetooth: bool,
-    pub battery: bool,
     pub media: bool,
-    pub hyprland: bool,
-    pub clipboard: bool,
 }
 
 impl Default for ProvidersConfig {
     fn default() -> Self {
-        Self {
-            audio: true,
-            network: true,
-            bluetooth: true,
-            battery: true,
-            media: true,
-            hyprland: true,
-            clipboard: true,
-        }
+        Self { media: true }
     }
 }
 
@@ -314,35 +298,6 @@ impl Default for DeveloperConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct AiConfig {
-    pub enabled: bool,
-    pub provider: String,
-    pub endpoint: String,
-    pub model: String,
-    pub fallback_provider: String,
-    pub temperature: f64,
-    pub max_tokens: u32,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub api_key: Option<String>,
-}
-
-impl Default for AiConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            provider: "local".into(),
-            endpoint: "http://127.0.0.1:8080/v1".into(),
-            model: "qwen35-4b-224k".into(),
-            fallback_provider: "cerebras".into(),
-            temperature: 0.7,
-            max_tokens: 4096,
-            api_key: None,
-        }
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Validation
 // ---------------------------------------------------------------------------
@@ -438,20 +393,6 @@ impl Config {
             errors.push(ConfigError::validation(
                 "brightness.external_backend",
                 "expected one of [none, ddcutil]",
-            ));
-        }
-
-        // ai
-        if !(0.0..=2.0).contains(&self.ai.temperature) {
-            errors.push(ConfigError::validation(
-                "ai.temperature",
-                format!("value {} out of range 0.0–2.0", self.ai.temperature),
-            ));
-        }
-        if self.ai.max_tokens == 0 || self.ai.max_tokens > 128_000 {
-            errors.push(ConfigError::validation(
-                "ai.max_tokens",
-                format!("value {} out of range 1–128000", self.ai.max_tokens),
             ));
         }
 

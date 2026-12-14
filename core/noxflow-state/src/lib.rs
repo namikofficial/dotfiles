@@ -40,7 +40,6 @@ pub struct PersistentState {
     pub last_selected_monitor_profile: Option<String>,
     pub provider_health_summary: BTreeMap<String, ProviderHealth>,
     pub crash_counters: BTreeMap<String, u64>,
-    pub last_fallback_reason: Option<String>,
 }
 
 impl Default for PersistentState {
@@ -54,7 +53,6 @@ impl Default for PersistentState {
             last_selected_monitor_profile: None,
             provider_health_summary: BTreeMap::new(),
             crash_counters: BTreeMap::new(),
-            last_fallback_reason: None,
         }
     }
 }

@@ -59,10 +59,9 @@ mod tests {
 
     #[test]
     fn redacts_api_key() {
-        let mut config = Config::default();
-        config.ai.api_key = Some("sk-supersecret".into());
-
-        let output = display_config(&config);
+        let mut value = serde_json::json!({"nested": {"api_key": "sk-supersecret"}});
+        redact_value(&mut value);
+        let output = value.to_string();
         assert!(output.contains("__REDACTED__"));
         assert!(!output.contains("sk-supersecret"));
     }

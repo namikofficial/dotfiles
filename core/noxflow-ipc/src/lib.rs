@@ -162,21 +162,6 @@ pub enum Action {
     IslandTestBrightness {
         percentage: u8,
     },
-    // ── LocalSend / Quick Share (transfer provider) ──
-    TransferDiscover,
-    TransferSend {
-        peer_id: String,
-        paths: Vec<String>,
-    },
-    TransferAccept {
-        session_id: String,
-    },
-    TransferDecline {
-        session_id: String,
-    },
-    TransferCancel {
-        session_id: String,
-    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -518,34 +503,6 @@ mod tests {
     }
 
     #[test]
-    fn transfer_actions_round_trip() {
-        for action in [
-            Action::TransferDiscover,
-            Action::TransferSend {
-                peer_id: "peer-1".into(),
-                paths: vec!["/tmp/a.png".into(), "/tmp/b.jpg".into()],
-            },
-            Action::TransferAccept {
-                session_id: "sess-1".into(),
-            },
-            Action::TransferDecline {
-                session_id: "sess-1".into(),
-            },
-            Action::TransferCancel {
-                session_id: "sess-1".into(),
-            },
-        ] {
-            let envelope = RequestEnvelope {
-                protocol_version: PROTOCOL_VERSION,
-                request_id: "transfer-test".into(),
-                request: Request::RunAction { action },
-            };
-            let json = serde_json::to_string(&envelope).unwrap();
-            assert_eq!(decode_request(&json).unwrap(), envelope);
-        }
-    }
-
-    #[test]
     fn bluetooth_pairing_actions_round_trip() {
         for action in [
             Action::BluetoothPair {
@@ -614,11 +571,6 @@ mod tests {
             r#"{"bluetooth_set_discovering":{"discovering":false}}"#,
             r#"{"bluetooth_cancel_pairing":{"request_id":"pair-1"}}"#,
             r#"{"bluetooth_pairing_response":{"request_id":"pair-1","accepted":true}}"#,
-            r#"{"transfer_discover":{}}"#,
-            r#"{"transfer_send":{"peer_id":"peer-1","paths":["/tmp/a"]}}"#,
-            r#"{"transfer_accept":{"session_id":"s-1"}}"#,
-            r#"{"transfer_decline":{"session_id":"s-1"}}"#,
-            r#"{"transfer_cancel":{"session_id":"s-1"}}"#,
         ];
 
         for body in payloads {
@@ -646,7 +598,6 @@ mod tests {
             "media_play_pause",
             "refresh_providers",
             "network_refresh",
-            "transfer_discover",
         ] {
             let object = format!(
                 r#"{{"version":1,"id":"unit","method":"run_action","params":{{"action":{{"{name}":{{}}}}}}}}"#

@@ -161,7 +161,6 @@ fn handle_request(
     network: &noxd::providers::network::Control,
     bluetooth: &noxd::providers::bluetooth::Control,
     media: &noxd::providers::media::ControlSender,
-    transfer: &noxd::providers::transfer::Control,
 ) -> Result<Response, IpcError> {
     let result = match request {
         Request::Ping => Response::Pong,
@@ -376,21 +375,6 @@ fn handle_request(
                 Action::MediaSelectPlayer { player } => media
                     .send(noxd::providers::media::CommandRequest::SelectPlayer { player })
                     .map_err(media_error)?,
-                Action::TransferDiscover => transfer
-                    .send(noxd::providers::transfer::CommandRequest::Discover)
-                    .map_err(transfer_error)?,
-                Action::TransferSend { peer_id, paths } => transfer
-                    .send(noxd::providers::transfer::CommandRequest::Send { peer_id, paths })
-                    .map_err(transfer_error)?,
-                Action::TransferAccept { session_id } => transfer
-                    .send(noxd::providers::transfer::CommandRequest::Accept { session_id })
-                    .map_err(transfer_error)?,
-                Action::TransferDecline { session_id } => transfer
-                    .send(noxd::providers::transfer::CommandRequest::Decline { session_id })
-                    .map_err(transfer_error)?,
-                Action::TransferCancel { session_id } => transfer
-                    .send(noxd::providers::transfer::CommandRequest::Cancel { session_id })
-                    .map_err(transfer_error)?,
                 _ => {}
             }
             let accepted_action = match action {
@@ -425,14 +409,6 @@ fn bluetooth_error(error: io::Error) -> IpcError {
 }
 
 fn media_error<E: std::fmt::Display>(error: E) -> IpcError {
-    IpcError {
-        code: ErrorCode::Unsupported,
-        message: error.to_string(),
-        details: BTreeMap::new(),
-    }
-}
-
-fn transfer_error<E: std::fmt::Display>(error: E) -> IpcError {
     IpcError {
         code: ErrorCode::Unsupported,
         message: error.to_string(),
@@ -550,7 +526,6 @@ fn handle_client(
     network: noxd::providers::network::Control,
     bluetooth: noxd::providers::bluetooth::Control,
     media: noxd::providers::media::ControlSender,
-    transfer: noxd::providers::transfer::Control,
 ) -> io::Result<()> {
     // The listener is nonblocking for accept polling, and accepted Unix
     // streams can inherit that mode. Client reads are handled on their own
@@ -711,7 +686,6 @@ fn handle_client(
                             &network,
                             &bluetooth,
                             &media,
-                            &transfer,
                         ) {
                             Ok(result) => response(request_id, result),
                             Err(error) => error_response(request_id, error),
@@ -912,7 +886,6 @@ fn run() -> io::Result<()> {
         "bluetooth",
         "media",
         "settings",
-        "transfer",
     ] {
         let registration = bus.register_provider(ProviderState {
             provider: provider.into(),
@@ -953,11 +926,6 @@ fn run() -> io::Result<()> {
     );
     let (power_thread, power_control) =
         noxd::providers::power::start(bus.clone(), Arc::clone(&shutting_down));
-    let (transfer_thread, transfer_control) = noxd::providers::transfer::start(
-        bus.clone(),
-        Arc::clone(&shutting_down),
-        config.runtime.state_dir.clone(),
-    );
     let (network_thread, network_control) =
         noxd::providers::network::start(bus.clone(), Arc::clone(&shutting_down));
     let (bluetooth_thread, bluetooth_control) =
@@ -1004,8 +972,23 @@ fn run() -> io::Result<()> {
                 let client_network = network_control.clone();
                 let client_bluetooth = bluetooth_control.clone();
                 let client_media = media_control.clone();
-                let client_transfer = transfer_control.clone();
-                clients.push(thread::spawn(move || {
+                let shutdown_socket = match stream.try_clone() {
+                    Ok(socket) => socket,
+                    Err(error) => {
+                        log_event(
+                            "error",
+                            "internal_failure",
+                            Some(&socket),
+                            None,
+                            Some(&error.to_string()),
+                        );
+                        continue;
+                    }
+                };
+                clients.retain(|(_, client): &(UnixStream, thread::JoinHandle<()>)| {
+                    !client.is_finished()
+                });
+                let client = thread::spawn(move || {
                     if let Err(error) = handle_client(
                         stream,
                         &client_socket,
@@ -1017,7 +1000,6 @@ fn run() -> io::Result<()> {
                         client_network,
                         client_bluetooth,
                         client_media,
-                        client_transfer,
                     ) {
                         log_event(
                             "error",
@@ -1027,7 +1009,8 @@ fn run() -> io::Result<()> {
                             Some(&error.to_string()),
                         );
                     }
-                }));
+                });
+                clients.push((shutdown_socket, client));
             }
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
                 thread::sleep(ACCEPT_POLL_INTERVAL)
@@ -1042,6 +1025,9 @@ fn run() -> io::Result<()> {
         }
     }
     drop(listener);
+    for (socket, _) in &clients {
+        let _ = socket.shutdown(std::net::Shutdown::Both);
+    }
     bus.shutdown();
     let _ = hyprland_thread.join();
     drop(audio_control);
@@ -1050,15 +1036,13 @@ fn run() -> io::Result<()> {
     let _ = brightness_thread.join();
     drop(power_control);
     let _ = power_thread.join();
-    drop(transfer_control);
-    let _ = transfer_thread.join();
     drop(network_control);
     let _ = network_thread.join();
     drop(bluetooth_control);
     let _ = bluetooth_thread.join();
     drop(media_control);
     let _ = media_thread.join();
-    for client in clients {
+    for (_, client) in clients {
         let _ = client.join();
     }
     cleanup_socket(&socket, Some(socket_identity));

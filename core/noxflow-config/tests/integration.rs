@@ -1,8 +1,6 @@
 use std::fs;
 use std::path::PathBuf;
 
-use noxflow_config::{display_config, env_profile_override, ConfigError, ConfigLoader};
-
 fn fixture_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
@@ -33,8 +31,6 @@ fn default_config_has_current_schema_version() {
     assert_eq!(cfg.schema_version, 1);
     assert_eq!(cfg.appearance.density, "comfortable");
     assert_eq!(cfg.shell.name, "noxflow");
-    assert!(cfg.providers.audio);
-    assert_eq!(cfg.ai.temperature, 0.7);
 }
 
 // ---------------------------------------------------------------------------
@@ -68,7 +64,6 @@ fn loads_empty_config_with_defaults() {
         .expect("empty config should load as defaults");
     assert_eq!(cfg.schema_version, 1);
     assert_eq!(cfg.appearance.density, "comfortable");
-    assert_eq!(cfg.ai.max_tokens, 4096);
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -295,9 +290,6 @@ schema_version = 99
 [appearance]
 density = "invalid"
 radius = 99
-[ai]
-temperature = 3.5
-max_tokens = 200000
 "#,
     )
     .unwrap();
@@ -320,25 +312,6 @@ max_tokens = 200000
     assert!(paths.contains(&"appearance.density"));
     assert!(paths.contains(&"appearance.radius"));
     let _ = fs::remove_dir_all(&dir);
-}
-
-// ---------------------------------------------------------------------------
-// Redacted display
-// ---------------------------------------------------------------------------
-
-#[test]
-fn display_config_redacts_api_key() {
-    let mut cfg = noxflow_config::default_config();
-    cfg.ai.api_key = Some("sk-supersecret-value".into());
-    let output = display_config(&cfg);
-    assert!(
-        !output.contains("sk-supersecret-value"),
-        "secret should be redacted"
-    );
-    assert!(
-        output.contains("__REDACTED__"),
-        "should contain redaction marker"
-    );
 }
 
 // ---------------------------------------------------------------------------
@@ -392,7 +365,6 @@ fn all_sections_present() {
     // shell
     assert!(!cfg.shell.name.is_empty());
     // providers
-    assert!(cfg.providers.audio);
     // notifications
     assert!(cfg.notifications.timeout > 0);
     assert!(cfg.notifications.max_history > 0);
@@ -406,11 +378,6 @@ fn all_sections_present() {
     // developer
     assert!(!cfg.developer.editor.is_empty());
     assert!(!cfg.developer.terminal.is_empty());
-    // ai
-    assert!(cfg.ai.enabled);
-    assert!(!cfg.ai.provider.is_empty());
-    assert!(cfg.ai.temperature > 0.0);
-    assert!(cfg.ai.max_tokens > 0);
 }
 
 // ---------------------------------------------------------------------------

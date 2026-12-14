@@ -14,18 +14,13 @@ use std::path::Path;
 use toml::Table;
 use toml::Value;
 
-use crate::{AiConfig, Config, ConfigError};
+use crate::{Config, ConfigError};
 
 /// Every key the schema understands, as dotted paths ("appearance.radius").
 pub fn schema_keys() -> Vec<String> {
-    // The two optional fields have to be filled in: TOML has no null, and
-    // serialising a None would fail rather than omit the key.
+    // Include the optional profile key in the schema probe.
     let probe = Config {
         profile: Some("schema-probe".to_string()),
-        ai: AiConfig {
-            api_key: Some("schema-probe".to_string()),
-            ..AiConfig::default()
-        },
         ..Config::default()
     };
 

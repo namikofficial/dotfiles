@@ -21,11 +21,6 @@ radius = 14
 [shell]
 reduced_motion = false
 
-[ai]
-provider = "local"
-endpoint = "http://127.0.0.1:8080/v1"
-model = "qwen35-4b-224k"
-
 [brightness]
 minimum = 1
 step = 10
@@ -49,7 +44,4 @@ wifi_backend = "iwd"
 profile = "balanced"
 
 [providers]
-hyprland = true
-audio = true
-bluetooth = true
 media = true

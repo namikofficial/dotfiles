@@ -123,6 +123,37 @@ fn accepts_multiple_concurrent_clients() {
 }
 
 #[test]
+fn shutdown_disconnects_an_idle_client() {
+    let mut daemon = TestDaemon::start();
+    let mut stream = UnixStream::connect(daemon.socket()).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    let envelope = RequestEnvelope {
+        protocol_version: PROTOCOL_VERSION,
+        request_id: "idle-client".into(),
+        request: Request::Ping,
+    };
+    writeln!(stream, "{}", serde_json::to_string(&envelope).unwrap()).unwrap();
+    let mut client = BufReader::new(stream);
+    let mut reply = String::new();
+    client.read_line(&mut reply).unwrap();
+    assert_eq!(
+        serde_json::from_str::<ResponseEnvelope>(&reply)
+            .unwrap()
+            .request_id,
+        "idle-client"
+    );
+
+    assert_eq!(
+        unsafe { libc::kill(daemon.child.id() as i32, libc::SIGTERM) },
+        0
+    );
+    assert_eq!(client.read(&mut [0]).unwrap(), 0);
+    assert!(daemon.child.wait().unwrap().success());
+}
+
+#[test]
 fn malformed_messages_do_not_kill_daemon() {
     let daemon = TestDaemon::start();
     let mut stream = UnixStream::connect(daemon.socket()).unwrap();

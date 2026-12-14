@@ -37,13 +37,7 @@ name = "noxflow"                    # Active shell name
 reduced_motion = false              # Respect reduced-motion preference
 
 [providers]
-audio = true                        # PipeWire/WirePlumber audio provider
-network = true                      # iwd/systemd-networkd provider
-bluetooth = true                    # BlueZ provider
-battery = true                      # UPower battery provider
 media = true                        # MPRIS media player provider
-hyprland = true                     # Hyprland socket event provider
-clipboard = true                    # Clipboard history provider
 
 [notifications]
 timeout = 8                         # Notification auto-dismiss seconds (1-3600)
@@ -89,13 +83,3 @@ editor = "neovim"                   # Default editor
 terminal = "kitty"                  # Default terminal emulator
 git_editor_integration = true       # Use editor as Git editor
 project_path = "~/Documents/code"   # Default project directory
-
-[ai]
-enabled = true                      # Enable AI integration
-provider = "local"                  # AI provider: local, openai, anthropic, cerebras, minmax
-endpoint = "http://127.0.0.1:8080/v1"  # Provider API endpoint
-model = "qwen35-4b-224k"            # Production router lane ID
-fallback_provider = "cerebras"      # Fallback provider
-temperature = 0.7                   # Model temperature (0.0-2.0)
-max_tokens = 4096                   # Maximum response tokens (1-128000)
-# api_key = "sk-..."                # API key (redacted in config output)
