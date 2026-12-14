@@ -49,17 +49,9 @@ entries:
     description: Open workspace overview
     copy: ~/.config/hypr/scripts/workspace-overview.sh
     source: ~/.config/hypr/hyprland.lua
-  - key: Super+Shift+Y
-    description: Toggle panel visibility
-    copy: ~/.config/hypr/scripts/panel-switch.sh toggle-view
-    source: ~/.config/hypr/hyprland.lua
   - key: Super+Ctrl+Shift+Y
     description: Reload theme, kitty, hyprland, panel, and caches
     copy: ~/.config/hypr/scripts/theme-pass.sh
-    source: ~/.config/hypr/hyprland.lua
-  - key: Super+Ctrl+Alt+Y
-    description: Toggle panel visibility/engine state
-    copy: ~/.config/hypr/scripts/panel-switch.sh toggle
     source: ~/.config/hypr/hyprland.lua
   - key: Super+.
     description: Open dev cheatsheet overlay
