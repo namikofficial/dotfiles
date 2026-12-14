@@ -136,7 +136,7 @@ entries:
     source: ~/.config/hypr/hyprland.lua
   - key: Super+N
     description: Toggle notification center
-    copy: ~/.config/hypr/scripts/notif-center-toggle.sh
+    copy: noxctl panel toggle notifications
     source: ~/.config/hypr/hyprland.lua
   - key: Super+Shift+N
     description: Open notes folder
@@ -144,7 +144,7 @@ entries:
     source: ~/.config/hypr/hyprland.lua
   - key: Super+Alt+N
     description: Toggle Do Not Disturb
-    copy: ~/.config/hypr/scripts/notif-dnd-toggle.sh
+    copy: noxctl panel toggle dnd
     source: ~/.config/hypr/hyprland.lua
   - key: Super+Shift+S
     description: Screenshot area

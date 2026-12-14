@@ -102,12 +102,13 @@ asks git for the configured hooks path, installs there, and keeps the
 repository path in the hook body because the hook may live outside the
 checkout.
 
-## 8. Two orphaned runtime stylesheets — resolved
+## 8. Power menu writes generated styles into the checkout — fixed
 
-`hypr/wlogout/.runtime-style.css` and `hypr/wlogout/.runtime-style-futuristic.css`
-were tracked, referenced by nothing (the live `style.css` does not import
-them) and carried the account's wallpaper path. They were removed. The
-tracked wlogout styles are `style.css` and `style-futuristic.css`.
+`hypr/scripts/power-menu.sh` now writes its generated palette stylesheet to
+`$XDG_RUNTIME_DIR/noxflow-wlogout`, with a cache fallback when the runtime
+directory is unavailable. Legacy `.runtime-style*.css` files in
+`hypr/wlogout/` are ignored. The source styles are `style.css` and
+`style-futuristic.css`.
 
 ## 9. A tool appends to a tracked, symlinked rc file — open
 

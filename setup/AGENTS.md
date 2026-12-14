@@ -3,6 +3,7 @@
 `setup/` owns bootstrap, installation, health, and verification control planes.
 Scripts must be non-interactive, fail fast, preserve user state, and avoid
 destructive cleanup or credential access unless explicitly requested.
+Health checks should assess NoxFlow and the active clipboard backend.
 
 After shell-script changes run:
 

@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "browser": {
-      "command": "sh",
-      "args": ["-c", "exec \"$HOME/.local/bin/chrome-devtools-mcp\""]
-    }
-  }
-}

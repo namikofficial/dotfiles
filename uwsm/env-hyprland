@@ -9,7 +9,7 @@ unset _features_env
 # Resolve the compositor device dynamically each login. This laptop uses Intel
 # for the desktop; NVIDIA remains available through PRIME/application offload.
 # Modes via HYPR_AQ_GPU_MODE:
-#   hybrid           -> Intel first, then NVIDIA (diagnostic/opt-in only)
+#   hybrid           -> Intel first, then NVIDIA (default for external HDMI)
 #   intel            -> Intel only
 #   nvidia|dgpu      -> NVIDIA only (dedicated mode)
 # Backward-compatible toggle: HYPR_AQ_INCLUDE_DGPU=1 (acts like hybrid when mode is intel).
@@ -29,7 +29,7 @@ for vendor_file in /sys/class/drm/card*/device/vendor; do
   esac
 done
 
-mode="${HYPR_AQ_GPU_MODE:-intel}"
+mode="${HYPR_AQ_GPU_MODE:-hybrid}"
 if [ "${HYPR_AQ_INCLUDE_DGPU:-0}" = "1" ] && [ "$mode" = "intel" ]; then
   mode="hybrid"
 fi

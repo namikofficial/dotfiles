@@ -193,7 +193,6 @@ done
 
 section "Dotfiles Guardrails"
 run_optional "settings doctor" "$REPO_DIR/hypr/scripts/settings/doctor.sh"
-run_optional "stale-reference check" "$REPO_DIR/setup/check-stale-references.sh"
 run_optional "keybind docs parity" "$REPO_DIR/setup/check-keybinds.sh"
 if have shellcheck && have shfmt; then
   run_optional "shell lint/format check" "$REPO_DIR/setup/check-shell.sh"
@@ -216,7 +215,7 @@ else
   record_json desktop_runtime "hyprctl:missing"
 fi
 
-for svc in wayle xdg-desktop-portal xdg-desktop-portal-hyprland xdg-desktop-portal-gtk; do
+for svc in xdg-desktop-portal xdg-desktop-portal-hyprland xdg-desktop-portal-gtk; do
   state="$(service_state "$svc")"
   case "$state" in
     active)

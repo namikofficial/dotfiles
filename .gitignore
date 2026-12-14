@@ -49,6 +49,7 @@ noxflow.local.toml
 theme-policy.toml
 noxflow-*.log
 hypr/rofi/theme-colors-*.rasi
+hypr/wlogout/.runtime-style*.css
 
 # Calendar sync (Waylandar-style): OAuth tokens, credentials, config, cache
 external/waylandar-backend/config.json

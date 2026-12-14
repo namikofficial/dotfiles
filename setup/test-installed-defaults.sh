@@ -33,7 +33,6 @@ fail() {
 exceptions=(
   'docs/archive/'
   'docs/audits/'
-  'docs/SPRINT_1_AUDIT.md'
   'configs/opencode/agent-lab/results/'
   'code/vscode-user-settings.json'
 )

@@ -15,7 +15,7 @@ fi
 # listed so a stray second daemon is still visible. The old filter matched
 # every alternative but excluded quickshell, so the line always printed
 # none-detected on a correctly configured machine.
-echo "notification owner: $(pgrep -af 'dunst|mako|swaync|wayle|quickshell' | rg 'dunst|mako|swaync|wayle|quickshell' | head -n3 || echo none-detected)"
+echo "notification owner: $(pgrep -af 'dunst|mako|swaync|quickshell' | rg 'dunst|mako|swaync|quickshell' | head -n3 || echo none-detected)"
 echo "audio: wpctl=$(has wpctl) pactl=$(has pactl)"
 echo "network: iwctl=$(has iwctl) networkctl=$(has networkctl)"
 echo "bluetooth: bluetoothctl=$(has bluetoothctl)"

@@ -124,22 +124,16 @@ apply_with_hyprpaper() {
 
 ensure_theme_sync() {
   wall="$1"
-  skip_wayle_palette="${2:-0}"
   "$HOME/.config/hypr/scripts/sync-lock-wallpaper.sh" "$wall" || true
-  if [ "$skip_wayle_palette" = "1" ]; then
-    NOXFLOW_SKIP_WAYLE_PALETTE=1 "$HOME/.config/hypr/scripts/theme-sync.sh" "$wall"
-  else
-    "$HOME/.config/hypr/scripts/theme-sync.sh" "$wall"
-  fi
+  "$HOME/.config/hypr/scripts/theme-sync.sh" "$wall"
 }
 
 write_wall_cache() {
   wall="$1"
-  skip_wayle_palette="${2:-0}"
   # Publish the current-wallpaper pointer only after the canonical theme
   # compiler has accepted the candidate. A failed compile must not announce a
   # successful wallpaper/theme transaction.
-  ensure_theme_sync "$wall" "$skip_wayle_palette"
+  ensure_theme_sync "$wall"
   printf '%s' "$wall" >"$HOME/.cache/current-wallpaper"
   emit_event info "Wallpaper applied" "$wall"
 }
@@ -248,9 +242,7 @@ if [ "${1:-}" = "--init" ]; then
   fi
 
   apply_wallpaper "$wall" init || exit 0
-  # Keep login stable: initialize wallpaper/theme state without forcing an
-  # immediate Wayle palette rewrite while the panel is still starting.
-  write_wall_cache "$wall" 1
+  write_wall_cache "$wall"
   exit 0
 fi
 

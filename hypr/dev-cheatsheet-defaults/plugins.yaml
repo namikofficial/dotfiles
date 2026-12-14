@@ -5,10 +5,6 @@ entries:
     description: mission-control style workspace overview
     copy: hyprctl plugin list
     source: ~/.config/hypr/hyprland.lua
-  - key: Wayle shell
-    description: top panel, notifications, and widgets
-    copy: ~/.config/wayle/config.toml
-    source: ~/.config/wayle/config.toml
   - key: Neovim Lazy plugins
     description: open plugin manager
     copy: nvim +Lazy

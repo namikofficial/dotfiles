@@ -6,7 +6,6 @@ cache_dir="$HOME/.cache/hypr"
 mkdir -p "$cache_dir"
 hooks_dir="$HOME/.config/hypr/scripts/theme-hooks.d"
 lock_file="${XDG_RUNTIME_DIR:-/tmp}/noxflow-theme-sync.lock"
-skip_wayle_palette="${NOXFLOW_SKIP_WAYLE_PALETTE:-0}"
 
 palette_json="$cache_dir/theme-palette.json"
 palette_env="$cache_dir/theme-palette.env"
@@ -21,7 +20,6 @@ vscode_colors="$cache_dir/noxflow-vscode-color-theme.json"
 vscode_theme_dir="$HOME/.vscode/extensions/noxflow.dynamic-theme-0.0.1"
 opencode_theme_dir="${XDG_CONFIG_HOME:-$HOME/.config}/opencode/themes"
 opencode_theme_file="$opencode_theme_dir/noxflow-dynamic.json"
-wayle_palette_stamp="$cache_dir/wayle-palette.current"
 gtk3_css="$HOME/.config/gtk-3.0/gtk.css"
 gtk4_css="$HOME/.config/gtk-4.0/gtk.css"
 kitty_runtime_dir="${XDG_RUNTIME_DIR:-/tmp}"
@@ -478,38 +476,6 @@ cp "$gtk3_css" "$gtk4_css"
 
 printf '%s\n' "$accent" >"$cache_dir/current-accent"
 
-apply_wayle_palette() {
-  command -v wayle >/dev/null 2>&1 || return 0
-  case "$skip_wayle_palette" in
-    1 | true | yes | on)
-      return 0
-      ;;
-  esac
-
-  palette_sig="$(printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' \
-    "$bg" "$surface" "$surface_alt" "$text" "$muted" "$accent" "$accent_soft" "$success" "$danger" "$warn")"
-  if [ -f "$wayle_palette_stamp" ] && [ "$(cat "$wayle_palette_stamp" 2>/dev/null || true)" = "$palette_sig" ]; then
-    return 0
-  fi
-
-  wayle config set styling.palette.bg "\"$bg\"" >/dev/null 2>&1 || return 0
-  wayle config set styling.palette.surface "\"$surface\"" >/dev/null 2>&1 || true
-  wayle config set styling.palette.elevated "\"$surface_alt\"" >/dev/null 2>&1 || true
-  wayle config set styling.palette.fg "\"$text\"" >/dev/null 2>&1 || true
-  wayle config set styling.palette.fg-muted "\"$muted\"" >/dev/null 2>&1 || true
-  wayle config set styling.palette.primary "\"$accent\"" >/dev/null 2>&1 || true
-  wayle config set styling.palette.red "\"$danger\"" >/dev/null 2>&1 || true
-  wayle config set styling.palette.yellow "\"$warn\"" >/dev/null 2>&1 || true
-  wayle config set styling.palette.green "\"$success\"" >/dev/null 2>&1 || true
-  wayle config set styling.palette.blue "\"$accent_soft\"" >/dev/null 2>&1 || true
-  printf '%s\n' "$palette_sig" >"$wayle_palette_stamp"
-
-  if systemctl --user is-active --quiet wayle.service 2>/dev/null || pgrep -x wayle >/dev/null 2>&1; then
-    wayle panel restart >/dev/null 2>&1 || true
-  fi
-}
-
-apply_wayle_palette
 
 kitty_remote_all set-colors -a "$kitty_colors"
 

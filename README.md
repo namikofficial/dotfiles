@@ -542,11 +542,12 @@ the managed `localsend.service` unit:
 - If `modinfo -F license nvidia` prints `Dual MIT/GPL`, you are running NVIDIA open kernel modules (`nvidia-open-dkms`).
 - If `modinfo -F license nvidia` prints `NVIDIA`, you are running proprietary modules.
 - On current Arch repos (since the March 3, 2026 NVIDIA 570+ packaging change), `nvidia-dkms` is not provided and `nvidia-open-dkms` is the official kernel-module package.
-- The normal profile keeps NVIDIA DRM KMS enabled but does not open the NVIDIA
-  card in Hyprland. On this firmware/driver combination NVIDIA DRM KMS is
-  blacklisted because it blocks compositor initialization; CUDA/compute can use
-  the base NVIDIA module, while graphical work and Android Emulator use Intel.
-  The explicit iGPU-safe boot entry remains the kernel-level fallback.
+- The normal profile starts Hyprland with Intel first and NVIDIA second in
+  `AQ_DRM_DEVICES`, so the desktop stays on Intel while Hyprland can discover
+  outputs wired to NVIDIA. Intel-only mode remains available through
+  `HYPR_AQ_GPU_MODE=intel`. Earlier hybrid startup freezes were documented
+  before the current driver stack and require fresh runtime validation. The
+  explicit iGPU-safe boot entry remains the kernel-level fallback.
 - NoxFlow owns the normal Wi-Fi/Bluetooth panel workflow. `blueman-manager`
   remains available for recovery, while `blueman-applet` is opt-in through
   `startup.blueman_applet_autostart=true` for fallback sessions.

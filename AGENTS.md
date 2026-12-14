@@ -38,7 +38,7 @@ here.
 
 ## Invariants
 
-- NoxFlow is the primary shell. Wayle is the fallback; do not run both.
+- NoxFlow owns the desktop shell.
 - Shell IPC flows through `NoxdClient.qml` to the `noxd` Unix socket.
 - OpenCode's canonical config is `configs/opencode/opencode.local-llamacpp.json`,
   linked to `~/.config/opencode/opencode.json` by `setup/normalize-links.sh`.

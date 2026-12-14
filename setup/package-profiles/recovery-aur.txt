@@ -1,2 +1,0 @@
-# Wayle fallback shell
-wayle-bin

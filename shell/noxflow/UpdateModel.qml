@@ -1,6 +1,5 @@
 // UpdateModel — package update availability for the top bar.
-// Polls hypr/scripts/status-updates.sh (the same source the Wayle fallback
-// shell uses) every 60 seconds and publishes {"count":N,"text":"N","tooltip":"…"}.
+// Polls hypr/scripts/status-updates.sh.
 // Properties: count, tooltip, checked, available. refresh() re-polls on demand.
 
 import QtQml

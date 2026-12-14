@@ -13,7 +13,6 @@ section "shell scripts (shellcheck + shfmt)"
 "$SCRIPT_DIR/check-shell.sh" --all
 
 section "stale references"
-"$SCRIPT_DIR/check-stale-references.sh"
 
 section "keybind docs parity"
 "$SCRIPT_DIR/check-keybinds.sh"

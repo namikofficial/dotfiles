@@ -526,58 +526,6 @@ with s.makefile("r", encoding="utf-8", errors="replace") as events:
   done
 }
 
-# ── Project: Wayle chip output ───────────────────────────────────────────────
-
-project_wayle_output() {
-  if workbench_status_available; then
-    local stale=false stale_after now_epoch stale_epoch
-    stale_after="$(jq -r '.compact.staleAfter // ""' "${WORKBENCH_STATUS_CACHE}" 2>/dev/null)"
-    now_epoch="$(date +%s)"
-    stale_epoch="$(date -d "$stale_after" +%s 2>/dev/null || printf '0')"
-    [ "$stale_epoch" -gt "$now_epoch" ] || stale=true
-    jq -c --argjson stale "$stale" '
-      .compact as $c |
-      ($c.project.name // "—") as $name |
-      ($c.git.branch // "") as $branch |
-      (($c.git.dirty // 0) + ($c.git.staged // 0)) as $changes |
-      ([if ($c.project.pinned // false) then "pinned" else empty end,
-        if $stale then "cached status is stale" else empty end,
-        if (($c.project.confidence // 0) < 0.8) then "project context confidence is low" else empty end]
-        | join(", ")) as $flags |
-      {
-        text: ($name + (if $branch != "" then "  " + $branch else "" end) + (if $changes > 0 then "  ✦" + ($changes|tostring) else "" end)),
-        tooltip: ($c.tooltip + (if $flags != "" then "\nStatus: " + $flags else "" end))
-      }
-    ' "${WORKBENCH_STATUS_CACHE}" 2>/dev/null \
-      || printf '{"text":"—","tooltip":"Workbench status parse error"}\n'
-    return 0
-  fi
-  if [ ! -s "${PROJECT_CACHE}" ]; then
-    printf '{"text":"—","tooltip":"Workbench offline; no cached project status"}\n'
-    return 0
-  fi
-  jq -r '
-    .name        as $n  |
-    .branch      as $b  |
-    .modified    as $m  |
-    .staged      as $s  |
-    .dirty       as $d  |
-    .framework   as $fw |
-    .services    as $sv |
-    .path        as $p  |
-    (if $d then (if $m>0 then " ✦\($m)" else "" end)+(if $s>0 then " ◆\($s)" else "" end) else "" end) as $chg |
-    (if ($b!="" and $b!="HEAD") then "\($b)\($chg)" else "" end) as $bstr |
-    ([$sv|to_entries[]|"\(.key):\(if .value=="running" then "●" else "○" end)"]|join(" ")) as $svstr |
-    (if $bstr!="" then "\($n)  \($bstr)" else $n end) as $text |
-    ("\($n)\n\($p)\nbranch: \($b)\n"+
-     (if $d then "modified: \($m) | staged: \($s)\n" else "clean\n" end)+
-     "lang: \($fw)"+
-     (if $svstr!="" then "\nservices: \($svstr)" else "" end)) as $tt |
-    {"text":$text,"tooltip":$tt}
-  ' "${PROJECT_CACHE}" 2>/dev/null \
-    || printf '{"text":"—","tooltip":"parse error"}\n'
-}
-
 # ── Project: run action ──────────────────────────────────────────────────────
 
 project_run_action() {
@@ -735,11 +683,10 @@ cmd_project() {
   shift || true
   case "$sub" in
     current)
-      local json=0 wayle=0
+      local json=0
       for arg in "$@"; do
-        case "$arg" in --json) json=1 ;; --wayle) wayle=1 ;; esac
+        case "$arg" in --json) json=1 ;; esac
       done
-      [ "$wayle" = "1" ] && { project_wayle_output; return 0; }
       if workbench_status_available; then
         if [ "$json" = "1" ]; then
           workbench_project_compat_json
@@ -783,7 +730,7 @@ cmd_project() {
         echo "no project cached"
       fi ;;
     *)
-      echo "usage: kage project [current [--json|--wayle] | refresh | watch | action <name> | status]" >&2
+      echo "usage: kage project [current [--json] | refresh | watch | action <name> | status]" >&2
       exit 1 ;;
   esac
 }

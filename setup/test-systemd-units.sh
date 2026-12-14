@@ -27,7 +27,6 @@ fail() {
 
 # The repository file that provides each home-relative path a unit starts.
 declare -A providers=(
-  ["%h/.config/hypr/scripts/panel-switch.sh"]="hypr/scripts/panel-switch.sh"
   ["%h/.config/hypr/scripts/startup.sh"]="hypr/scripts/startup.sh"
   ["%h/.config/llama-router/render-preset.py"]="system/llama-router/render-preset.py"
   ["%h/.local/bin/llama-router"]="system/llama-router/llama-router.sh"

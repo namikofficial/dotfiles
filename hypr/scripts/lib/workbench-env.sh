@@ -4,7 +4,7 @@
 # This replaces `hypr/scripts/workbench-runtime-env.sh`, which was deleted in
 # 8022f56 ("retire local workbench and model runtime") while four live scripts
 # still sourced it. Under `set -euo pipefail` the missing file aborted them at
-# line 1, so `kage`, `kage-project-rofi.sh`, `project-resume.sh` and
+# line 1, so `kage`, `project-resume.sh` and
 # `setup/project-profile.sh` were all dead.
 #
 # The scripts themselves are still live desktop entry points and still talk to

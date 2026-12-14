@@ -30,8 +30,6 @@ install-systemd:
 		$(HOME)/.config/systemd/user/noxd.service
 	ln -sfn $(CURDIR)/systemd/user/noxflow-shell.service \
 		$(HOME)/.config/systemd/user/noxflow-shell.service
-	ln -sfn $(CURDIR)/systemd/user/noxflow-fallback.service \
-		$(HOME)/.config/systemd/user/noxflow-fallback.service
 	ln -sfn $(CURDIR)/systemd/user/noxflow-session-optional.service \
 		$(HOME)/.config/systemd/user/noxflow-session-optional.service
 	ln -sfn $(CURDIR)/systemd/user/localsend.service \

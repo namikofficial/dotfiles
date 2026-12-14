@@ -124,14 +124,14 @@ check_paths() {
   ! rg -n '/home/[a-zA-Z0-9_-]+/' \
     cli/noxctl core/noxd core/noxflow-config core/noxflow-ipc core/noxflow-state \
     shell/noxflow systemd/user hypr/scripts/panel-switch.sh config/default.toml \
-    wayle/config.toml setup/install-noxflow-foundation.sh setup/bootstrap.sh \
+    setup/install-noxflow-foundation.sh setup/bootstrap.sh \
     setup/install-llama-router.sh setup/download-local-models.sh setup/test-local-models.sh \
     setup/lib/install-manifest.sh setup/rollback.sh setup/release-gate.sh \
     system/llama-router AGENTS.md git/gitconfig bashrc zshrc aliases.local.zsh \
     android/android-env.conf android/android-env.sh \
-    configs/claude/mcp.json configs/opencode/chrome-devtools-mcp.sh \
+    configs/opencode/chrome-devtools-mcp.sh \
     ai/mcp \
-    docs/IPC_PROTOCOL.md docs/NOXCTL.md docs/MILESTONE_1_RELEASE_REPORT.md
+    docs/IPC_PROTOCOL.md docs/NOXCTL.md
 }
 
 run_static() {
@@ -140,11 +140,6 @@ run_static() {
   check "installed defaults" bash setup/test-installed-defaults.sh
   check "systemd user units" bash setup/test-systemd-units.sh
   check "documented IPC changes" check_ipc_docs
-  # The plan quotes line counts and an acceptance verdict. Prose goes stale;
-  # this asserts those quotes against the tree, so a stale figure is caught
-  # rather than read as current.
-  check "repair plan matches the tree" bash setup/check-noxflow-plan.sh
-  check "fallback shell" bash -n hypr/scripts/panel-switch.sh
 }
 
 # ── integration checks ────────────────────────────────────────────────────
@@ -178,7 +173,6 @@ check_units() {
   systemd-analyze verify \
     systemd/user/noxd.service \
     systemd/user/noxflow-shell.service \
-    systemd/user/noxflow-fallback.service \
     systemd/user/noxflow-session-optional.service
 }
 

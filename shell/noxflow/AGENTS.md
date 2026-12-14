@@ -15,4 +15,3 @@ tests/smoke/test-noxflow-surfaces.sh
 
 The shell must compile with zero errors and warnings. A first-run
 `FileView: file does not exist` warning is the only known benign exception.
-Do not start Wayle alongside NoxFlow.

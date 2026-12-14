@@ -78,7 +78,8 @@ check_journal_flags() {
   local err_count suspend_count
 
   err_count="$(journalctl --since '7 days ago' -p err..alert --no-pager 2>/dev/null | wc -l | tr -d ' ')"
-  suspend_count="$(journalctl --since '7 days ago' --no-pager 2>/dev/null | rg -i 'failed to suspend|suspend.*fail|watchdog did not stop|Freezing of tasks failed|PM: suspend.*fail|sleep.*failed' | wc -l | tr -d ' ')"
+  suspend_count="$(journalctl --since '7 days ago' --no-pager 2>/dev/null |
+    awk 'tolower($0) ~ /failed to suspend|suspend.*fail|watchdog did not stop|freezing of tasks failed|sleep.*failed/ { count++ } END { print count + 0 }')"
 
   if [ "${err_count:-0}" -ge 150 ]; then
     add_flag "REPEATED_CRASHES ${err_count} high-priority journal errors in last 7d"
@@ -219,23 +220,22 @@ echo
 
 if systemctl --user is-active author-clipboard-daemon >/dev/null 2>&1; then
   status_ok "Author Clipboard service running"
-elif pgrep -af 'wl-paste --type text --watch .*cliphist store' >/dev/null 2>&1; then
-  status_ok "clipboard text recovery watcher running"
 else
-  status_warn "Author Clipboard and cliphist recovery watcher are unavailable"
-  add_flag "CLIPBOARD backend and recovery watcher not running"
-fi
-if pgrep -af 'wl-paste --type image --watch .*cliphist store' >/dev/null 2>&1; then
-  status_ok "clipboard image watcher running"
-else
-  status_warn "clipboard image watcher missing"
+  for kind in text image; do
+    if pgrep -f "wl-paste --type $kind --watch .*cliphist store" >/dev/null 2>&1; then
+      status_ok "clipboard $kind recovery watcher running"
+    else
+      status_warn "clipboard $kind recovery watcher missing"
+      add_flag "CLIPBOARD $kind history backend unavailable"
+    fi
+  done
 fi
 
-if pgrep -x wayle >/dev/null 2>&1; then
-  status_ok "notification shell: wayle"
+if systemctl --user is-active --quiet noxflow-shell.service; then
+  status_ok "desktop shell: NoxFlow"
 else
-  status_warn "wayle shell not detected"
-  add_flag "WAYLE missing"
+  status_warn "desktop shell unavailable"
+  add_flag "DESKTOP NoxFlow unavailable"
 fi
 
 section "NVIDIA / VA-API / Vulkan"

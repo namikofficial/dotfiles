@@ -376,6 +376,23 @@ apply_state() {
 recover_outputs() {
   apply_state
   hyprctl dispatch dpms on >/dev/null || true
+
+  local status_path connector connected_outputs
+  connected_outputs="$(all_connected_monitors)"
+  for status_path in /sys/class/drm/card*-*/status; do
+    [[ -r "$status_path" ]] || continue
+    [[ "$(<"$status_path")" == connected ]] || continue
+
+    connector="${status_path%/status}"
+    connector="${connector##*/}"
+    connector="${connector#card[0-9]*-}"
+    [[ "$connector" == eDP-* ]] && continue
+    if ! grep -Fxq "$connector" <<<"$connected_outputs"; then
+      printf 'Linux detects %s, but Hyprland cannot see it. Log out and back in to start the compositor with hybrid GPU routing.\n' \
+        "$connector" >&2
+      return 1
+    fi
+  done
 }
 
 show_menu() {
@@ -407,8 +424,11 @@ EOF
 
   case "$action" in
     recover)
-      recover_outputs
-      notify "Monitors" "Display rules reapplied"
+      if recover_outputs; then
+        notify "Monitors" "Display rules reapplied"
+      else
+        notify "Monitor recovery needed" "Linux sees the display but Hyprland does not. Log out and back in with hybrid GPU routing."
+      fi
       ;;
     layout:mirror)
       state_set layout mirror

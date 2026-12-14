@@ -165,14 +165,15 @@ if [ "$mode" = "compact" ]; then
 fi
 
 if command -v wlogout >/dev/null 2>&1; then
-  runtime_css="$HOME/.config/wlogout/.runtime-$(basename "$css_file" .css).css"
-
   # Toggle behavior: if already open, close it instead of spawning another one.
   if pgrep -x wlogout >/dev/null 2>&1; then
     pkill -x wlogout
     exit 0
   fi
 
+  runtime_dir="${XDG_RUNTIME_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}}/noxflow-wlogout"
+  mkdir -p -m 700 "$runtime_dir"
+  runtime_css="$runtime_dir/$(basename "$css_file")"
   prepare_runtime_css "$css_file" "$runtime_css"
 
   exec wlogout \

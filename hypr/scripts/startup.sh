@@ -122,7 +122,7 @@ if [ -x "$HOME/.config/hypr/scripts/lib/log.sh" ]; then
   "$HOME/.config/hypr/scripts/lib/log.sh" --init >/dev/null 2>&1 || true
 fi
 
-# Apply generated settings overlays for Hypr/Wayle at session start.
+# Apply generated settings overlays for Hyprland at session start.
 if [ -x "$HOME/.config/hypr/scripts/settingsctl" ]; then
   log "scheduling generated settings apply"
   (
@@ -213,32 +213,6 @@ fi
 
 # NoxFlow island provides visual OSD for volume/brightness.
 # avizo-service is intentionally not started to avoid double OSDs.
-# Panel shell — respects the persisted engine.
-# noxflow-shell.service is WantedBy=graphical-session.target and starts on its
-# own; do NOT call `panel-switch.sh show` here. That path probes the shell with
-# a 0.5s sleep and would fall back to Wayle on a slow NoxFlow start, producing
-# a dual-shell. Shell failure is handled by systemd's OnFailure →
-# noxflow-fallback.service. Only start Wayle when the persisted engine is
-# explicitly wayle.
-if [ -x "$HOME/.config/hypr/scripts/panel-switch.sh" ]; then
-  _engine_file="${XDG_STATE_HOME:-$HOME/.local/state}/noxflow/panel.engine"
-  _engine=""
-  if [ -f "$_engine_file" ]; then
-    _engine="$(cat "$_engine_file" 2>/dev/null || true)"
-  fi
-  if [ "$_engine" = "wayle" ]; then
-    log "starting Wayle (persisted engine)"
-    "$HOME/.config/hypr/scripts/panel-switch.sh" wayle >/dev/null 2>&1 || true
-  else
-    log "noxflow engine: noxflow-shell.service starts via graphical-session.target"
-    # Clean up a stale fallback process from an earlier session. Wayle must not
-    # remain as a second layer-shell bar above the NoxFlow rail.
-    systemctl --user stop wayle.service >/dev/null 2>&1 || true
-    pkill -x wayle >/dev/null 2>&1 || true
-  fi
-  unset _engine_file _engine
-fi
-
 log "starting monitor hotplug watcher"
 run_cmd_if_not "$HOME/.config/hypr/scripts/monitor-hotplug-watch.sh" "$HOME/.config/hypr/scripts/monitor-hotplug-watch.sh"
 # Let Hyprland's generic monitor rules handle displays by default.

@@ -142,7 +142,6 @@ noxflow_target() {
       "$HOME/.config/noxflow/shell" | "$HOME/.config/noxflow/config.toml" | \
       "$HOME/.config/noxflow/profiles" | "$HOME/.config/systemd/user/noxd.service" | \
       "$HOME/.config/systemd/user/noxflow-shell.service" | \
-      "$HOME/.config/systemd/user/noxflow-fallback.service" | \
       "$HOME/.config/systemd/user/noxflow-session-optional.service" | \
       "$HOME/.config/systemd/user/localsend.service" | \
       "$HOME/.config/hypr/scripts") return 0 ;;
@@ -378,7 +377,6 @@ link_path "$REPO_DIR/ai/system/GLOBAL.md" "$HOME/.codex/AGENTS.md"
 link_path "$REPO_DIR/ai/system/GLOBAL.md" "$HOME/.omp/agent/AGENTS.md"
 link_path "$REPO_DIR/ai/system/RULES.md" "$HOME/.omp/agent/RULES.md"
 link_path "$REPO_DIR/configs/claude/agents" "$HOME/.claude/agents"
-link_path "$REPO_DIR/configs/claude/mcp.json" "$HOME/.claude/.mcp.json"
 link_path "$REPO_DIR/sddm/dmrc" "$HOME/.dmrc"
 link_path "$REPO_DIR/git/gitconfig" "$HOME/.gitconfig"
 link_path "$REPO_DIR/git/hooks/commit-msg" "$HOME/.config/git/hooks/commit-msg"
@@ -389,7 +387,6 @@ link_path "$REPO_DIR/tmux/tmux-project-cockpit" "$HOME/.local/bin/tmux-project-c
 link_path "$REPO_DIR/tmux/tmux-actions" "$HOME/.local/bin/tmux-actions"
 link_path "$REPO_DIR/tmux/tmux-diagnostics" "$HOME/.local/bin/tmux-diagnostics"
 link_path "$REPO_DIR/setup/dev-health.sh" "$HOME/.local/bin/dev-health"
-link_path "$REPO_DIR/setup/check-stale-references.sh" "$HOME/.local/bin/dotfiles-stale-check"
 link_path "$REPO_DIR/setup/project-profile.sh" "$HOME/.local/bin/project-profile"
 link_path "$REPO_DIR/setup/mcp-profile.sh" "$HOME/.local/bin/mcp-profile"
 link_path "$REPO_DIR/setup/resource-report.sh" "$HOME/.local/bin/resource-report"
@@ -434,7 +431,6 @@ link_path "$REPO_DIR/xdg/autostart/blueman.desktop" "$HOME/.config/autostart/blu
 link_path "$REPO_DIR/systemd/user/noxflow-session-optional.service" "$HOME/.config/systemd/user/noxflow-session-optional.service"
 link_path "$REPO_DIR/systemd/user/localsend.service" "$HOME/.config/systemd/user/localsend.service"
 link_path "$REPO_DIR/systemd/user/noxflow-shell.service" "$HOME/.config/systemd/user/noxflow-shell.service"
-link_path "$REPO_DIR/systemd/user/noxflow-fallback.service" "$HOME/.config/systemd/user/noxflow-fallback.service"
 
 link_path "$REPO_DIR/hypr/hyprland.lua" "$HOME/.config/hypr/hyprland.lua"
 link_path "$REPO_DIR/hypr/conf" "$HOME/.config/hypr/conf"
@@ -446,7 +442,6 @@ link_path "$REPO_DIR/hypr/hyprpaper.conf" "$HOME/.config/hypr/hyprpaper.conf"
 link_path "$REPO_DIR/hypr/recovery.conf" "$HOME/.config/hypr/recovery.conf"
 link_path "$REPO_DIR/hypr/scripts" "$HOME/.config/hypr/scripts"
 link_path "$REPO_DIR/xdg/applications/chatgpt.desktop" "$HOME/.local/share/applications/chatgpt.desktop"
-link_path "$REPO_DIR/wayle/config.toml" "$HOME/.config/wayle/config.toml"
 link_path "$REPO_DIR/shell/noxflow" "$HOME/.config/noxflow/shell"
 # The daemon loads ~/.config/noxflow/config.toml (core/noxflow-config
 # loader.rs). Without it the shell runs on code defaults only.
