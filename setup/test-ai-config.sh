@@ -18,7 +18,7 @@ if ! jq -e '
             else true end
         ))
     and (.agent.build.permission.subagent | to_entries
-      | all(select(.value == "allow"); $config.agent[.key].mode == "subagent"))
+      | all(.[] | select(.value == "allow"); $config.agent[.key].mode == "subagent"))
     and ([.agent[] | select(.mode == "subagent")] | all(.permission.subagent == "deny"))
     and ([.commands[] | select(has("agent"))] | all($config.agent[.agent] != null))
     and (.instructions | type == "array" and length > 0)
