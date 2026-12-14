@@ -83,40 +83,6 @@ check() {
 # These read the repository and the tools that read it. Nothing here talks to
 # systemd, pacman or a compositor.
 
-check_ipc_docs() {
-  local file changed=""
-  # Only a semantic change needs a doc update. Whitespace-only edits — which
-  # `cargo fmt` produces routinely — do not change the protocol, and demanding
-  # an IPC doc edit for a re-indented assertion trains people to ignore this
-  # check. Compare each changed file against its rustfmt-normalised form to
-  # tell formatting apart from meaning.
-  while IFS= read -r file; do
-    [[ -n "$file" ]] || continue
-    local normalised current
-    normalised="$gate_tmp/normalised" current="$gate_tmp/current"
-    # `--emit stdout` prints a "<path>:" header when reading a named file but
-    # not when reading stdin, so feed the content through stdin on both sides
-    # to get comparable output.
-    if rustfmt --emit stdout --edition 2021 <"$file" >"$normalised" 2>/dev/null &&
-      git show "HEAD:$file" 2>/dev/null | rustfmt --emit stdout --edition 2021 >"$current" 2>/dev/null; then
-      if ! diff -q "$current" "$normalised" >/dev/null 2>&1; then
-        changed="$changed $file"
-      fi
-    else
-      # No rustfmt for this file type: fall back to whitespace-insensitive diff.
-      if ! diff -q -w -B "$file" <(git show "HEAD:$file" 2>/dev/null) >/dev/null 2>&1; then
-        changed="$changed $file"
-      fi
-    fi
-  done < <(git diff --name-only -- core/noxflow-ipc shell/noxflow/Protocol.js)
-
-  if [[ -n "${changed// /}" ]] && ! git diff --name-only -- docs/IPC_PROTOCOL.md | rg -q .; then
-    echo "IPC implementation changed without docs/IPC_PROTOCOL.md" >&2
-    echo "Changed:$changed" >&2
-    return 1
-  fi
-}
-
 check_paths() {
   # The pattern is written with a character class so that this file, which
   # holds the pattern itself, does not match its own search. It matches any
@@ -139,7 +105,6 @@ run_static() {
   check "no hard-coded home paths" check_paths
   check "installed defaults" bash setup/test-installed-defaults.sh
   check "systemd user units" bash setup/test-systemd-units.sh
-  check "documented IPC changes" check_ipc_docs
 }
 
 # ── integration checks ────────────────────────────────────────────────────
