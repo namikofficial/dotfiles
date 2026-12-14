@@ -28,7 +28,6 @@ flowchart LR
 | `Super + N` | Execute command | `~/.local/bin/noxctl panel toggle notifications` |
 | `Super + M` | Execute command | `~/.local/bin/noxctl panel toggle media` |
 | `Super + V` | Execute command | `~/.config/hypr/scripts/cliphist-rofi.sh` |
-| `Super + S` | Execute command | `~/.local/bin/noxctl panel toggle share` |
 | `Super + W` | Execute command | `~/.local/bin/noxctl panel toggle wallpaper` |
 | `Super + Shift + S` | Execute command | `~/.local/bin/noxctl panel toggle capture` |
 | `Super + ,` | Execute command | `~/.local/bin/noxctl panel toggle settings` |
