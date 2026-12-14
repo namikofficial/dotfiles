@@ -973,7 +973,7 @@ fn run() -> io::Result<()> {
                 let client_bluetooth = bluetooth_control.clone();
                 let client_media = media_control.clone();
                 let shutdown_socket = match stream.try_clone() {
-                    Ok(socket) => socket,
+                    Ok(socket) => Arc::new(socket),
                     Err(error) => {
                         log_event(
                             "error",
@@ -985,9 +985,12 @@ fn run() -> io::Result<()> {
                         continue;
                     }
                 };
-                clients.retain(|(_, client): &(UnixStream, thread::JoinHandle<()>)| {
-                    !client.is_finished()
-                });
+                clients.retain(
+                    |(_, client): &(std::sync::Weak<UnixStream>, thread::JoinHandle<()>)| {
+                        !client.is_finished()
+                    },
+                );
+                let client_socket_ref = Arc::downgrade(&shutdown_socket);
                 let client = thread::spawn(move || {
                     if let Err(error) = handle_client(
                         stream,
@@ -1009,8 +1012,9 @@ fn run() -> io::Result<()> {
                             Some(&error.to_string()),
                         );
                     }
+                    let _ = shutdown_socket.shutdown(std::net::Shutdown::Both);
                 });
-                clients.push((shutdown_socket, client));
+                clients.push((client_socket_ref, client));
             }
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
                 thread::sleep(ACCEPT_POLL_INTERVAL)
@@ -1026,7 +1030,9 @@ fn run() -> io::Result<()> {
     }
     drop(listener);
     for (socket, _) in &clients {
-        let _ = socket.shutdown(std::net::Shutdown::Both);
+        if let Some(socket) = socket.upgrade() {
+            let _ = socket.shutdown(std::net::Shutdown::Both);
+        }
     }
     bus.shutdown();
     let _ = hyprland_thread.join();
