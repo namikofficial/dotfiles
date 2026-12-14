@@ -22,13 +22,7 @@ authoritative operating instructions.
 ## Installation and maintenance ownership
 
 `setup/bootstrap.sh` owns rollback-aware links and copied NoxFlow binaries.
-The compatibility scripts `bootstrap-noxflow.sh` and
-`install-noxflow-foundation.sh` delegate to it with `--noxflow-only`; the first
-also enables and starts the shell. `setup/normalize-links.sh` owns the stable
-`~/.config/dotfiles/repo` checkout link and separate OpenCode, pi, shared-skill,
-plugin, and fontconfig links. Package manifests live in
-`setup/package-profiles/`; `setup/package-drift.sh` compares declared packages
-with explicitly installed packages and is read-only.
+Use `setup/bootstrap.sh --noxflow-only --install-noxflow` to install the shell and daemon.
 
 Profiles are `base`, `desktop`, `development`, `android`, `game-development`,
 `local-ai`, `virtualization`, `recovery`, and `optional-applications`. AUR

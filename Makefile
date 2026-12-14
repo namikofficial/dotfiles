@@ -32,15 +32,14 @@ install-systemd:
 		$(HOME)/.config/systemd/user/noxflow-shell.service
 	ln -sfn $(CURDIR)/systemd/user/noxflow-session-optional.service \
 		$(HOME)/.config/systemd/user/noxflow-session-optional.service
-	ln -sfn $(CURDIR)/systemd/user/localsend.service \
-		$(HOME)/.config/systemd/user/localsend.service
 
 install-shell:
 	install -d $(HOME)/.config/noxflow
 	ln -sfn $(CURDIR)/shell/noxflow $(HOME)/.config/noxflow/shell
 
 install:
-	./setup/bootstrap-noxflow.sh
+	./setup/bootstrap.sh --noxflow-only --install-noxflow --start-noxflow --no-ssh-config \
+		--no-zsh-plugins --no-tmux-plugins --no-local-ai
 
 clean:
 	$(CARGO) clean --workspace

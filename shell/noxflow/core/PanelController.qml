@@ -121,7 +121,6 @@ QtObject {
     readonly property string stateSystem: "system"
     readonly property string stateWallpaper: "wallpaper"
     readonly property string stateClipboard: "clipboard"
-    readonly property string stateShare: "share"
 
     // The semantic state the user requested. Maps to a registered panel name
     // via panelForState(). "idle" means no expanded surface.
@@ -131,9 +130,7 @@ QtObject {
     // property could only ever lag behind this one and never be read.
     property string requestedState: stateIdle
 
-    // Panels that map to semantic states. Quick-share is a left-side panel
-    // that may coexist with a right-side island state; it is registered
-    // separately and not exclusive.
+    // Panels that map to semantic states.
     property var statePanels: ({
         "media": "media",
         "calendar": "calendar",
@@ -141,8 +138,7 @@ QtObject {
         "notifications": "notifications",
         "system": "system-monitor",
         "wallpaper": "wallpaper",
-        "clipboard": "clipboard",
-        "share": "quick-share"
+        "clipboard": "clipboard"
     })
 
     function panelForState(stateName) {

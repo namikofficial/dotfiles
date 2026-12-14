@@ -21,7 +21,6 @@ PanelWindow {
     required property var media
     required property var notificationModel
     required property var systemModel
-    required property var transfer
     required property var syncthing
     required property var brightness
     required property var updates
@@ -62,7 +61,7 @@ PanelWindow {
         noxd: root.noxd; hyprland: root.hyprland; audio: root.audio
         battery: root.battery; network: root.network; bluetooth: root.bluetooth
         media: root.media; notificationModel: root.notificationModel
-        systemModel: root.systemModel; transfer: root.transfer; syncthing: root.syncthing
+        systemModel: root.systemModel; syncthing: root.syncthing
         updates: root.updates
         islandHost: island
     }

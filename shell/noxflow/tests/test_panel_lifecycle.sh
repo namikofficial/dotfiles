@@ -82,7 +82,7 @@ fi
 
 # ── NF-04: shell.qml must unregister on per-monitor destruction ──
 DESTRUCTION="$(awk '/Component.onDestruction:/,/^            \}$/' "$SHELL")"
-for panel in quick-settings calendar notifications media clipboard wallpaper quick-share sync; do
+for panel in quick-settings calendar notifications media clipboard wallpaper sync; do
     if ! grep -Fq "panelController.unregisterPanel(\"$panel\", this)" <<< "$DESTRUCTION"; then
         fail "shell.qml must unregister $panel on per-monitor MorphSurface destruction"
     fi

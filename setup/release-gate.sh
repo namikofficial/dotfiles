@@ -124,7 +124,7 @@ check_paths() {
   ! rg -n '/home/[a-zA-Z0-9_-]+/' \
     cli/noxctl core/noxd core/noxflow-config core/noxflow-ipc core/noxflow-state \
     shell/noxflow systemd/user hypr/scripts/panel-switch.sh config/default.toml \
-    setup/install-noxflow-foundation.sh setup/bootstrap.sh \
+    setup/bootstrap.sh \
     setup/install-llama-router.sh setup/download-local-models.sh setup/test-local-models.sh \
     setup/lib/install-manifest.sh setup/rollback.sh setup/release-gate.sh \
     system/llama-router AGENTS.md git/gitconfig bashrc zshrc aliases.local.zsh \
@@ -190,7 +190,7 @@ run_integration() {
   # exactly what an install recorded, and a path the repository does not own
   # is never deleted. Both run against a throwaway HOME.
   check "bootstrap safety" bash setup/test-bootstrap-safety.sh
-  check "package profiles and drift" bash setup/test-package-profiles.sh
+  check "package profile declarations" bash setup/test-package-profiles.sh
   check "local model root" bash setup/test-llama-router-paths.sh
   # The standalone setup suites. They were never wired into anything, so a
   # stale expectation in one of them went unnoticed.
@@ -265,8 +265,6 @@ check_live() {
 }
 
 run_live() {
-  # The config-load check restarts the running shell when the unit is
-  # installed, so it belongs here and not in the session-free modes.
   check "NoxFlow config loads" bash setup/check-noxflow-load.sh
   check "external program registry" bash setup/check-noxflow-binaries.sh
   check "required shell runtime" check_required_runtime

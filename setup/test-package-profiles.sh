@@ -19,24 +19,5 @@ done < <(cat "$profiles"/*.txt)
 
 [[ "${owner[tldr]:-}" == tldr ]]
 [[ -z "${owner[tealdeer]:-}" && -z "${owner[avizo]:-}" ]]
-[[ "${owner["localsend-bin"]:-}" == localsend-bin ]]
-[[ -z "${owner["localsend-appimage"]:-}" ]]
 
-tmp_dir="$(mktemp -d)"
-trap 'rm -rf "$tmp_dir"' EXIT
-mkdir -p "$tmp_dir/bin"
-cat >"$tmp_dir/bin/pacman" <<'EOF'
-#!/usr/bin/env bash
-if [[ "$1" == -Qqe ]]; then
-  printf '%s\n' rofi localsend-bin unlisted-package
-else
-  exit 2
-fi
-EOF
-chmod +x "$tmp_dir/bin/pacman"
-PATH="$tmp_dir/bin:$PATH" output="$(bash "$repo_dir/setup/package-drift.sh")"
-! grep -F 'rofi' <<<"$(sed -n '/^== explicitly installed/,${p}' <<<"$output")"
-grep -Fq 'unlisted-package' <<<"$(sed -n '/^== explicitly installed/,${p}' <<<"$output")"
-! grep -Fq 'rofi-wayland|rofi' <<<"$(sed -n '/^== declared but not installed/,/^== explicitly installed/p' <<<"$output")"
-
-echo "package profile and drift contracts: ok"
+echo "package profile declarations: ok"

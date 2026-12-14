@@ -17,13 +17,8 @@ MCP headers.
 
 Keep the harness direct:
 
-- primary modes: `build` and read-only `plan`, both on MiniMax M2.7;
-- explorers: `explore-m2.7` for harder investigation and cheaper
-  `explore-m2.5` for straightforward search/mapping;
-- implementation children: `worker-m2.7`, `worker-m3`, `worker-m3.1`, and
-  `worker-luna`; `worker-m3.1` is the fast wide-context lane for broad reads
-  and mechanical multi-file work, `worker-m3` is the hardest-reasoning
-  fallback, and `worker-luna` covers vision and arbitration;
+- Build and plan use the configured primary model. Named workers provide
+  opt-in model choices. `worker-luna` uses OpenAI Luna.
 - build has all configured tools; build, plan, and workers see all installed
   skills;
 - depth one; workers cannot launch children;
@@ -32,10 +27,9 @@ Keep the harness direct:
   never added to `instructions`;
 - `tmux-tools` uses the system `nox` socket and shares the `nox` session;
   killing that shared session is refused;
-- MCP integrations are limited to Chrome DevTools (browser) and Maestro.
+- MCP integrations are Nox Browser Bridge and Maestro.
 - Native Expo tasks can use the six official Expo skills in the shared skill directory.
-- The browser MCP attaches to the active Chrome profile; Chrome 144+ remote
-  debugging must be enabled and the connection may require approval.
+
 
 Prompts are task contracts, not personality prose. A worker needs a goal,
 paths, required behavior, non-goals, one validation command, and a short return
@@ -59,11 +53,6 @@ resolved settings after `opencode service restart` rather than trusting a
 stale response. Do not use `PATCH /api/experimental/config` to force a reload:
 it writes to the highest-precedence global document, which is this file through
 its symlink.
-
-Browser MCP uses the active Chrome
-profile via `--autoConnect`; enable remote debugging in
-`chrome://inspect/#remote-debugging` before connecting. The agent can access
-that profile's open tabs and session data.
 
 Do not commit, push, or alter credentials. Authentication remains user-owned;
 sensitive-path read denies remain in force even though build has all tools.

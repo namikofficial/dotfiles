@@ -63,7 +63,7 @@ PanelWindow {
     // `targetWidth`/`targetHeight` here, and the width and height chains inside
     // `targetGeometryFor()` — and they had drifted: `targetHeight` sized the
     // launcher at 520 while `targetGeometryFor()` let it fall through to the
-    // 720 default, and only the latter knew about `sync` and `quick-share`. The
+    // 720 default, and only the latter knew about `sync`. The
     // frame binding therefore animated toward one size while the morph moved
     // the window toward another. Every size now comes from panelSize().
     readonly property var targetSize: panelSize(activePanel)
@@ -317,7 +317,6 @@ PanelWindow {
             case "system-monitor": return { icon: "\uF080", label: "", accent: Theme.Tokens.textPrimary };
             case "wallpaper":      return { icon: "\uF03E", label: "", accent: Theme.Tokens.textPrimary };
             case "clipboard":      return { icon: "\uF0EA", label: "", accent: Theme.Tokens.textPrimary };
-            case "quick-share":    return { icon: "\uF064", label: "", accent: Theme.Tokens.textPrimary };
             default:               return { icon: "\uF013", label: "", accent: Theme.Tokens.textPrimary };
         }
     }
@@ -339,14 +338,13 @@ PanelWindow {
     ///
     /// Panels whose height must never exceed the monitor either shrink to fit
     /// the available space (quick-settings, notifications) or are short enough
-    /// to always fit (media, calendar, launcher, sync, quick-share).
+    /// to always fit (media, calendar, launcher, sync).
     function panelSize(name) {
         var available = targetScreen ? targetScreen.height - targetTopMargin - targetBottomMargin : Theme.Tokens.scaled(700);
 
         var width = Theme.Tokens.scaled(Config.ShellConfig.panelPreferredWidth);
         if (name === "calendar" || name === "sync") width = Theme.Tokens.scaled(520);
         else if (name === "media") width = Theme.Tokens.scaled(452);
-        else if (name === "quick-share") width = Theme.Tokens.scaled(460);
         else if (name === "launcher") width = Theme.Tokens.scaled(Theme.Tokens.islandLauncherWidth);
 
         var height = Math.min(Theme.Tokens.scaled(720), available);
@@ -354,7 +352,6 @@ PanelWindow {
         else if (name === "calendar") height = Theme.Tokens.scaled(650);
         else if (name === "launcher") height = Math.min(Theme.Tokens.scaled(Theme.Tokens.islandLauncherHeight), available);
         else if (name === "sync") height = Theme.Tokens.scaled(680);
-        else if (name === "quick-share") height = Theme.Tokens.scaled(560);
         else if (name === "quick-settings") height = Math.min(Theme.Tokens.scaled(640), available);
         else if (name === "notifications") {
             var maxNotifHeight = Math.min(Theme.Tokens.scaled(760), available);

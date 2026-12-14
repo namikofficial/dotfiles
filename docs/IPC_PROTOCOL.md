@@ -71,8 +71,7 @@ arguments.
 `subscribe` accepts a list of provider names. The providers `noxd` actually
 registers are exactly the modules under `core/noxd/src/providers/`:
 
-`hyprland`, `audio`, `brightness`, `power`, `network`, `bluetooth`, `media`,
-`transfer`.
+`hyprland`, `audio`, `brightness`, `power`, `network`, `bluetooth`, and `media`.
 
 **`EventBus::subscribe` does not validate provider names.** An unknown name is
 stored in the subscriber's filter and the subscription is acknowledged; the

@@ -36,7 +36,6 @@ Item {
     required property var media
     required property var notificationModel
     required property var systemModel
-    required property var transfer
     required property var syncthing
     required property var updates
     property var islandHost: null

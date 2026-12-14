@@ -20,48 +20,6 @@ function testClipboardCopyContract() {
     console.log("  Author Clipboard integration checks passed");
 }
 
-// ── NF-20: QuickShare must use stable device ID, not array index ──
-// selectedDeviceIndex is racy when devices reorder between selection and send.
-// The fix captures selectedDeviceId at selection time and validates presence
-// before sending, using a stable string ID rather than array position.
-function testQuickShareStableIdentity() {
-    const share = readFileSync(join(NOXFLOW_ROOT, "surfaces/share/QuickShareContent.qml"), "utf8");
-
-    // Must use selectedDeviceId (string) not selectedDeviceIndex (int)
-    if (share.includes("property int selectedDeviceIndex")) {
-        throw new Error("QuickShareContent must not use selectedDeviceIndex int - use selectedDeviceId string for stable identity");
-    }
-
-    // Must have selectedDeviceId property of type string
-    if (!share.includes("property string selectedDeviceId")) {
-        throw new Error("QuickShareContent must have property string selectedDeviceId");
-    }
-
-    // TapHandler must capture modelData.id, not array index
-    const tapHandlerMatch = share.match(/onTapped:\s*root\.selectedDeviceId\s*=/);
-    if (!tapHandlerMatch) {
-        throw new Error("QuickShareContent TapHandler must capture modelData.id as selectedDeviceId");
-    }
-
-    // sendFiles must check selectedDeviceId (string), not index
-    if (!share.includes("!root.selectedDeviceId")) {
-        throw new Error("QuickShareContent sendFiles must guard on selectedDeviceId");
-    }
-
-    // onExited handler must verify device is still present by ID before sending
-    if (!share.includes("deviceStillPresent") || !share.includes("selectedDeviceId")) {
-        throw new Error("QuickShareContent onExited must verify device still present by ID");
-    }
-
-    // The send call must use selectedDeviceId, not devices[index].id
-    if (share.includes("transfer.send(root.transfer.devices[") ||
-        share.includes("transfer.send(root.transfer.devices[root.selectedDeviceIndex]")) {
-        throw new Error("QuickShareContent must not send using devices[index] - use captured selectedDeviceId");
-    }
-
-    console.log("  quick share stable identity checks passed");
-}
-
 // ClipboardModel must remain a view of the backend, not a second store.
 function testClipboardModelPersistence() {
     const model = readFileSync(join(NOXFLOW_ROOT, "ClipboardModel.qml"), "utf8");
@@ -73,7 +31,6 @@ function testClipboardModelPersistence() {
 console.log("testing clipboard and share contract...");
 
 testClipboardCopyContract();
-testQuickShareStableIdentity();
 testClipboardModelPersistence();
 
 console.log("all clipboard/share contract tests passed");

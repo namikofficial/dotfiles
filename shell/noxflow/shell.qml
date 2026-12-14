@@ -54,7 +54,6 @@ ShellRoot {
     property alias notificationBridge: notificationBridge
     CalendarModel { id: calendarModel; Component.onCompleted: start() }
     ClipboardModel { id: clipboardModel }
-    TransferModel { id: transferModel; noxd: daemonClient }
     SyncthingModel { id: syncthingModel; Component.onCompleted: start() }
     WallpaperModel { id: wallpaperModel }
     MorphRegistry { id: morphRegistry }
@@ -163,13 +162,11 @@ ShellRoot {
                 else if (provider === "network") networkModel.applySnapshot(snapshot);
                 else if (provider === "bluetooth") bluetoothModel.applySnapshot(snapshot);
                 else if (provider === "media") mediaModel.applySnapshot(snapshot);
-                else if (provider === "transfer") transferModel.applySnapshot(snapshot);
             }
         }
         function onEventReceived(event) {
             if (!event) return;
-            if (event.provider === "transfer") transferModel.applyEvent(event);
-            else if (event.provider === "bluetooth") bluetoothModel.applyEvent(event);
+            if (event.provider === "bluetooth") bluetoothModel.applyEvent(event);
         }
     }
 
@@ -188,7 +185,6 @@ ShellRoot {
                 "media": mediaComponent,
                 "clipboard": clipboardComponent,
                 "wallpaper": wallpaperComponent,
-                "quick-share": quickShareComponent,
                 "sync": syncComponent
             })
             Component {
@@ -222,15 +218,9 @@ ShellRoot {
                 WallpaperSurface.WallpaperPanel { screen: morphSurface.screen; noxd: daemonClient; wallModel: wallpaperModel }
             }
             Component {
-                id: quickShareComponent
-                ShareSurface.QuickSharePanel {
-                    screen: morphSurface.screen; noxd: daemonClient; transfer: transferModel
-                }
-            }
-            Component {
                 id: syncComponent
                 ShareSurface.SyncPanel {
-                    screen: morphSurface.screen; noxd: daemonClient; transfer: transferModel; syncthing: syncthingModel
+                    screen: morphSurface.screen; syncthing: syncthingModel
                 }
             }
             Component.onCompleted: {
@@ -240,7 +230,6 @@ ShellRoot {
                 panelController.registerPanel("media", this);
                 panelController.registerPanel("clipboard", this);
                 panelController.registerPanel("wallpaper", this);
-                panelController.registerPanel("quick-share", this);
                 panelController.registerPanel("sync", this);
             }
             Connections {
@@ -258,7 +247,6 @@ ShellRoot {
                 panelController.unregisterPanel("media", this);
                 panelController.unregisterPanel("clipboard", this);
                 panelController.unregisterPanel("wallpaper", this);
-                panelController.unregisterPanel("quick-share", this);
                 panelController.unregisterPanel("sync", this);
             }
         }
@@ -321,10 +309,6 @@ ShellRoot {
     function openWallpaperPanel() { panelController.open("wallpaper"); }
     function closeWallpaperPanel() { panelController.close("wallpaper"); }
 
-    // Quick Share (left-side activity panel; built in M12).
-    function toggleSharePanel() { panelController.toggle("quick-share"); }
-    function openSharePanel() { panelController.open("quick-share"); }
-    function closeSharePanel() { panelController.close("quick-share"); }
     function toggleSyncPanel() { panelController.toggle("sync"); }
     function openSyncPanel() { panelController.open("sync"); }
     function closeSyncPanel() { panelController.close("sync"); }
@@ -492,8 +476,6 @@ ShellRoot {
         function openMediaPanelFromIpc()    { return shellRoot.openMediaPanel(); }
         function toggleClipboardPanel() { return shellRoot.toggleClipboardPanel(); }
         function openClipboardPanel()   { return shellRoot.openClipboardPanel(); }
-         function toggleSharePanel() { return shellRoot.toggleSharePanel(); }
-         function openSharePanel()   { return shellRoot.openSharePanel(); }
          function toggleSyncPanel() { return shellRoot.toggleSyncPanel(); }
          function openSyncPanel() { return shellRoot.openSyncPanel(); }
          function closeSyncPanel() { return shellRoot.closeSyncPanel(); }
@@ -512,7 +494,7 @@ ShellRoot {
             noxd: daemonClient; hyprland: hyprlandModel; audio: audioModel
             battery: powerModel; network: networkModel; bluetooth: bluetoothModel
             media: mediaModel; notificationModel: notifStore
-            systemModel: systemModelInstance; transfer: transferModel; syncthing: syncthingModel
+            systemModel: systemModelInstance; syncthing: syncthingModel
             brightness: brightnessModel; updates: updateModel
             calModel: calendarModel; launcherComponent: launcherDefinition
             activityController: activityControllerInstance

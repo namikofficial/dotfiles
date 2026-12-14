@@ -30,7 +30,7 @@ This repository bootstraps an Arch + Hyprland workstation with reproducible shel
 ## Unified shell redesign (2026-07-31, branch `codex/unified-shell-redesign-20260728`)
 
 One Quickshell process owns bar + central island + panels. Feature
-details (morphing island, Nox Atlas `SUPER+TAB`, Quick Share, clipboard,
+details (morphing island, Nox Atlas `SUPER+TAB`, clipboard,
 wallpaper/theme panels, keybind contract) live in `docs/shell-redesign/`
 (`00-baseline` → `09-rollback`) — this README keeps only operations.
 
@@ -101,9 +101,7 @@ Base installs leave the existing NVIDIA stack untouched. NVIDIA users can opt in
 To build and install the NoxFlow Rust binaries with rollback-manifest
 protection, add `--install-noxflow`. Add `--start-noxflow` to enable and start
 the daemon and shell after the links and binaries are installed. To limit the
-bootstrap to NoxFlow runtime paths, add `--noxflow-only`. The older
-`bootstrap-noxflow.sh` and `install-noxflow-foundation.sh` commands remain as
-compatibility wrappers around this single owner.
+bootstrap to NoxFlow runtime paths, add `--noxflow-only`.
 
 For the NoxOrigin workstation integration (without copying any secrets into
 dotfiles), run:
@@ -503,15 +501,6 @@ Android shortcuts are `Super+Ctrl+I` for the emulator/ADB menu,
 `Super+Ctrl+Shift+I` for Android Studio, and `Super+Alt+I` for Logcat. VS Code
 is `Super+I`; the scratch terminal, logs, clipboard, browser, and AI-assisted
 Git bindings remain available through the existing developer palette.
-
-## LocalSend (AirDrop-style sharing)
-
-LocalSend is declared once in the desktop AUR package profile and runs through
-the managed `localsend.service` unit:
-
-```sh
-./setup/install-packages.sh --profile desktop --with-aur
-```
 
 ## NVIDIA stability notes (hybrid laptops)
 

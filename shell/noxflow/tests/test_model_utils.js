@@ -8,7 +8,7 @@
 //
 // The visible symptom was not an error: the workspace strip, the Wi-Fi list,
 // the Bluetooth device count, the power-profile list, media players,
-// notification items and transfer devices all rendered as permanently empty
+// notification items rendered as permanently empty
 // while `noxctl status` reported every provider as Available.
 
 const assert = require("assert");
@@ -74,7 +74,7 @@ const path = require("path");
 const root = path.join(__dirname, "..");
 const models = [
   "HyprlandModel.qml", "AudioModel.qml", "MediaModel.qml", "NetworkModel.qml",
-  "PowerModel.qml", "SyncthingModel.qml", "TransferModel.qml",
+  "PowerModel.qml", "SyncthingModel.qml",
   "BluetoothModel.qml", "NotificationModel.qml",
 ];
 for (const model of models) {

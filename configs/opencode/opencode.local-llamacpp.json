@@ -404,9 +404,10 @@
       "prompt": "Read ~/.config/dotfiles/repo/configs/opencode/instructions/worker_contract.md and follow it. Complete the assigned implementation end to end. This preview model is the fast, wide-context lane: prefer it for broad reads, mechanical multi-file edits, and well-specified changes; defer to worker-m3 for the largest context and worker-luna for vision or arbitration. Stay within the stated scope, preserve unrelated work, use relevant tools and skills, run proportional validation, inspect the diff, and return files changed, checks, blockers, and assumptions. Do not launch children, commit, or push."
     },
     "worker-luna": {
-      "description": "Free vision/arbitration worker.",
+      "description": "Opt-in Luna worker for vision and arbitration.",
       "mode": "subagent",
-      "model": "opencode/deepseek-v4.1-flash-free",
+      "model": "openai/gpt-5.6-luna",
+      "variant": "medium",
       "steps": 160,
       "color": "error",
       "permission": {

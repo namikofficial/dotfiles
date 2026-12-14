@@ -105,7 +105,7 @@ if (unknown.length > 0) {
 // pass vacuously.
 for (const expected of ["audio_toggle_mute", "audio_adjust_volume", "lock",
                         "power_profile_set", "network_refresh", "media_next",
-                        "brightness_set", "transfer_discover"]) {
+                        "brightness_set"]) {
   assert(daemonActions.has(expected), `daemon must accept ${expected}`);
 }
 assert(!daemonActions.has("ai_query"),

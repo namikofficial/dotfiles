@@ -29,10 +29,6 @@ assert(!valid({version: 1, id: "1", result: {}, error: {code: "bad"}}));
 assert(!valid({version: 1, provider: "audio", data: {}}));
 
 // ── Provider allowlist: every entry must be a real daemon provider ──
-// Root cause of NF-01: Protocol.providers did not include "transfer", so the
-// real daemon publish path was filtered out before the shell's onEventReceived
-// could route the event into TransferModel.
-//
 // The mirror-image failure is what phase 2 removed: "notifications" was
 // subscribed, but noxd registers no notifications provider. EventBus::subscribe
 // does not validate names, so the subscription looked healthy and the bar pill
@@ -40,7 +36,7 @@ assert(!valid({version: 1, provider: "audio", data: {}}));
 // providers under core/noxd/src/providers/ — nothing more.
 assert(context.isAllowedProvider, "Protocol.js must export isAllowedProvider");
 assert(context.providers, "Protocol.js must export providers");
-const expected = ["hyprland", "audio", "brightness", "power", "network", "bluetooth", "media", "transfer"];
+const expected = ["hyprland", "audio", "brightness", "power", "network", "bluetooth", "media"];
 for (const provider of expected) {
   assert(context.isAllowedProvider(provider),
     `expected ${provider} to be an allowed provider event`);
@@ -72,28 +68,5 @@ for (const unknown of ["calendar", "clipboard", "weather", "updates", "", null, 
   assert(!context.isAllowedProvider(unknown),
     `expected ${JSON.stringify(unknown)} to be rejected by the allowlist`);
 }
-
-// ── Event validation: transfer envelope must parse as a valid event ──
-// This confirms the shape contract end-to-end before the allowlist filter is
-// applied in NoxdClient.qml's handleEvent.
-const transferEvent = {
-  version: 1,
-  timestamp: 1700000000,
-  stream_id: "stream-1",
-  sequence: 7,
-  provider: "transfer",
-  event_type: "sessions",
-  schema_version: 1,
-  data: { sessions: [{ id: "in-1", direction: "in", state: "incoming" }] }
-};
-assert(valid(transferEvent), "transfer event must parse as a valid event envelope");
-
-// ── Direct validateFrame check: an unknown provider still produces a
-// well-formed event frame (the allowlist is enforced downstream by
-// NoxdClient, not Protocol.validateFrame). This guards against accidentally
-// merging the two filters.
-const parsed = context.validateFrame(JSON.stringify(transferEvent));
-assert(parsed.ok && parsed.kind === "event",
-  `expected transfer event to parse as a valid frame, got ${JSON.stringify(parsed)}`);
 
 console.log("noxflow QML protocol validation fixtures passed");

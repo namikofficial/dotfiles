@@ -9,10 +9,7 @@ Item {
     id: root
 
     property var screen
-    required property var noxd
-    required property var transfer
     required property var syncthing
-    property int activeTab: 0
 
     Components.SurfaceLifecycle { id: lifecycle }
     property alias openProgress: lifecycle.openProgress
@@ -31,18 +28,14 @@ Item {
         target: lifecycle
         function onOpened() {
             root.syncthing.setRefreshing(true)
-            root.transfer.refreshing = true
-            root.transfer.discover()
         }
         function onClosed() {
             root.syncthing.setRefreshing(false)
-            root.transfer.refreshing = false
         }
     }
 
     Component.onDestruction: {
         root.syncthing.setRefreshing(false)
-        root.transfer.refreshing = false
     }
 
     function stateColor(folder) {
@@ -86,20 +79,15 @@ Item {
                         Layout.fillWidth: true
                         spacing: 0
                         Text {
-                            text: "Sync"
+                            text: "Syncthing"
                             color: Theme.Tokens.textPrimary
                             font.pixelSize: Theme.Tokens.typographyTitleLarge
                             font.family: Theme.Tokens.typographyDisplayFamily
                             font.bold: true
                         }
-                        Text {
-                            text: root.activeTab === 0 ? "Nearby devices, instantly" : "Your files, in rhythm"
-                            color: Theme.Tokens.textSecondary
-                            font.pixelSize: Theme.Tokens.typographyBodySmall
-                        }
                     }
                     Text {
-                        text: root.activeTab === 0 ? (root.transfer.hasActiveTransfers ? "Active" : "Ready") : (root.syncthing.syncing ? "Syncing" : root.syncthing.serviceActive ? "Online" : "Offline")
+                        text: root.syncthing.syncing ? "Syncing" : root.syncthing.serviceActive ? "Online" : "Offline"
                         color: root.syncthing.hasErrors ? Theme.Tokens.stateDanger : Theme.Tokens.stateSuccess
                         font.pixelSize: Theme.Tokens.typographyLabelSmall
                     }
@@ -110,35 +98,14 @@ Item {
                     }
                 }
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: Theme.Tokens.spacingXs
-                    Components.TextButton {
-                        text: "⇄  Quick Share"
-                        onClicked: root.activeTab = 0
-                    }
-                    Components.TextButton {
-                        text: "⟳  Syncthing"
-                        onClicked: root.activeTab = 1
-                    }
-                }
-
                 Components.Divider { Layout.fillWidth: true }
 
                 Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
 
-                    QuickShareContent {
-                        anchors.fill: parent
-                        visible: root.activeTab === 0
-                        noxd: root.noxd
-                        transfer: root.transfer
-                    }
-
                     Flickable {
                         anchors.fill: parent
-                        visible: root.activeTab === 1
                         clip: true
                         contentWidth: width
                         contentHeight: syncColumn.implicitHeight + Theme.Tokens.spacingLg

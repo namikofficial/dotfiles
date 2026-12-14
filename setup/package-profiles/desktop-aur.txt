@@ -3,4 +3,3 @@ google-chrome
 visual-studio-code-bin
 wlogout
 usql
-localsend-bin

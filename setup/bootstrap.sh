@@ -143,7 +143,6 @@ noxflow_target() {
       "$HOME/.config/noxflow/profiles" | "$HOME/.config/systemd/user/noxd.service" | \
       "$HOME/.config/systemd/user/noxflow-shell.service" | \
       "$HOME/.config/systemd/user/noxflow-session-optional.service" | \
-      "$HOME/.config/systemd/user/localsend.service" | \
       "$HOME/.config/hypr/scripts") return 0 ;;
     *) return 1 ;;
   esac
@@ -429,7 +428,6 @@ link_path "$REPO_DIR/xdg-desktop-portal/hyprland-portals.conf" "$HOME/.config/xd
 link_path "$REPO_DIR/xdg/autostart/nm-applet.desktop" "$HOME/.config/autostart/nm-applet.desktop"
 link_path "$REPO_DIR/xdg/autostart/blueman.desktop" "$HOME/.config/autostart/blueman.desktop"
 link_path "$REPO_DIR/systemd/user/noxflow-session-optional.service" "$HOME/.config/systemd/user/noxflow-session-optional.service"
-link_path "$REPO_DIR/systemd/user/localsend.service" "$HOME/.config/systemd/user/localsend.service"
 link_path "$REPO_DIR/systemd/user/noxflow-shell.service" "$HOME/.config/systemd/user/noxflow-shell.service"
 
 link_path "$REPO_DIR/hypr/hyprland.lua" "$HOME/.config/hypr/hyprland.lua"

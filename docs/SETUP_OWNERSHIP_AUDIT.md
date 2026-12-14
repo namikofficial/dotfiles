@@ -132,13 +132,13 @@ renderer into `~/.config/llama-router/render-preset.py` and the unit starts
 `%h/.local/bin/noxflow-shell` — but no bootstrap step provided that
 launcher, so a bootstrap-only install had a unit that could not start. The
 bootstrap now links `setup/noxflow-shell-launcher.sh` into
-`~/.local/bin`, and `setup/bootstrap-noxflow.sh` links it instead of
+`~/.local/bin`. Bootstrap links it instead of
 copying it: a copy of a tracked script drifts from it, which is exactly what
 happened to the `noxctl` binary copy (see `normalize-links.sh`).
 
 The same gap existed for the daemon configuration: the daemon loads
 `~/.config/noxflow/config.toml` (`core/noxflow-config/src/loader.rs:62`),
-but only `setup/bootstrap-noxflow.sh` installed it. The bootstrap installs
+and bootstrap now installs
 it now.
 
 ## 16. The NoxFlow configuration files have distinct roles — resolved
