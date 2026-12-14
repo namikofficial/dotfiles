@@ -476,7 +476,6 @@ cp "$gtk3_css" "$gtk4_css"
 
 printf '%s\n' "$accent" >"$cache_dir/current-accent"
 
-
 kitty_remote_all set-colors -a "$kitty_colors"
 
 # VS Code consumes its own generated theme/extension; never rewrite a user's

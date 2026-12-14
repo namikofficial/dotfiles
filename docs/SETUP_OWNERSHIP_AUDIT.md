@@ -202,12 +202,6 @@ downloaded models.
 The remaining `setup/*.sh` files that no other script or document
 mentions are not all the same kind of thing:
 
-- **Deprecated shims that forward to the current owner** (4):
-  `emergency-hypr-login-fix.sh`, `fix-nvidia-proprietary-hybrid.sh`,
-  `fix-systemd-boot-nvidia.sh` and `restore-dynamic-hybrid-login.sh` each
-  print "Deprecated: … is managed by workstationctl" and exec
-  `workstationctl apply-system`. They exist so an old muscle-memory
-  command still does the right thing.
 - **Manual operator tools** (5): `client-backup-remote.sh` (installs a
   root-owned helper on remote backup hosts; its configuration is
   intentionally untracked), `configure-prism-performance.sh`,

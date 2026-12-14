@@ -8,7 +8,8 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 sys="$root/ai/system"
 fail=0
 check() { # check <description> <test-command...>
-  local desc="$1"; shift
+  local desc="$1"
+  shift
   if "$@" >/dev/null 2>&1; then
     printf 'ok   %s\n' "$desc"
   else
@@ -34,8 +35,8 @@ check "HOME/.omp/agent/AGENTS.md -> GLOBAL.md" \
 check "HOME/.omp/agent/RULES.md -> RULES.md" \
   link_to "$HOME/.omp/agent/RULES.md" "$sys/RULES.md"
 check "orphan HOME/.codex/RTK.md folded away" test ! -e "$HOME/.codex/RTK.md"
-check "GLOBAL.md <= 200 lines" test "$(wc -l < "$sys/GLOBAL.md")" -le 200
-check "RULES.md <= 60 lines" test "$(wc -l < "$sys/RULES.md")" -le 60
+check "GLOBAL.md <= 200 lines" test "$(wc -l <"$sys/GLOBAL.md")" -le 200
+check "RULES.md <= 60 lines" test "$(wc -l <"$sys/RULES.md")" -le 60
 check "opencode instructions use canonical bundle" \
   jq -e '(.instructions | length) == 2 and (.instructions[0] | contains("ai/system/GLOBAL.md")) and (.instructions[1] | contains("ai/system/VERIFICATION.md"))' \
   "$root/configs/opencode/opencode.local-llamacpp.json"

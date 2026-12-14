@@ -45,7 +45,6 @@ The fast check covers:
 - dotfiles git state
 - core CLI/editor availability
 - settings links and generated config health
-- stale retired-stack references
 - shell script lint/format checks when `shellcheck` and `shfmt` are installed
 - Hyprland/NoxFlow/portal status
 - clipboard watcher state
@@ -58,7 +57,6 @@ The fast check covers:
 Run this after desktop-stack or docs cleanup:
 
 ```sh
-dotfiles-stale-check
 ```
 
 It blocks retired panel/power-stack guidance and retired local-AI endpoints from creeping back into active docs/scripts.

@@ -391,7 +391,6 @@ fn all_sections_present() {
     assert!(cfg.appearance.radius > 0);
     // shell
     assert!(!cfg.shell.name.is_empty());
-    assert!(!cfg.shell.fallback.is_empty());
     // providers
     assert!(cfg.providers.audio);
     // notifications

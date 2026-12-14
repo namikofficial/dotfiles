@@ -12,8 +12,6 @@ section() {
 section "shell scripts (shellcheck + shfmt)"
 "$SCRIPT_DIR/check-shell.sh" --all
 
-section "stale references"
-
 section "keybind docs parity"
 "$SCRIPT_DIR/check-keybinds.sh"
 

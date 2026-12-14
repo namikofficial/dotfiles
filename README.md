@@ -209,14 +209,12 @@ Use the fast readiness check before focused work:
 ```sh
 dev-health
 dev-health --full
-dotfiles-stale-check
 project-profile status
 ```
 
 - `dev-health` checks repo state, required tools, settings links, desktop services, local AI/RAG status, project profile state, and disk pressure.
 - `dev-health --json` emits a machine-readable summary for menus and dashboards.
 - `dev-health --full` also runs the deeper weekly health log.
-- `dotfiles-stale-check` blocks stale retired-stack references from creeping back into docs/scripts.
 - `project-profile` lists and launches Workbench-registered projects from the canonical registry/cache; mutating
   development and check actions always go through approved Workbench workflows.
 - `project-resume` resumes the canonical shared session and restores the manifest editor, tmux session, Sidecar, and
@@ -292,7 +290,6 @@ The bootstrap script automatically runs `setup/install-tmux-plugins.sh` unless y
 - `Super + Shift + T`: screenshot OCR -> clipboard (`ocr-capture.sh`)
 - In-workspace-hub hotkeys: `Ctrl + Alt + R` rename, `Ctrl + Alt + Backspace` clear label, `Ctrl + Alt + F` favorite, `Ctrl + Alt + S` shortcuts, `Ctrl + Alt + M/O/P` window move/send actions
 - `Super + Ctrl + Shift + Y`: apply theme pass (GTK + app refresh)
-- `Super + Shift + Y`: toggle panel visibility only (show/hide current panel)
 - `Super + Ctrl + Alt + Y`: toggle the current panel shell
 - `Super + T`: toggle window group (tab-like stacks)
 - `Super + Ctrl + T`: move active window out of group

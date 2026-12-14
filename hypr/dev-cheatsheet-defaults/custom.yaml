@@ -15,10 +15,6 @@ entries:
     description: run full workstation health log
     copy: dev-health --full
     source: ~/.local/bin/dev-health
-  - key: Stale guard
-    description: check for retired stack references in docs/scripts
-    copy: dotfiles-stale-check
-    source: ~/.local/bin/dotfiles-stale-check
   - key: Project profiles
     description: show known project paths and git state
     copy: project-profile status
