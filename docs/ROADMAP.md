@@ -49,5 +49,4 @@ claim against the tree instead of taking it on trust.
 - Quickshell runtime smoke test on the active session.
 - Wallpaper corpus coverage for dark, bright, monochrome, saturated and noisy
   images, including adapter syntax and rollback failure paths.
-- Device/session checks for live theme reload, focus, click-through masks and
-  safe-mode exclusivity.
+- Device/session checks for live theme reload, focus, and click-through masks.
