@@ -1,7 +1,5 @@
 .pragma library
 
-var providers = ["hyprland", "audio", "brightness", "power", "network", "bluetooth", "media"];
-
 var protocolVersion = 1;
 // Provider event allowlist.
 //
@@ -10,8 +8,7 @@ var protocolVersion = 1;
 //   1. A registered provider on the daemon side (core/noxd/src/providers/).
 //   2. A consumer that wires `applyEvent` / `applySnapshot` from this client
 //      (typically via the daemonClient Connections in shell.qml).
-//
-
+var providers = ["hyprland", "audio", "brightness", "power", "network", "bluetooth", "media"];
 
 function isAllowedProvider(name) {
     if (typeof name !== "string") return false;
