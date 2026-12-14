@@ -1,6 +1,4 @@
-use noxflow_ipc::{
-    Action, ErrorCode, Request, RequestEnvelope, ResponseEnvelope, PROTOCOL_VERSION,
-};
+use noxflow_ipc::{ErrorCode, Request, RequestEnvelope, ResponseEnvelope, PROTOCOL_VERSION};
 use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
@@ -76,10 +74,12 @@ impl TestDaemon {
 
 impl Drop for TestDaemon {
     fn drop(&mut self) {
-        unsafe {
-            libc::kill(self.child.id() as i32, libc::SIGTERM);
+        if matches!(self.child.try_wait(), Ok(None)) {
+            unsafe {
+                libc::kill(self.child.id() as i32, libc::SIGTERM);
+            }
+            let _ = self.child.wait();
         }
-        let _ = self.child.wait();
         let _ = fs::remove_dir_all(&self.runtime);
     }
 }
@@ -415,15 +415,14 @@ fn rapid_requests_do_not_crash_daemon() {
     let socket = daemon.socket();
     let mut stream = UnixStream::connect(&socket).unwrap();
 
-    // Write 50 brightness_set actions rapidly on the same connection.
+    // Exercise rapid writes without operating the host's display hardware.
     for i in 0..50 {
         let envelope = RequestEnvelope {
             protocol_version: PROTOCOL_VERSION,
             request_id: format!("rapid-{i}"),
-            request: Request::RunAction {
-                action: Action::BrightnessSet {
-                    percentage: (i % 100) as u8,
-                },
+            request: Request::SetSetting {
+                key: "appearance.radius".into(),
+                value: serde_json::json!(12 + i % 4),
             },
         };
         writeln!(stream, "{}", serde_json::to_string(&envelope).unwrap()).unwrap();
@@ -440,6 +439,7 @@ fn rapid_requests_do_not_crash_daemon() {
         let resp: ResponseEnvelope = serde_json::from_str(&line)
             .unwrap_or_else(|e| panic!("invalid JSON on response {i}: {e} — line: {line}"));
         assert_eq!(resp.request_id, format!("rapid-{i}"));
+        assert!(resp.error.is_none(), "response {i} should succeed");
     }
 
     // Verify the daemon is still alive.
