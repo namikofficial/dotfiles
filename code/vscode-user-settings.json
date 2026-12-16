@@ -25,5 +25,16 @@
   "intellij.region": "apac",
   "intellij.dataSharing": "none",
   "editor.textMateWebAssembly": true,
-  "editor.experimentalGpuAcceleration": "on"
+  "editor.experimentalGpuAcceleration": "on",
+  "json.schemaDownload.trustedDomains": {
+    "https://developer.microsoft.com/json-schemas/": true,
+    "https://json-schema.org/": true,
+    "https://json.schemastore.org/": true,
+    "https://raw.githubusercontent.com/devcontainers/spec/": true,
+    "https://raw.githubusercontent.com/microsoft/vscode/": true,
+    "https://schemastore.azurewebsites.net/": true,
+    "https://spec.openapis.org/": true,
+    "https://turbo.build": true,
+    "https://www.schemastore.org/": true
+  }
 }
