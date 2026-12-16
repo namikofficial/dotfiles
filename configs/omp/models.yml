@@ -1,0 +1,48 @@
+# Local llama.cpp router lanes (system/llama-router on 127.0.0.1:8080).
+# Discovery keeps the list fresh when the router is running; the static entries
+# below make the lanes resolve even before the first /props probe.
+providers:
+  llama-cpp:
+    type: llama.cpp
+    baseUrl: http://127.0.0.1:8080
+    api: openai-completions
+    auth: none
+    discovery:
+      type: llama.cpp
+      timeoutMs: 1500
+    models:
+      - id: qwen35-4b-224k
+        name: Qwen3.5 4B Local (224K)
+        api: openai-completions
+        supportsTools: true
+        contextWindow: 229376
+        maxTokens: 32768
+        input: [text]
+      - id: qwen35-4b-288k
+        name: Qwen3.5 4B Local (288K)
+        api: openai-completions
+        supportsTools: true
+        contextWindow: 294912
+        maxTokens: 32768
+        input: [text]
+      - id: qwen35-9b-160k
+        name: Qwen3.5 9B Local (160K)
+        api: openai-completions
+        supportsTools: true
+        contextWindow: 163840
+        maxTokens: 32768
+        input: [text]
+      - id: qwen36-35b-400k
+        name: Qwen3.6 35B-A3B Local (400K)
+        api: openai-completions
+        supportsTools: true
+        contextWindow: 409600
+        maxTokens: 32768
+        input: [text]
+      - id: qwen36-35b-131k
+        name: Qwen3.6 35B-A3B Local (131K)
+        api: openai-completions
+        supportsTools: true
+        contextWindow: 131072
+        maxTokens: 32768
+        input: [text]

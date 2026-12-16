@@ -1,0 +1,181 @@
+modelRoles:
+  plan: "freeflow/deepseek-v4.1-flash-free:max"
+  slow: "opencode-go/subq-savant-1.4-free:max"
+  task: "freeflow/deepseek-v4.1-flash-free:high"
+  vision: "freeflow/deepseek-v4.1-flash-free:high"
+  smol: "freeflow/glm-5.3-flash-free:low"
+  commit: "freeflow/mimo-v2.6-flash-free:low"
+  tiny: "freeflow/mimo-v2.6-flash-free:low"
+  widget: freeflow/deepseek-v4.1-flash-free:low
+  default: freeflow/glm-5.3-flash-free:high
+
+retry:
+  maxRetries: 10
+  modelFallback: true
+  fallbackOn: any
+  rateLimitWalksChain: true
+  usageAwareFallback: true
+  usageReservePct: 10
+  fallbackRevertPolicy: cooldown-expiry
+  fallbackChains:
+    # Chain order: proven $0 OpenCode/freeflow lanes first (Muse Ember 1.1
+    # Free verified cost=0 on the live OpenCode models API 2026-12-16; Meta's
+    # own Dec-15 promo end does not apply to the OpenCode listing), then
+    # unknown-retention free lanes, then local, paid Go last (only works with
+    # an active Go subscription).
+    task:
+      - "opencode-go/muse-ember-1.1-free:high"
+      - "freeflow/deepseek-v4.1-flash-free:high"
+      - "freeflow/glm-5.3-flash-free:high"
+      - "freeflow/ovh-free/Qwen3.5-397B-A17B:high"
+      - "freeflow/nvidia/nemotron-3-ultra-550b-a55b:free:high"
+      - "llama-cpp/qwen36-35b-400k:low"
+      - "opencode-go/deepseek-v4.1-flash:high"
+    default:
+      - opencode-go/muse-ember-1.1-free:high
+      - opencode-go/subq-savant-1.4-free:high
+      - freeflow/deepseek-v4.1-flash-free:high
+      - freeflow/ovh-free/Qwen3.5-397B-A17B:high
+      - freeflow/nvidia/nemotron-3-ultra-550b-a55b:free:high
+      - llama-cpp/qwen36-35b-400k:low
+      - opencode-go/deepseek-v4.1-flash:high
+    plan:
+      - "opencode-go/muse-ember-1.1-free:max"
+      - "opencode-go/subq-savant-1.4-free:high"
+      - "freeflow/deepseek-v4.1-flash-free:max"
+      - "freeflow/glm-5.3-flash-free:high"
+      - "freeflow/ovh-free/Qwen3.5-397B-A17B:high"
+      - "freeflow/nvidia/nemotron-3-ultra-550b-a55b:free:high"
+      - "llama-cpp/qwen36-35b-400k:low"
+      - "opencode-go/deepseek-v4.1-flash:max"
+    slow:
+      - "opencode-go/muse-ember-1.1-free:max"
+      - "freeflow/deepseek-v4.1-flash-free:max"
+      - "freeflow/ovh-free/Qwen3.5-397B-A17B:high"
+      - "freeflow/nvidia/nemotron-3-ultra-550b-a55b:free:high"
+      - "llama-cpp/qwen36-35b-400k:low"
+      - "opencode-go/deepseek-v4.1-flash:max"
+    smol:
+      - "freeflow/mimo-v2.6-flash-free:low"
+      - "freeflow/deepseek-v4.1-flash-free:low"
+      - "freeflow/ovh-free/Qwen3.8-27B:low"
+      - "llama-cpp/qwen35-4b-224k:low"
+      - "opencode-go/deepseek-v4.1-flash:low"
+    vision:
+      - "opencode-go/muse-ember-1.1-free:high"
+      - "freeflow/nemotron-3.5-super-vl-free:high"
+      - "freeflow/deepseek-v4.1-flash-free:high"
+      - "opencode-go/deepseek-v4.1-flash:high"
+    commit:
+      - "freeflow/ovh-free/Qwen3.8-27B:low"
+      - "llama-cpp/qwen35-4b-224k:low"
+      - "opencode-go/deepseek-v4.1-flash:low"
+    tiny:
+      - "freeflow/ovh-free/Qwen3.8-27B:low"
+      - "llama-cpp/qwen35-4b-224k:low"
+      - "opencode-go/deepseek-v4.1-flash:low"
+    widget:
+      - freeflow/mimo-v2.6-flash-free:low
+      - freeflow/ovh-free/Qwen3.8-27B:low
+      - llama-cpp/qwen35-4b-224k:low
+      - opencode-go/deepseek-v4.1-flash:low
+    memory:
+      - freeflow/ovh-free/Qwen3.8-27B:low
+      - llama-cpp/qwen35-4b-224k:low
+      - opencode-go/deepseek-v4.1-flash:low
+    advisor:
+      - "opencode-go/muse-ember-1.1-free:max"
+      - "freeflow/ovh-free/Qwen3.5-397B-A17B:high"
+      - "freeflow/nvidia/nemotron-3-ultra-550b-a55b:free:high"
+      - "llama-cpp/qwen36-35b-400k:low"
+      - "opencode-go/deepseek-v4.1-flash:max"
+
+advisor:
+  enabled: false
+
+compaction:
+  enabled: true
+  thresholdPercent: 80
+  keepRecentTokens: 16000
+  midTurnEnabled: true
+
+read:
+  defaultLimit: 200
+  summarize:
+    enabled: true
+  renderMarkdown: true
+  toolResultPreview: true
+
+task:
+  maxConcurrency: 4
+  autoParallel: off
+  batch: true
+  isolation:
+    enabled: true
+    apply: true
+  maxRecursionDepth: 1
+
+defaultThinkingLevel: high
+
+isolation:
+  backend: auto
+
+# Maximum token efficiency is the default; tool output is truncated by the
+# shell minimizer and the 200-line read window above.
+shellMinimizer:
+  enabled: true
+
+# ---------------------------------------------------------------------------
+# Privacy lock for private/client folders (per-project, not global).
+# Create <project>/.omp/config.yml with:
+#
+# disabledProviders: [freeflow]
+# modelRoles:
+#   default: "opencode-go/deepseek-v4.1-flash:high"
+#   task: "llama-cpp/qwen36-35b-400k:low"
+# retry:
+#   fallbackChains:
+#     default: ["llama-cpp/qwen36-35b-400k:low"]
+#
+# That keeps that folder on zero-retention paid/local lanes while the global
+# config stays free-first everywhere else.
+# ---------------------------------------------------------------------------
+
+symbolPreset: nerd
+composer:
+  shape: band
+  tokenRate: true
+  providerIcon: false
+theme:
+  dark: titanium
+update:
+  auto: true
+setupVersion: 3
+statusLine:
+  transparent: false
+  preset: default
+  rightSegments:
+    - session_name
+    - token_total
+    - cost
+    - context_pct
+    - usage
+    - cache
+  separator: powerline
+  sessionAccent: true
+  compactThinkingLevel: false
+  showHookStatus: true
+tui:
+  textSizing: true
+personality: pragmatic
+autolearn:
+  enabled: true
+memory:
+  backend: mnemopi
+computer:
+  enabled: true
+github:
+  enabled: true
+todo:
+  midRunNudges: backoff
+hideThinkingBlock: false

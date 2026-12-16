@@ -34,6 +34,14 @@ check "HOME/.omp/agent/AGENTS.md -> GLOBAL.md" \
   link_to "$HOME/.omp/agent/AGENTS.md" "$sys/GLOBAL.md"
 check "HOME/.omp/agent/RULES.md -> RULES.md" \
   link_to "$HOME/.omp/agent/RULES.md" "$sys/RULES.md"
+check "HOME/.omp/agent/config.yml -> configs/omp/config.yml" \
+  link_to "$HOME/.omp/agent/config.yml" "$root/configs/omp/config.yml"
+check "HOME/.omp/agent/models.yml -> configs/omp/models.yml" \
+  link_to "$HOME/.omp/agent/models.yml" "$root/configs/omp/models.yml"
+check "HOME/.omp/agent/mcp.json -> configs/omp/mcp.json" \
+  link_to "$HOME/.omp/agent/mcp.json" "$root/configs/omp/mcp.json"
+check "omp config has no MiniMax" \
+  bash -c '! grep -qi minimax "$0" "$1" "$2"' "$root/configs/omp/config.yml" "$root/configs/omp/models.yml" "$root/configs/opencode/opencode.local-llamacpp.json"
 check "orphan HOME/.codex/RTK.md folded away" test ! -e "$HOME/.codex/RTK.md"
 check "GLOBAL.md <= 200 lines" test "$(wc -l <"$sys/GLOBAL.md")" -le 200
 check "RULES.md <= 60 lines" test "$(wc -l <"$sys/RULES.md")" -le 60

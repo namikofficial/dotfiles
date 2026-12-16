@@ -44,20 +44,21 @@ AI_SESSION_NO_PROFILE=1 setup/ai-session.sh codex
 The wrapper is optional. Run `opencode` or `codex` directly for the normal
 workflow.
 
-MiniMax M2.7 is the normal build and plan model. From the same build session it
-can spawn `explore-m2.7`, cheaper `explore-m2.5`, `worker-m2.7`, `worker-m3`,
-`worker-m3.1`, or `worker-luna`; no restart or primary mode switch is
-required. Luna uses the medium variant.
+Agent names are functional, never model names, so models can rotate underneath
+without renaming. From the same build session, build can spawn `explorer`
+(deep investigation), `scout` (fast search), `worker` (default implementation),
+`worker-long` (4.2M-context tasks), `worker-wide` (fast 1M-context broad
+reads and mechanical multi-file edits), `worker-vision` (paid, medium variant,
+vision/arbitration), or `worker-local` (offline llama.cpp); no restart or
+primary mode switch is required.
 
-Pick the worker deliberately: `worker-m3.1` (MiniMax M3.1 Flash Preview) is the
-fast lane with a 1M-token context — broad reads, mechanical multi-file edits,
-and well-specified changes. `worker-m3` is the hardest-reasoning fallback and
-`worker-luna` is for vision or arbitration. `worker-m3.1` is a preview model, so
-if the provider retires the id the agent fails at spawn and `worker-m3` is the
-fallback; `opencode models | grep M3.1` confirms it is still served.
+Each agent carries a `fallback_models` chain (consumed by the model-fallback
+plugin; also the documented manual order if a primary is unavailable). Free
+models are all "limited time" and can be retired without notice, so no agent
+depends on a single free id.
 
-The ceilings are build 250, plan 120, M2.7 explorer 60, M2.5 explorer 50, M2.7
-worker 200, M3 worker 220, M3.1 worker 200, and Luna worker 160. Delegation
+The ceilings are build 250, plan 120, explorer 60, scout 50,
+worker 200, worker-long 220, worker-wide 200, and worker-vision 160. Delegation
 depth is one and children cannot launch children. There are no verifier,
 expert, review, ask, UI-specialist, security, or devops roles.
 

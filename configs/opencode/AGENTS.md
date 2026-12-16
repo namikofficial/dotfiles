@@ -18,7 +18,9 @@ MCP headers.
 Keep the harness direct:
 
 - Build and plan use the configured primary model. Named workers provide
-  opt-in model choices. `worker-luna` uses OpenAI Luna.
+  opt-in model choices, named by function (`explorer`, `scout`, `worker`,
+  `worker-long`, `worker-wide`, `worker-local`), never by model.
+  `worker-vision` is the opt-in paid vision lane.
 - build has all configured tools; build, plan, and workers see all installed
   skills;
 - depth one; workers cannot launch children;

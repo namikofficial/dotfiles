@@ -29,35 +29,6 @@
         }
       }
     },
-    "minimax-coding-plan": {
-      "npm": "@ai-sdk/anthropic",
-      "name": "MiniMax Token Plan",
-      "options": {
-        "baseURL": "https://api.minimax.io/anthropic/v1"
-      },
-      "models": {
-        "MiniMax-M3.1-Flash-Preview": {
-          "name": "MiniMax M3.1 Flash (Preview)",
-          "tool_call": true
-        },
-        "MiniMax-M3": {
-          "name": "MiniMax M3",
-          "tool_call": true
-        },
-        "MiniMax-M2.7": {
-          "name": "MiniMax M2.7",
-          "tool_call": true
-        },
-        "MiniMax-M2.5": {
-          "name": "MiniMax M2.5",
-          "tool_call": true
-        },
-        "MiniMax-M2.1": {
-          "name": "MiniMax M2.1",
-          "tool_call": true
-        }
-      }
-    },
     "llama-cpp": {
       "npm": "@ai-sdk/openai-compatible",
       "name": "Local llama.cpp router",
@@ -302,6 +273,11 @@
       "description": "Free-first primary implementation agent with all configured tools and skills; heavy models are opt-in only.",
       "mode": "primary",
       "model": "opencode/deepseek-v4.1-flash-free",
+      "fallback_models": [
+        "opencode/hy4-flash-free",
+        "opencode/muse-ember-1.1-free",
+        "opencode/mimo-v2.6-flash-free"
+      ],
       "steps": 250,
       "color": "primary",
       "permission": {
@@ -317,12 +293,12 @@
         "skill": "allow",
         "subagent": {
           "*": "deny",
-          "explore-m2.7": "allow",
-          "explore-m2.5": "allow",
-          "worker-m2.7": "allow",
-          "worker-m3": "allow",
-          "worker-m3.1": "allow",
-          "worker-luna": "allow",
+          "explorer": "allow",
+          "scout": "allow",
+          "worker": "allow",
+          "worker-long": "allow",
+          "worker-wide": "allow",
+          "worker-vision": "allow",
           "worker-local": "allow"
         }
       },
@@ -332,6 +308,11 @@
       "description": "Free-first read-only planning mode with the full skill catalog and inspection tools.",
       "mode": "primary",
       "model": "opencode/deepseek-v4.1-flash-free",
+      "fallback_models": [
+        "opencode/muse-ember-1.1-free",
+        "opencode/hy4-flash-free",
+        "opencode/subq-savant-1.4-free"
+      ],
       "steps": 120,
       "color": "info",
       "permission": {
@@ -341,10 +322,14 @@
       },
       "prompt": "Produce a concise implementation plan grounded in repository evidence. Use any relevant configured skill or inspection tool. Name owners, acceptance criteria, risks, non-goals, and proportional validation. Do not edit or delegate."
     },
-    "explore-m2.7": {
+    "explorer": {
       "description": "Free wide-context explorer for difficult repository investigation.",
       "mode": "subagent",
       "model": "opencode/muse-ember-1.1-free",
+      "fallback_models": [
+        "opencode/hy4-flash-free",
+        "opencode/deepseek-v4.1-flash-free"
+      ],
       "steps": 60,
       "color": "info",
       "permission": {
@@ -354,10 +339,14 @@
       },
       "prompt": "Read ~/.config/dotfiles/repo/configs/opencode/instructions/worker_contract.md and follow it. Answer one bounded repository question. Inspect only relevant files, callers, tests, and history. Do not modify files or launch children. Return concise findings with file:line evidence, uncertainty, and the next useful action."
     },
-    "explore-m2.5": {
+    "scout": {
       "description": "Free fast explorer for straightforward repository search and mapping.",
       "mode": "subagent",
       "model": "opencode/mimo-v2.6-flash-free",
+      "fallback_models": [
+        "opencode/deepseek-v4.1-flash-free",
+        "opencode/hy4-flash-free"
+      ],
       "steps": 50,
       "color": "info",
       "permission": {
@@ -367,10 +356,14 @@
       },
       "prompt": "Read ~/.config/dotfiles/repo/configs/opencode/instructions/worker_contract.md and follow it. Answer one narrow repository question. Use targeted search and relevant files only. Do not modify files or launch children. Return concise findings with file:line evidence and uncertainty."
     },
-    "worker-m2.7": {
+    "worker": {
       "description": "Free default implementation worker.",
       "mode": "subagent",
       "model": "opencode/deepseek-v4.1-flash-free",
+      "fallback_models": [
+        "opencode/hy4-flash-free",
+        "opencode/muse-ember-1.1-free"
+      ],
       "steps": 200,
       "color": "primary",
       "permission": {
@@ -379,10 +372,14 @@
       },
       "prompt": "Read ~/.config/dotfiles/repo/configs/opencode/instructions/worker_contract.md and follow it. Complete the assigned implementation end to end. Stay within the stated scope, preserve unrelated work, use relevant tools and skills, run proportional validation, inspect the diff, and return files changed, checks, blockers, and assumptions. Do not launch children, commit, or push."
     },
-    "worker-m3": {
+    "worker-long": {
       "description": "Free 4.2M-context worker for large or hard bounded tasks.",
       "mode": "subagent",
-      "model": "opencode-go/subq-savant-1.4-free",
+      "model": "opencode/subq-savant-1.4-free",
+      "fallback_models": [
+        "opencode/hy4-flash-free",
+        "opencode/muse-ember-1.1-free"
+      ],
       "steps": 220,
       "color": "warning",
       "permission": {
@@ -391,22 +388,27 @@
       },
       "prompt": "Read ~/.config/dotfiles/repo/configs/opencode/instructions/worker_contract.md and follow it. Complete the assigned implementation end to end. Stay within the stated scope, preserve unrelated work, use relevant tools and skills, run proportional validation, inspect the diff, and return files changed, checks, blockers, and assumptions. Do not launch children, commit, or push."
     },
-    "worker-m3.1": {
-      "description": "Free fast, wide-context worker for broad reads and mechanical multi-file edits.",
+    "worker-wide": {
+      "description": "Free fast, wide-context (1M) worker for broad reads and mechanical multi-file edits.",
       "mode": "subagent",
-      "model": "opencode/muse-ember-1.1-free",
+      "model": "opencode/hy4-flash-free",
+      "fallback_models": [
+        "opencode/muse-ember-1.1-free",
+        "opencode/deepseek-v4.1-flash-free"
+      ],
       "steps": 200,
       "color": "#38bdf8",
       "permission": {
         "skill": "allow",
         "subagent": "deny"
       },
-      "prompt": "Read ~/.config/dotfiles/repo/configs/opencode/instructions/worker_contract.md and follow it. Complete the assigned implementation end to end. This preview model is the fast, wide-context lane: prefer it for broad reads, mechanical multi-file edits, and well-specified changes; defer to worker-m3 for the largest context and worker-luna for vision or arbitration. Stay within the stated scope, preserve unrelated work, use relevant tools and skills, run proportional validation, inspect the diff, and return files changed, checks, blockers, and assumptions. Do not launch children, commit, or push."
+      "prompt": "Read ~/.config/dotfiles/repo/configs/opencode/instructions/worker_contract.md and follow it. Complete the assigned implementation end to end. This is the fast, wide-context lane: prefer it for broad reads, mechanical multi-file edits, and well-specified changes; defer to worker-long for the largest context and worker-vision for vision or arbitration. Stay within the stated scope, preserve unrelated work, use relevant tools and skills, run proportional validation, inspect the diff, and return files changed, checks, blockers, and assumptions. Do not launch children, commit, or push."
     },
-    "worker-luna": {
-      "description": "Opt-in Luna worker for vision and arbitration.",
+    "worker-vision": {
+      "description": "Opt-in paid worker for vision and arbitration.",
       "mode": "subagent",
       "model": "openai/gpt-5.6-luna",
+      "fallback_models": ["opencode/deepseek-v4.1-flash-free"],
       "variant": "medium",
       "steps": 160,
       "color": "error",

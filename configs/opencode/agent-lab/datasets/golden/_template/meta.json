@@ -5,7 +5,7 @@
   "beforeCommit": "REPLACE_WITH_BEFORE_SHA",
   "afterCommit": "REPLACE_WITH_AFTER_SHA",
   "capturedBy": "build-agent",
-  "agentVersion": "minimax-coding-plan/MiniMax-M3",
+  "agentVersion": "opencode/deepseek-v4.1-flash-free",
   "scenario": {
     "id": "REPLACE_WITH_SLUG",
     "title": "REPLACE_WITH_TITLE",
