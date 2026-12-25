@@ -10,10 +10,10 @@ description: >-
 # Offload Tasks to `omp` CLI
 
 Delegate well-scoped work to `omp` (Oh My Pi) in non-interactive print mode (`-p`).
-The user's global config (`~/.omp/agent/config.yml`) already configures free-first
-`modelRoles` (`default`, `task`, `plan`, `slow`, `smol`, `vision`, `commit`) and
-automatic `retry.fallbackChains` across `$0` OpenCode/freeflow lanes, local
-`llama-cpp` (`127.0.0.1:8080`), and `opencode-go`.
+The global config (`~/.omp/agent/config.yml`) starts `default` on Gemini 4
+Helium and `plan` and `slow` on OpenCode Go. Task, vision, and helper roles
+use Gemini or anonymous Kilo. Text fallback chains try OpenCode Go before
+local `llama-cpp` (`127.0.0.1:8080`).
 
 ## When to Offload vs. Keep Local
 
@@ -30,11 +30,10 @@ Do **not** offload when:
 
 ## Privacy & Project Overrides
 
-- A private/client repo may define `<project>/.omp/config.yml` (e.g.
-  `disabledProviders: [freeflow]`) to keep data on local `llama-cpp` or paid
-  zero-retention lanes.
-- Always pass `--cwd "<project-dir>"` and let `omp` resolve its own config. Do
-  not force a `freeflow/*` model when a project disables `freeflow`.
+- A private/client repo can set `disabledProviders: [freeflow, google, kilo-anonymous]`
+  in `<project>/.omp/config.yml` when its approved routes are OpenCode Go and
+  local `llama-cpp`.
+- Pass `--cwd "<project-dir>"` so OMP resolves the project's provider policy.
 
 ## Core Invocation Patterns
 
@@ -49,8 +48,8 @@ omp -p --no-session --cwd "<dir>" --auto-approve --max-time 10m \
 - `--no-session`: Ephemeral run; avoids writing one-off sessions to disk.
 - `--auto-approve`: Skips interactive tool-approval prompts.
 - `--max-time 10m`: Prevents hung runs (also supports `--max-cost <usd>`).
-- Omit `--model` by default so `omp` uses the user's configured `default` role
-  and `fallbackChains`.
+- Omit `--model` to use the configured `default` role and its fallbacks. Use
+  `--model task` to start an offload on the free coding route.
 
 ### 2. Read-Only Exploration / Audit / Review
 
@@ -70,8 +69,9 @@ For pure text/code generation with zero workspace access, pass `--no-tools`.
 - **Deep debugging / architecture**: `--model slow` (or `--thinking max`)
 - **Plan then cheap execute**: `--plan-yolo` (plans read-only, auto-approves,
   then switches to `smol` to implement)
-- **Local-only (zero cloud)**: `--model llama-cpp/qwen36-35b-400k:low` (uses
-  local `llama-router` on `127.0.0.1:8080`)
+- **Local model**: `--model llama-cpp/qwen35-4b-224k:low`. Add `--offline`
+  and set `retry.modelFallback: false` in a config overlay to keep inference
+  and its fallbacks on the local provider at `127.0.0.1:8080`.
 - **Structured JSON result**: `--output-schema '<json-schema-or-path>'`
 
 ### 4. Parallel Subtasks

@@ -916,3 +916,5 @@ export PATH="$HOME/.opencode/bin:$PATH"
 
 # bun completions
 [ -s "$BUN_INSTALL/_bun" ] && source "$BUN_INSTALL/_bun"
+
+. "$HOME/.local/share/../bin/env"

@@ -1,6 +1,10 @@
 # ChatGPT desktop activation
 
-`chatgpt-launcher.sh` makes ordinary desktop activation idempotent: if a
+The desktop entry runs `/usr/bin/chatgpt`, the entry point installed by
+`chatgpt-bin`. The absolute path works from the NoxFlow session without
+depending on the terminal's `PATH`. The entry forwards URLs through `%U`.
+
+The optional `chatgpt-launcher.sh` wrapper makes manual activation idempotent: if a
 Hyprland client with class `chatgpt` exists, it focuses that client. If none
 exists, it starts the native Wayland binary.
 
@@ -19,5 +23,7 @@ Install and verify with:
 
 ```sh
 ./setup/bootstrap.sh
+desktop-file-validate xdg/applications/chatgpt.desktop
+uwsm app -t service -- chatgpt.desktop
 ./hypr/scripts/test-chatgpt-launcher.sh
 ```

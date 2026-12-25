@@ -1,13 +1,14 @@
 modelRoles:
-  plan: "freeflow/deepseek-v4.1-flash-free:max"
-  slow: "opencode-go/subq-savant-1.4-free:max"
-  task: "freeflow/deepseek-v4.1-flash-free:high"
-  vision: "freeflow/deepseek-v4.1-flash-free:high"
+  plan: "opencode-go/deepseek-v4.1-flash:max"
+  slow: "opencode-go/deepseek-v4.1-flash:max"
+  task: "freeflow/glm-5.3-flash-free:low"
+  vision: "google/gemini-3.1-flash-lite:low"
   smol: "freeflow/glm-5.3-flash-free:low"
-  commit: "freeflow/mimo-v2.6-flash-free:low"
-  tiny: "freeflow/mimo-v2.6-flash-free:low"
-  widget: freeflow/deepseek-v4.1-flash-free:low
-  default: freeflow/glm-5.3-flash-free:high
+  commit: "freeflow/glm-5.3-flash-free:low"
+  tiny: "freeflow/glm-5.3-flash-free:low"
+  widget: "freeflow/glm-5.3-flash-free:low"
+  default: opencode-go/deepseek-v4.1-flash:high
+  judge: freeflow/glm-5.3-flash-free:low
 
 retry:
   maxRetries: 10
@@ -15,80 +16,111 @@ retry:
   fallbackOn: any
   rateLimitWalksChain: true
   usageAwareFallback: true
-  usageReservePct: 10
+  usageReservePct: 0
   fallbackRevertPolicy: cooldown-expiry
   fallbackChains:
-    # Chain order: proven $0 OpenCode/freeflow lanes first (Muse Ember 1.1
-    # Free verified cost=0 on the live OpenCode models API 2026-12-16; Meta's
-    # own Dec-15 promo end does not apply to the OpenCode listing), then
-    # unknown-retention free lanes, then local, paid Go last (only works with
-    # an active Go subscription).
+    # The role primary runs first. OpenCode Go precedes llama.cpp in every
+    # text chain, including helper roles. Vision uses image-capable models.
     task:
-      - "opencode-go/muse-ember-1.1-free:high"
-      - "freeflow/deepseek-v4.1-flash-free:high"
-      - "freeflow/glm-5.3-flash-free:high"
-      - "freeflow/ovh-free/Qwen3.5-397B-A17B:high"
-      - "freeflow/nvidia/nemotron-3-ultra-550b-a55b:free:high"
-      - "llama-cpp/qwen36-35b-400k:low"
-      - "opencode-go/deepseek-v4.1-flash:high"
+      - freeflow/mimo-v2.6-flash-free:low
+      - kilo-anonymous/upstage/solar-mini-4-5-free:low
+      - opencode-go/iceman-contributor-free:low
+      - opencode-go/beam-contributor:low
+      - opencode-go/deepseek-v4.1-flash:low
+      - google/gemini-3.5-flash-lite:low
+      - llama-cpp/qwen35-4b-224k:low
     default:
-      - opencode-go/muse-ember-1.1-free:high
-      - opencode-go/subq-savant-1.4-free:high
-      - freeflow/deepseek-v4.1-flash-free:high
-      - freeflow/ovh-free/Qwen3.5-397B-A17B:high
-      - freeflow/nvidia/nemotron-3-ultra-550b-a55b:free:high
-      - llama-cpp/qwen36-35b-400k:low
+      - freeflow/glm-5.3-flash-free:high
+      - freeflow/mimo-v2.6-flash-free:high
+      - kilo-anonymous/recursive/flint-v1.1:free:high
+      - opencode-go/beam-contributor:high
+      - opencode-go/iceman-contributor-free:high
       - opencode-go/deepseek-v4.1-flash:high
+      - google/gemini-3.5-flash-lite:high
+      - llama-cpp/qwen35-4b-224k:low
     plan:
-      - "opencode-go/muse-ember-1.1-free:max"
-      - "opencode-go/subq-savant-1.4-free:high"
-      - "freeflow/deepseek-v4.1-flash-free:max"
-      - "freeflow/glm-5.3-flash-free:high"
-      - "freeflow/ovh-free/Qwen3.5-397B-A17B:high"
-      - "freeflow/nvidia/nemotron-3-ultra-550b-a55b:free:high"
-      - "llama-cpp/qwen36-35b-400k:low"
-      - "opencode-go/deepseek-v4.1-flash:max"
+      - freeflow/deepseek-v4.1-flash-free:max
+      - freeflow/glm-5.3-flash-free:max
+      - kilo-anonymous/recursive/flint-v1.1:free:high
+      - opencode-go/beam-contributor:xhigh
+      - opencode-go/iceman-contributor-free:xhigh
+      - opencode-go/deepseek-v4.1-flash:max
+      - google/gemini-3.5-flash-lite:high
+      - llama-cpp/qwen35-4b-224k:low
     slow:
-      - "opencode-go/muse-ember-1.1-free:max"
-      - "freeflow/deepseek-v4.1-flash-free:max"
-      - "freeflow/ovh-free/Qwen3.5-397B-A17B:high"
-      - "freeflow/nvidia/nemotron-3-ultra-550b-a55b:free:high"
-      - "llama-cpp/qwen36-35b-400k:low"
-      - "opencode-go/deepseek-v4.1-flash:max"
+      - freeflow/deepseek-v4.1-flash-free:max
+      - freeflow/glm-5.3-flash-free:max
+      - kilo-anonymous/recursive/flint-v1.1:free:high
+      - opencode-go/beam-contributor:xhigh
+      - opencode-go/iceman-contributor-free:xhigh
+      - opencode-go/deepseek-v4.1-flash:max
+      - google/gemini-3.5-flash-lite:high
+      - llama-cpp/qwen35-4b-224k:low
     smol:
-      - "freeflow/mimo-v2.6-flash-free:low"
-      - "freeflow/deepseek-v4.1-flash-free:low"
-      - "freeflow/ovh-free/Qwen3.8-27B:low"
-      - "llama-cpp/qwen35-4b-224k:low"
-      - "opencode-go/deepseek-v4.1-flash:low"
+      - freeflow/mimo-v2.6-flash-free:low
+      - kilo-anonymous/upstage/solar-mini-4-5-free:low
+      - opencode-go/iceman-contributor-free:low
+      - opencode-go/beam-contributor:low
+      - opencode-go/deepseek-v4.1-flash:low
+      - google/gemini-3.5-flash-lite:low
+      - llama-cpp/qwen35-4b-224k:low
     vision:
-      - "opencode-go/muse-ember-1.1-free:high"
-      - "freeflow/nemotron-3.5-super-vl-free:high"
-      - "freeflow/deepseek-v4.1-flash-free:high"
-      - "opencode-go/deepseek-v4.1-flash:high"
+      - freeflow/deepseek-v4.1-flash-free:low
+      - freeflow/crouton-alpha-free:low
+      - opencode-go/iceman-contributor-free:low
+      - opencode-go/beam-contributor:low
+      - opencode-go/deepseek-v4.1-flash:high
+      - google/gemini-3.1-flash-lite:low
+      - llama-cpp/qwen35-4b-224k:low
     commit:
-      - "freeflow/ovh-free/Qwen3.8-27B:low"
-      - "llama-cpp/qwen35-4b-224k:low"
-      - "opencode-go/deepseek-v4.1-flash:low"
+      - freeflow/mimo-v2.6-flash-free:low
+      - kilo-anonymous/upstage/solar-mini-4-5-free:low
+      - opencode-go/iceman-contributor-free:low
+      - opencode-go/beam-contributor:low
+      - opencode-go/deepseek-v4.1-flash:low
+      - google/gemini-3.5-flash-lite:low
+      - llama-cpp/qwen35-4b-224k:low
     tiny:
-      - "freeflow/ovh-free/Qwen3.8-27B:low"
-      - "llama-cpp/qwen35-4b-224k:low"
-      - "opencode-go/deepseek-v4.1-flash:low"
+      - freeflow/mimo-v2.6-flash-free:low
+      - kilo-anonymous/upstage/solar-mini-4-5-free:low
+      - opencode-go/iceman-contributor-free:low
+      - opencode-go/beam-contributor:low
+      - opencode-go/deepseek-v4.1-flash:low
+      - google/gemini-3.5-flash-lite:low
+      - llama-cpp/qwen35-4b-224k:low
     widget:
       - freeflow/mimo-v2.6-flash-free:low
-      - freeflow/ovh-free/Qwen3.8-27B:low
-      - llama-cpp/qwen35-4b-224k:low
+      - kilo-anonymous/upstage/solar-mini-4-5-free:low
+      - opencode-go/iceman-contributor-free:low
+      - opencode-go/beam-contributor:low
       - opencode-go/deepseek-v4.1-flash:low
+      - google/gemini-3.5-flash-lite:low
+      - llama-cpp/qwen35-4b-224k:low
     memory:
-      - freeflow/ovh-free/Qwen3.8-27B:low
-      - llama-cpp/qwen35-4b-224k:low
+      - freeflow/mimo-v2.6-flash-free:low
+      - kilo-anonymous/upstage/solar-mini-4-5-free:low
+      - opencode-go/iceman-contributor-free:low
+      - opencode-go/beam-contributor:low
       - opencode-go/deepseek-v4.1-flash:low
+      - google/gemini-3.5-flash-lite:low
+      - llama-cpp/qwen35-4b-224k:low
     advisor:
-      - "opencode-go/muse-ember-1.1-free:max"
-      - "freeflow/ovh-free/Qwen3.5-397B-A17B:high"
-      - "freeflow/nvidia/nemotron-3-ultra-550b-a55b:free:high"
-      - "llama-cpp/qwen36-35b-400k:low"
-      - "opencode-go/deepseek-v4.1-flash:max"
+      - freeflow/deepseek-v4.1-flash-free:max
+      - freeflow/glm-5.3-flash-free:max
+      - kilo-anonymous/recursive/flint-v1.1:free:high
+      - opencode-go/beam-contributor:xhigh
+      - opencode-go/iceman-contributor-free:xhigh
+      - opencode-go/deepseek-v4.1-flash:max
+      - google/gemini-3.5-flash-lite:high
+      - llama-cpp/qwen35-4b-224k:low
+    judge:
+      - freeflow/mimo-v2.6-flash-free:low
+      - kilo-anonymous/upstage/solar-mini-4-5-free:low
+      - opencode-go/iceman-contributor-free:low
+      - opencode-go/beam-contributor:low
+      - opencode-go/deepseek-v4.1-flash:low
+      - google/gemini-3.5-flash-lite:low
+      - llama-cpp/qwen35-4b-224k:low
 
 advisor:
   enabled: false
@@ -114,6 +146,12 @@ task:
     enabled: true
     apply: true
   maxRecursionDepth: 1
+  agentModelOverrides:
+    scout: "@smol"
+    sonic: "@smol"
+    task: "@task"
+    reviewer: "@default"
+    security-reviewer: "@default"
 
 defaultThinkingLevel: high
 
@@ -129,7 +167,7 @@ shellMinimizer:
 # Privacy lock for private/client folders (per-project, not global).
 # Create <project>/.omp/config.yml with:
 #
-# disabledProviders: [freeflow]
+# disabledProviders: [freeflow, google, kilo-anonymous]
 # modelRoles:
 #   default: "opencode-go/deepseek-v4.1-flash:high"
 #   task: "llama-cpp/qwen36-35b-400k:low"
@@ -137,8 +175,7 @@ shellMinimizer:
 #   fallbackChains:
 #     default: ["llama-cpp/qwen36-35b-400k:low"]
 #
-# That keeps that folder on zero-retention paid/local lanes while the global
-# config stays free-first everywhere else.
+# This keeps that folder on its explicitly configured Go and local routes.
 # ---------------------------------------------------------------------------
 
 symbolPreset: nerd

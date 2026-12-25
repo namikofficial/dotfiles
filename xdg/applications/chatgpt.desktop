@@ -2,7 +2,7 @@
 Name=ChatGPT
 Comment=ChatGPT by OpenAI
 GenericName=AI assistant
-Exec=chatgpt-launcher.sh %U
+Exec=/usr/bin/chatgpt %U
 Icon=chatgpt
 Type=Application
 StartupNotify=true

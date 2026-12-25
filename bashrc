@@ -50,3 +50,5 @@ export PATH="$HOME/.minimax-code/bin:$PATH"
 
 # Added by MiniMax Code
 export PATH="$HOME/.minimax/bin:$PATH"
+
+. "$HOME/.local/share/../bin/env"

@@ -36,5 +36,6 @@
     "https://spec.openapis.org/": true,
     "https://turbo.build": true,
     "https://www.schemastore.org/": true
-  }
+  },
+  "git.ignoreRebaseWarning": true
 }
