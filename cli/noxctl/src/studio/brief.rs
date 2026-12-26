@@ -31,7 +31,7 @@ pub(super) fn run(cx: &Context, report: &mut Report) -> Result {
         let url = if port == 4873 {
             "http://127.0.0.1:4873/-/ping"
         } else {
-            "http://127.0.0.1:4311/api/autopilot/config"
+            "http://127.0.0.1:4311/api/health"
         };
         let healthy = doctor::http(url);
         if !active || !healthy {

@@ -8,7 +8,7 @@ if [[ -n "$(git -C "$website" status --porcelain)" ]]; then
 fi
 
 "$HOME/.local/bin/noxctl" studio sync-truth
-"$HOME/.local/bin/noxctl" studio changelog
+node "$website/scripts/generate-changelog.mjs"
 
 if [[ "${NOX_STUDIO_STAGING_DEPLOY:-0}" == 1 ]] &&
     [[ "$(git -C "$website" branch --show-current)" == dev ]] &&

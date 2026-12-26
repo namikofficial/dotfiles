@@ -440,61 +440,185 @@ fn ssh(host: &str) -> Command {
     cmd
 }
 
-fn databases(cfg: &Config, report: &mut Report, folder: &Path, keys: &[String]) -> Result {
-    for host in std::iter::once(None).chain(cfg.ssh_host.as_deref().map(Some)) {
-        let (mut cmd, scope) = match host {
-            None if cfg.local_postgres => {
+#[derive(Clone, Copy)]
+enum LocalPostgres {
+    Socket,
+    Tcp,
+    Docker,
+}
+
+impl LocalPostgres {
+    const ALL: [Self; 3] = [Self::Socket, Self::Tcp, Self::Docker];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Socket => "local socket",
+            Self::Tcp => "127.0.0.1:5432",
+            Self::Docker => "docker noxorigin-postgres-1",
+        }
+    }
+
+    fn discovery(self) -> Command {
+        match self {
+            Self::Socket => {
                 let mut cmd = Command::new("psql");
                 cmd.env("PGCONNECT_TIMEOUT", "5")
                     .args(["-XAtw", "-d", "postgres", "-c", DB_QUERY]);
-                (cmd, "local")
+                cmd
             }
-            Some(host) => {
-                let mut cmd = ssh(host);
-                cmd.arg(REMOTE_QUERY);
-                (cmd, host)
+            Self::Tcp => {
+                let mut cmd = Command::new("psql");
+                cmd.env("PGCONNECT_TIMEOUT", "5").args([
+                    "-XAtw",
+                    "-h",
+                    "127.0.0.1",
+                    "-p",
+                    "5432",
+                    "-d",
+                    "postgres",
+                    "-c",
+                    DB_QUERY,
+                ]);
+                cmd
             }
-            None => continue,
-        };
-        let list = match checked(&mut cmd) {
-            Ok(out) => output_text(&out),
-            Err(error) => {
-                report
-                    .errors
-                    .push(format!("{scope} PostgreSQL discovery: {error}"));
-                continue;
+            Self::Docker => {
+                let mut cmd = Command::new("docker");
+                cmd.args([
+                    "exec",
+                    "noxorigin-postgres-1",
+                    "psql",
+                    "-XAt",
+                    "-U",
+                    "noxorigin",
+                    "-d",
+                    "postgres",
+                    "-c",
+                    DB_QUERY,
+                ]);
+                cmd
             }
-        };
-        for database in list
-            .lines()
-            .filter(|database| !cfg.exclude_databases.contains(*database))
-        {
-            if !identifier(database) || database.starts_with('-') {
-                report.errors.push(format!(
-                    "{scope} PostgreSQL returned an unsupported database identifier"
-                ));
-                continue;
-            }
-            let mut dump = if let Some(host) = host {
-                let mut command = ssh(host);
-                command.arg(format!(
-                    "sudo -n -u postgres pg_dump -Fc -w --dbname={database}"
-                ));
-                command
-            } else {
-                let mut command = Command::new("pg_dump");
-                command
-                    .env("PGCONNECT_TIMEOUT", "5")
+        }
+    }
+
+    fn dump(self, database: &str) -> Command {
+        match self {
+            Self::Socket => {
+                let mut cmd = Command::new("pg_dump");
+                cmd.env("PGCONNECT_TIMEOUT", "5")
                     .args(["-Fc", "-w", "--dbname", database]);
-                command
-            };
-            let result = encrypt(
-                &mut dump,
-                &folder.join(format!("{scope}-{database}.dump.age")),
-                keys,
+                cmd
+            }
+            Self::Tcp => {
+                let mut cmd = Command::new("pg_dump");
+                cmd.env("PGCONNECT_TIMEOUT", "5").args([
+                    "-Fc",
+                    "-w",
+                    "-h",
+                    "127.0.0.1",
+                    "-p",
+                    "5432",
+                    "--dbname",
+                    database,
+                ]);
+                cmd
+            }
+            Self::Docker => {
+                let mut cmd = Command::new("docker");
+                cmd.args([
+                    "exec",
+                    "noxorigin-postgres-1",
+                    "pg_dump",
+                    "-Fc",
+                    "-w",
+                    "-U",
+                    "noxorigin",
+                    "--dbname",
+                    database,
+                ]);
+                cmd
+            }
+        }
+    }
+}
+
+fn dump_databases(
+    cfg: &Config,
+    report: &mut Report,
+    folder: &Path,
+    keys: &[String],
+    scope: &str,
+    list: &str,
+    mut dump_for: impl FnMut(&str) -> Command,
+) -> Result {
+    for database in list
+        .lines()
+        .filter(|database| !cfg.exclude_databases.contains(*database))
+    {
+        if !identifier(database) || database.starts_with('-') {
+            report.errors.push(format!(
+                "{scope} PostgreSQL returned an unsupported database identifier"
+            ));
+            continue;
+        }
+        let mut dump = dump_for(database);
+        let result = encrypt(
+            &mut dump,
+            &folder.join(format!("{scope}-{database}.dump.age")),
+            keys,
+            report,
+        );
+        report.apply(result);
+    }
+    Ok(())
+}
+
+fn databases(cfg: &Config, report: &mut Report, folder: &Path, keys: &[String]) -> Result {
+    if cfg.local_postgres {
+        let mut failures = Vec::new();
+        let mut discovered = None;
+        for method in LocalPostgres::ALL {
+            match checked(&mut method.discovery()) {
+                Ok(output) => {
+                    discovered = Some((method, output_text(&output)));
+                    break;
+                }
+                Err(error) => failures.push(format!("{} ({error})", method.label())),
+            }
+        }
+        match discovered {
+            Some((method, list)) => {
+                dump_databases(cfg, report, folder, keys, "local", &list, |database| {
+                    method.dump(database)
+                })?
+            }
+            None => report.errors.push(format!(
+                "local PostgreSQL discovery failed: {}",
+                failures.join(", ")
+            )),
+        }
+    }
+    if let Some(host) = cfg.ssh_host.as_deref() {
+        let mut cmd = ssh(host);
+        cmd.arg(REMOTE_QUERY);
+        match checked(&mut cmd) {
+            Ok(output) => dump_databases(
+                cfg,
                 report,
-            );
-            report.apply(result);
+                folder,
+                keys,
+                host,
+                &output_text(&output),
+                |database| {
+                    let mut command = ssh(host);
+                    command.arg(format!(
+                        "sudo -n -u postgres pg_dump -Fc -w --dbname={database}"
+                    ));
+                    command
+                },
+            )?,
+            Err(error) => report
+                .errors
+                .push(format!("{host} PostgreSQL discovery: {error}")),
         }
     }
     Ok(())
@@ -720,6 +844,18 @@ fn prune(base: &Path, today: &str) -> Result {
     Ok(())
 }
 
+fn valid_restore_listing(stdout: &[u8]) -> bool {
+    let mut archive_header = false;
+    let mut database = false;
+    let mut entry = false;
+    for line in stdout.split(|byte| *byte == b'\n') {
+        archive_header |= line.starts_with(b"; Archive created at ");
+        database |= line.starts_with(b";     dbname: ");
+        entry |= line.first().is_some_and(u8::is_ascii_digit);
+    }
+    entry || archive_header && database
+}
+
 fn verify(cfg: &Config, report: &mut Report) -> Result {
     let mut latest = BTreeMap::new();
     let base = cfg.root.join("db");
@@ -769,13 +905,7 @@ fn verify(cfg: &Config, report: &mut Report) -> Result {
             .stderr(Stdio::null())
             .output();
         if !decrypt_status.success()
-            || !restore.is_ok_and(|out| {
-                out.status.success()
-                    && out
-                        .stdout
-                        .split(|byte| *byte == b'\n')
-                        .any(|line| line.first().is_some_and(u8::is_ascii_digit))
-            })
+            || !restore.is_ok_and(|out| out.status.success() && valid_restore_listing(&out.stdout))
         {
             return Err(format!(
                 "restore verification failed for {}",
@@ -868,5 +998,16 @@ mod tests {
     fn distinct_repository_labels() {
         assert_ne!(safe_label("noxorigin/game"), safe_label("noxorigin%2fgame"));
         assert!(!date_dir("2026-12-26.tmp"));
+    }
+
+    #[test]
+    fn accepts_empty_database_restore_listing() {
+        assert!(valid_restore_listing(
+            b";\n; Archive created at 2026-12-26 14:13:18 IST\n;     dbname: noxorigin\n"
+        ));
+        assert!(valid_restore_listing(
+            b"1; 0 0 TABLE public users postgres\n"
+        ));
+        assert!(!valid_restore_listing(b"not an archive\n"));
     }
 }

@@ -11,6 +11,6 @@ clap_complete = "4.5"
 noxflow-config = { path = "../../core/noxflow-config" }
 noxflow-ipc = { path = "../../core/noxflow-ipc" }
 noxflow-diagnostics = { path = "../../core/noxflow-diagnostics" }
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 tempfile = "3"
 toml = "0.8"

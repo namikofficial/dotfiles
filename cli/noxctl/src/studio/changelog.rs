@@ -219,14 +219,30 @@ pub(super) fn run(
             .filter_map(|release| release["releasedAt"].as_str())
             .max()
             .unwrap_or("1970-01-01T00:00:00Z");
-        let index = json!({"schemaVersion": "1.0.0", "generatedAt": generated_at,
-            "supportedLocales": LOCALES, "products": products, "latestReleases": latest});
-        cx.write(
-            report,
-            &root.join("changelogs-index.json"),
-            pretty(&index).as_bytes(),
-            false,
-        )?;
+        let path = root.join("changelogs-index.json");
+        if products.is_empty() {
+            let existing = read_json(&path)?
+                .map(|value| {
+                    value["products"]
+                        .as_array()
+                        .is_some_and(|list| !list.is_empty())
+                })
+                .unwrap_or(false);
+            report.item(
+                path.to_string_lossy(),
+                if existing { "kept-existing" } else { "skipped" },
+                "no product releases found; refusing to write an empty products list",
+            );
+            if !existing {
+                report
+                    .warnings
+                    .push("changelogs-index.json not generated: no product releases found".into());
+            }
+        } else {
+            let index = json!({"schemaVersion": "1.0.0", "generatedAt": generated_at,
+                "supportedLocales": LOCALES, "products": products, "latestReleases": latest});
+            cx.write(report, &path, pretty(&index).as_bytes(), false)?;
+        }
     }
     Ok(())
 }

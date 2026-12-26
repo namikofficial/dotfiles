@@ -32,7 +32,7 @@ manifests, not an endorsement that every repo has a full verify gate —
 | `noxorigin/nox-game-kit` | rust+godot+android | — | — | — | 57 | — |
 | `noxorigin/nox-packer` | godot+android | — | — / just:GODOT_BIN,default,dev,setup,build,install | — | 29 | — |
 | `noxorigin/nox-rings` | godot+android | — | — / just:GODOT_BIN,default,build,install,run,check | — | 17 | — |
-| `noxorigin/nox-tickets` | node+compose | pnpm@11.20.0 node>=24 <25 | dev,build,test,lint,typecheck,check / just:default,check,verify,sync-truth,changelog,deploy-dev | 5432 | 565 | Y |
+| `noxorigin/nox-tickets` | node+compose | pnpm@11.20.0 node>=24 <25 | dev,build,test,lint,typecheck,check / just:default,check,verify,sync-truth,changelog,deploy-dev | 5432 | 566 | Y |
 | `noxorigin/noxorigin` | node+compose | pnpm@11.20.0 node>=24 <25 | dev,build,lint,typecheck,check / just:default,help,up,down,restart,reconcile | 5432,6379 | 194 | Y |
 | `noxorigin/noxorigin-echo-vault` | android | — | — / just:default,check,ngk-check,test,verify,doctor | — | 9 | — |
 | `noxorigin/noxorigin-molt` | — | — | — | — | none | — |

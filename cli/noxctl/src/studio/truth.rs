@@ -43,7 +43,7 @@ pub(super) fn run(cx: &Context, report: &mut Report) -> Result {
     let brand_output = ngk.join("portfolio/generated/brand.json");
     let canonical = read_json(&core.join("packages/brand/src/brand.json"))?
         .ok_or("canonical packages/brand/src/brand.json is missing")?;
-    let brand = normalize_brand(canonical, &brand_output)?;
+    let brand = normalize_brand(canonical.clone(), &brand_output)?;
     let catalog = read_json(&core.join("packages/truth/src/catalog.json"))?
         .ok_or("canonical packages/truth/src/catalog.json is missing")?;
     if ![
@@ -61,25 +61,18 @@ pub(super) fn run(cx: &Context, report: &mut Report) -> Result {
         return Err("canonical brand or capability catalog has an invalid structure".into());
     }
     let website = cx.website().join("src/content/generated");
-    let mut outputs = vec![
-        (website.join("brand.ts"), typescript("brand", &brand)),
-        (website.join("truth.ts"), typescript("truth", &catalog)),
+    let outputs = vec![
+        (
+            website.join("brand.json"),
+            pretty(&website_brand(&canonical)),
+        ),
+        (website.join("truth-catalog.json"), pretty(&catalog)),
         (
             studio.join("seo-marketing-automation/src/generated/brand.ts"),
-            typescript("brand", &brand),
+            typescript("brand", &canonical),
         ),
         (brand_output, pretty(&brand)),
     ];
-    if let Some(portfolio) = read_json(&ngk.join("portfolio/PROJECTS.lock.json"))? {
-        outputs.push((
-            website.join("portfolio.ts"),
-            typescript("portfolio", &portfolio),
-        ));
-    } else {
-        report
-            .warnings
-            .push("portfolio/PROJECTS.lock.json is missing; run ngk portfolio sync first".into());
-    }
     for (path, body) in outputs {
         let result = generated(cx, report, &path, body.as_bytes());
         report.apply(result);
@@ -87,18 +80,60 @@ pub(super) fn run(cx: &Context, report: &mut Report) -> Result {
     Ok(())
 }
 
+fn website_brand(canonical: &Value) -> Value {
+    if canonical.get("company").is_none() {
+        return canonical.clone();
+    }
+    let social = &canonical["social"];
+    let founder = &canonical["founder"];
+    let youtube = match social.get("youtube") {
+        Some(value) if !value.is_null() => value.clone(),
+        _ => founder.get("youtube").cloned().unwrap_or(Value::Null),
+    };
+    json!({
+        "name": canonical["company"]["name"].clone(),
+        "website": canonical["urls"]["website"].clone(),
+        "supportEmail": canonical["email"]["support"].clone(),
+        "founderEmail": canonical["email"]["founder"].clone(),
+        "accountDeletionUrl": canonical["urls"]["accountDeletionUrl"].clone(),
+        "accountDeletionInfoUrl": canonical["urls"]["accountDeletionInfoUrl"].clone(),
+        "social": {
+            "github": social.get("github").cloned().unwrap_or(Value::Null),
+            "linkedin": social.get("linkedin").cloned().unwrap_or(Value::Null),
+            "youtube": youtube,
+            "youtubeHandle": founder.get("handle").cloned().unwrap_or(Value::Null),
+            "instagram": social.get("instagram").cloned().unwrap_or(Value::Null),
+            "x": social.get("x").cloned().unwrap_or(Value::Null),
+        },
+    })
+}
+
 fn typescript(name: &str, data: &Value) -> String {
     format!("{MARKER}\nexport const {name} = {data:#} as const;\n")
 }
 
 fn normalize_brand(canonical: Value, existing: &Path) -> Result<Value> {
+    // Keep the established NGK profile, including its generated header and
+    // extra fields, while applying the canonical brand as authoritative.
+    let mut profile = match read_json(existing)? {
+        Some(profile) => profile,
+        None if canonical.get("company").is_some() => return Ok(canonical),
+        None => return Err("compact brand requires the existing NGK brand profile".into()),
+    };
     if canonical.get("company").is_some() {
-        return Ok(canonical);
+        let source = canonical
+            .as_object()
+            .ok_or("canonical brand must be an object")?;
+        let target = profile
+            .as_object_mut()
+            .ok_or("existing NGK brand profile must be an object")?;
+        for (key, value) in source {
+            target.insert(key.clone(), value.clone());
+        }
+        return Ok(profile);
     }
     // Lane A's early package carries shared identifiers and URLs. Keep the
     // established company profile and apply the package's authoritative fields.
-    let mut profile =
-        read_json(existing)?.ok_or("compact brand requires the existing NGK brand profile")?;
     for (target, source) in [
         (&["company", "name"][..], &["name"][..]),
         (&["email", "support"], &["supportEmail"]),
