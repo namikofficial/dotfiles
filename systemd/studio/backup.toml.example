@@ -1,0 +1,12 @@
+# Copy to ~/.config/noxctl/backup.toml. PostgreSQL reads PG* settings from its environment.
+root = "~/Documents/backups"
+local_postgres = true
+ssh_host = "nox"
+rsync_path = "/var/backups/noxctl"
+exclude_databases = ["postgres"]
+
+# Additional files or directories for .env and Android signing material.
+sources = []
+# rclone_remote = "encrypted-cloud:noxctl"
+# identity = "~/.config/sops/age/keys.txt"
+# sops_policy = "~/Documents/code/noxorigin/noxorigin/.sops.yaml"

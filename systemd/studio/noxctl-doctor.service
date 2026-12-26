@@ -1,0 +1,6 @@
+[Unit]
+Description=Check studio workstation health
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/zsh -lc 'exec "$HOME/.local/bin/noxctl" studio doctor'

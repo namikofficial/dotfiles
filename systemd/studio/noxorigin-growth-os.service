@@ -1,0 +1,14 @@
+[Unit]
+Description=NoxOrigin Growth OS
+After=network.target
+
+[Service]
+WorkingDirectory=%h/Documents/code/noxorigin/seo-marketing-automation
+Environment=NOX_STUDIO_PORT=4311 NOX_STUDIO_HOST=127.0.0.1
+EnvironmentFile=-%h/.config/noxctl/growth-os.env
+ExecStart=/usr/bin/zsh -lc 'exec pnpm run studio'
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

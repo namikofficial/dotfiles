@@ -35,6 +35,7 @@ here.
 - `configs/pi/`: canonical pi model catalogue for the local llama.cpp router.
 - `system/llama-router/`: llama.cpp router preset template, renderer and control script.
 - `ai/`: shared system prompts, templates, and assistant skills.
+- `cli/noxctl/src/studio/`, `git/hooks/`, `scripts/studio/`, and `systemd/studio/`: studio workstation operations, scoped Git checks, and user unit sources.
 
 ## Invariants
 
@@ -66,3 +67,12 @@ Common checks are `./setup/check-shell.sh --all` (`./setup/check-dotfiles.sh`
 is an alias for it), `./setup/release-gate.sh verify-static`,
 `./setup/test-bootstrap-safety.sh`, `cargo check --workspace`, and
 `cargo test --workspace`; use only those relevant to the changed surface.
+
+## Studio workstation
+
+- Build or test the CLI from `cli/noxctl` with `cargo build --release` and `cargo test`.
+- `noxctl studio` (alias `noxctl s`) accepts `--json` and `--dry-run` on all commands. Use `state-sync --check` and `repo-map --check` to inspect tracked drift.
+- `noxctl studio hooks install` uses repository-local hook settings. `hooks check` reports missing installations. Pre-push checks cannot protect a remote branch when Git hooks are bypassed, so use server-side branch protection where required.
+- `noxctl studio timers install` installs user unit links and reloads the manager. Start or enable the intended units separately when qualifying live schedules. Staging deploys require `NOX_STUDIO_STAGING_DEPLOY=1` in the optional `~/.config/noxctl/sync.env` and a clean website checkout on `dev`.
+- `noxctl studio backup --dry-run` shows the backup plan. Use `systemd/studio/backup.toml.example` as the template for database access, extra source paths and offsite destinations. `backup --verify-restore` decrypts the latest dump for each database into an automatically removed private file and checks its table of contents with `pg_restore`.
+- Run `noxctl studio rollback all --dry-run` to review workstation rollback. Generated data, identity files, databases and backups are outside rollback.

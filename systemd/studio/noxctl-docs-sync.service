@@ -1,0 +1,8 @@
+[Unit]
+Description=Refresh studio repository inventory and state
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/noxctl studio repo-map
+ExecStart=%h/.local/bin/noxctl studio state-sync
+ExecStart=/usr/bin/python3 %h/Documents/code/dotfiles/ai/scripts/check-agent-docs.py

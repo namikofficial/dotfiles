@@ -1,0 +1,6 @@
+[Unit]
+Description=Write the studio morning brief
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/noxctl studio brief

@@ -1,0 +1,8 @@
+[Unit]
+Description=Verify encrypted studio database dumps
+
+[Service]
+Type=oneshot
+UMask=0077
+EnvironmentFile=-%h/.config/noxctl/backup.env
+ExecStart=%h/.local/bin/noxctl studio backup --verify-restore

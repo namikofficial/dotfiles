@@ -1,0 +1,14 @@
+[Unit]
+Description=Local Verdaccio registry for NoxOrigin packages
+After=network.target
+
+[Service]
+WorkingDirectory=%h/.local/share/verdaccio
+Environment=NODE_ENV=production
+EnvironmentFile=-%h/.config/noxctl/verdaccio.env
+ExecStart=%h/.local/share/verdaccio/node_modules/.bin/verdaccio --config %h/.local/share/verdaccio/config.yaml --listen 127.0.0.1:4873
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

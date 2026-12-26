@@ -792,6 +792,7 @@ dependencies = [
  "noxflow-diagnostics",
  "noxflow-ipc",
  "serde_json",
+ "tempfile",
  "toml",
 ]
 

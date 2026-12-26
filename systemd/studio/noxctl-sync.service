@@ -1,0 +1,7 @@
+[Unit]
+Description=Sync NoxOrigin studio truth and changelogs
+
+[Service]
+Type=oneshot
+EnvironmentFile=-%h/.config/noxctl/sync.env
+ExecStart=/usr/bin/zsh -lc 'exec bash "$HOME/Documents/code/dotfiles/scripts/studio/scheduled-sync.sh"'

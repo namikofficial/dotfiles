@@ -20,6 +20,8 @@ use std::{
     time::Duration,
 };
 
+mod studio;
+
 const JOURNALCTL: &str = "/usr/bin/journalctl";
 const DEFAULT_TIMEOUT_MS: u64 = 2_000;
 
@@ -48,6 +50,9 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum CommandGroup {
+    /// Manage the NoxOrigin studio workstation.
+    #[command(alias = "s")]
+    Studio(studio::StudioArgs),
     /// Direct panel aliases for the common keyboard-first shell actions.
     Launcher,
     Dashboard,
@@ -830,6 +835,7 @@ fn island_action(command: IslandCommand) -> Result<Action, CliError> {
 fn execute(cli: Cli) -> Result<(), CliError> {
     let c = client(&cli);
     match cli.command {
+        CommandGroup::Studio(args) => studio::run(args, cli.json),
         CommandGroup::Completions { shell } => {
             let mut cmd = Cli::command();
             match shell {

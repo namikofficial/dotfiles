@@ -1,0 +1,9 @@
+[Unit]
+Description=Run the 02:30 IST studio backup
+
+[Timer]
+OnCalendar=*-*-* 02:30:00 Asia/Kolkata
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,9 @@
+[Unit]
+Description=Check the studio workstation every Monday
+
+[Timer]
+OnCalendar=Mon *-*-* 07:00:00 Asia/Kolkata
+Persistent=true
+
+[Install]
+WantedBy=timers.target
