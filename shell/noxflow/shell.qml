@@ -14,6 +14,7 @@ import "surfaces/dashboard" as DashboardSurface
 import "surfaces/settings" as SettingsSurface
 import "surfaces/share" as ShareSurface
 import "surfaces/wallpaper" as WallpaperSurface
+import "surfaces/aibridge" as AiBridgeSurface
 import "services" as Services
 import "config" as Config
 import "components" as Components
@@ -185,7 +186,8 @@ ShellRoot {
                 "media": mediaComponent,
                 "clipboard": clipboardComponent,
                 "wallpaper": wallpaperComponent,
-                "sync": syncComponent
+                "sync": syncComponent,
+                "ai-bridge": aiBridgeComponent
             })
             Component {
                 id: quickSettingsComponent
@@ -223,6 +225,10 @@ ShellRoot {
                     screen: morphSurface.screen; syncthing: syncthingModel
                 }
             }
+            Component {
+                id: aiBridgeComponent
+                AiBridgeSurface.AiBridgePanel { screen: morphSurface.screen }
+            }
             Component.onCompleted: {
                 panelController.registerPanel("quick-settings", this);
                 panelController.registerPanel("calendar", this);
@@ -231,6 +237,7 @@ ShellRoot {
                 panelController.registerPanel("clipboard", this);
                 panelController.registerPanel("wallpaper", this);
                 panelController.registerPanel("sync", this);
+                panelController.registerPanel("ai-bridge", this);
             }
             Connections {
                 target: morphSurface
@@ -248,6 +255,7 @@ ShellRoot {
                 panelController.unregisterPanel("clipboard", this);
                 panelController.unregisterPanel("wallpaper", this);
                 panelController.unregisterPanel("sync", this);
+                panelController.unregisterPanel("ai-bridge", this);
             }
         }
     }
@@ -312,6 +320,10 @@ ShellRoot {
     function toggleSyncPanel() { panelController.toggle("sync"); }
     function openSyncPanel() { panelController.open("sync"); }
     function closeSyncPanel() { panelController.close("sync"); }
+
+    function toggleAiBridgePanel() { panelController.toggle("ai-bridge"); }
+    function openAiBridgePanel() { panelController.open("ai-bridge"); }
+    function closeAiBridgePanel() { panelController.close("ai-bridge"); }
 
     // ── Radial Wheel (per-screen panel via InstanceTracker) ──
     Variants {
@@ -479,8 +491,11 @@ ShellRoot {
          function toggleSyncPanel() { return shellRoot.toggleSyncPanel(); }
          function openSyncPanel() { return shellRoot.openSyncPanel(); }
          function closeSyncPanel() { return shellRoot.closeSyncPanel(); }
-        function toggleWallpaperPanel() { return shellRoot.toggleWallpaperPanel(); }
-        function openWallpaperPanel()   { return shellRoot.openWallpaperPanel(); }
+         function toggleWallpaperPanel() { return shellRoot.toggleWallpaperPanel(); }
+         function openWallpaperPanel()   { return shellRoot.openWallpaperPanel(); }
+        function toggleAiBridgePanel() { return shellRoot.toggleAiBridgePanel(); }
+        function openAiBridgePanel()   { return shellRoot.openAiBridgePanel(); }
+        function closeAiBridgePanel()  { return shellRoot.closeAiBridgePanel(); }
         function closePanel()       { shellRoot.closeLauncher(); shellRoot.coordinator.closeAll(); return true; }
         function panelState()       { return { activePanel: shellRoot.coordinator.activePanel, state: shellRoot.coordinator.state }; }
     }

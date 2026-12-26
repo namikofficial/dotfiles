@@ -304,6 +304,7 @@ enum Surface {
     Clipboard,
     Sync,
     Wallpaper,
+    AiBridge,
 }
 #[derive(Subcommand, Debug)]
 enum ProfileCommand {
@@ -741,6 +742,7 @@ fn toggle_surface(surface: &Surface) -> Result<(), CliError> {
         Surface::Clipboard => "toggleClipboardPanel",
         Surface::Sync => "toggleSyncPanel",
         Surface::Wallpaper => "toggleWallpaperPanel",
+        Surface::AiBridge => "toggleAiBridgePanel",
         Surface::Dnd => "toggleDnd",
     };
     let status = Command::new("quickshell")
@@ -798,6 +800,7 @@ fn toggle_direct_surface(surface: &str) -> Result<(), CliError> {
         "clipboard" => "toggleClipboardPanel",
         "sync" => "toggleSyncPanel",
         "wallpaper" => "toggleWallpaperPanel",
+        "ai-bridge" => "toggleAiBridgePanel",
         "settings" => "toggleSettings",
         _ => return Err(CliError::Usage(format!("unknown shell surface: {surface}"))),
     };
@@ -1092,6 +1095,8 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                     "dnd",
                     "clipboard",
                     "wallpaper",
+                    "sync",
+                    "ai-bridge",
                 ];
                 if cli.json {
                     println!("{}", serde_json::to_string_pretty(&surfaces).unwrap());

@@ -80,7 +80,18 @@ rule({
 rule({
   name = "logs-workspace",
   match = { class = "^(noxflow%-logs)$" },
-  workspace = "9",
+  workspace = "10",
+})
+
+rule({
+  name = "nox-ai-chrome-workspace",
+  match = {
+    class = "^(google%-chrome|chromium)$",
+    title = ".*\\[NOX%-AI%-WINDOW\\].*",
+  },
+  workspace = "9 silent",
+  no_initial_focus = true,
+  render_unfocused = true,
 })
 
 rule({

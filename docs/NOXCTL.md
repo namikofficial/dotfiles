@@ -42,6 +42,7 @@ form, so both styles are supported:
 ```sh
 noxctl calendar
 noxctl panel toggle calendar
+noxctl panel toggle ai-bridge
 ```
 
 Use `--json` for automation. JSON output contains command data rather than

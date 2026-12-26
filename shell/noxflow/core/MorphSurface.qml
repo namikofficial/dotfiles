@@ -317,6 +317,7 @@ PanelWindow {
             case "system-monitor": return { icon: "\uF080", label: "", accent: Theme.Tokens.textPrimary };
             case "wallpaper":      return { icon: "\uF03E", label: "", accent: Theme.Tokens.textPrimary };
             case "clipboard":      return { icon: "\uF0EA", label: "", accent: Theme.Tokens.textPrimary };
+            case "ai-bridge":      return { icon: "\uF085", label: "", accent: Theme.Tokens.stateWarning };
             default:               return { icon: "\uF013", label: "", accent: Theme.Tokens.textPrimary };
         }
     }
@@ -343,7 +344,7 @@ PanelWindow {
         var available = targetScreen ? targetScreen.height - targetTopMargin - targetBottomMargin : Theme.Tokens.scaled(700);
 
         var width = Theme.Tokens.scaled(Config.ShellConfig.panelPreferredWidth);
-        if (name === "calendar" || name === "sync") width = Theme.Tokens.scaled(520);
+        if (name === "calendar" || name === "sync" || name === "ai-bridge") width = Theme.Tokens.scaled(520);
         else if (name === "media") width = Theme.Tokens.scaled(452);
         else if (name === "launcher") width = Theme.Tokens.scaled(Theme.Tokens.islandLauncherWidth);
 
@@ -352,6 +353,7 @@ PanelWindow {
         else if (name === "calendar") height = Theme.Tokens.scaled(650);
         else if (name === "launcher") height = Math.min(Theme.Tokens.scaled(Theme.Tokens.islandLauncherHeight), available);
         else if (name === "sync") height = Theme.Tokens.scaled(680);
+        else if (name === "ai-bridge") height = Math.min(Theme.Tokens.scaled(700), available);
         else if (name === "quick-settings") height = Math.min(Theme.Tokens.scaled(640), available);
         else if (name === "notifications") {
             var maxNotifHeight = Math.min(Theme.Tokens.scaled(760), available);

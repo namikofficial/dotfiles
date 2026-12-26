@@ -3,12 +3,12 @@
 ```text
 shell/noxflow/shell.qml
 ├── noxd provider models (signals/sockets, no per-second shell polling)
-├── Bar.qml × active monitor
+├── Bar.qml × active monitor (incl. AiBridgePill: nox-browser-bridge status)
 ├── NoxIsland.qml × active monitor (coalesced OSD)
 ├── core/PanelController.qml (one major surface, explicit state)
 ├── core/MorphSurface.qml (one per-monitor animated PanelWindow + Loader)
 ├── Quick Settings (network, Bluetooth, audio, brightness, power sections)
-├── Calendar / Notifications / Media (hosted content views)
+├── Calendar / Notifications / Media / AI Control Center (hosted content views)
 └── config/{ShellConfig,Metrics,Motion}.qml (shared tokens)
 ```
 

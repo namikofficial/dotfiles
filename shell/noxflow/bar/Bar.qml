@@ -80,6 +80,7 @@ Item {
             { panel: "calendar",       monitor: root.monitorName, geometry: root.islandGeometry(), cornerRadius: radius },
             { panel: "media",          monitor: root.monitorName, geometry: root.islandGeometry(), cornerRadius: radius },
             { panel: "notifications", monitor: root.monitorName, geometry: root.chipRect(notificationPill), cornerRadius: radius },
+            { panel: "ai-bridge",     monitor: root.monitorName, geometry: root.chipRect(aiBridgePill), cornerRadius: radius },
             { panel: "quick-settings", monitor: root.monitorName, geometry: root.chipRect(audioPowerCapsule.audioActionItem), cornerRadius: radius },
             { panel: "quick-settings", monitor: root.monitorName, geometry: root.chipRect(connectivityCapsule.networkActionItem), cornerRadius: radius, triggerId: "network" },
             { panel: "quick-settings", monitor: root.monitorName, geometry: root.chipRect(connectivityCapsule.bluetoothActionItem), cornerRadius: radius, triggerId: "bluetooth" },
@@ -154,6 +155,7 @@ Item {
     // ── Panel toggles ──
     function toggleCalendar() { shellRoot.coordinator.toggle("calendar", monitorName, islandGeometry()); }
     function toggleNotifications() { shellRoot.coordinator.toggle("notifications", monitorName, chipRect(notificationPill)); }
+    function toggleAiBridgePanel() { shellRoot.coordinator.toggle("ai-bridge", monitorName, chipRect(aiBridgePill)); }
     function toggleMedia() { shellRoot.coordinator.toggle("media", monitorName, islandGeometry()); }
     function toggleQuickSettings(sourceItem, section) {
         shellRoot.coordinator.toggle("quick-settings", monitorName,
@@ -301,6 +303,14 @@ Item {
                     id: screenCaptureIndicator
                     notificationModel: root.notificationModel
                     Layout.alignment: Qt.AlignVCenter
+                }
+
+                Local.AiBridgePill {
+                    id: aiBridgePill
+                    Layout.alignment: Qt.AlignVCenter
+                    onXChanged: morph.requestRegistration()
+                    onWidthChanged: morph.requestRegistration()
+                    onActivated: root.toggleAiBridgePanel()
                 }
 
                 Local.NotificationPill {

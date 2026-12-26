@@ -24,6 +24,12 @@ flowchart LR
 |---|---|---|
 | `Super + Return` | Execute command | `kitty` |
 | `Super + Space` | Execute command | `~/.local/bin/noxctl panel toggle launcher` |
+| `Super + Ctrl + Escape` | Execute command | `node ~/Documents/code/nox-browser-bridge/dist/server/ctl.js kill-all` |
+| `Super + Alt + 9` | Execute command | `node ~/Documents/code/nox-browser-bridge/dist/server/ctl.js peek-ws9` |
+| `Super + Alt + A` | Execute command | `node ~/Documents/code/nox-browser-bridge/dist/server/ctl.js send-active-tab` |
+| `Super + Alt + P` | Execute command | `node ~/Documents/code/nox-browser-bridge/dist/server/ctl.js pull-ai-tab` |
+| `Super + Alt + R` | Execute command | `node ~/Documents/code/nox-browser-bridge/dist/server/ctl.js resume` |
+| `Super + Alt + O` | Execute command | `~/.local/bin/noxctl panel toggle ai-bridge` |
 | `Super + C` | Execute command | `~/.local/bin/noxctl panel toggle control` |
 | `Super + N` | Execute command | `~/.local/bin/noxctl panel toggle notifications` |
 | `Super + M` | Execute command | `~/.local/bin/noxctl panel toggle media` |
@@ -173,7 +179,7 @@ flowchart LR
 | `Super + Shift + R` | Execute command | `kage ai review` |
 | `Super + Shift + E` | Execute command | `kage ai explain` |
 | `Super + Ctrl + R` | Execute command | `~/.config/hypr/scripts/screen-record-toggle.sh` |
-| `Super + Alt + P` | Execute command | `hyprpicker -a` |
+| `Super + Ctrl + Shift + P` | Execute command | `hyprpicker -a` |
 | `Super + Shift + I` | Execute command | `~/.config/hypr/scripts/night-light-toggle.sh` |
 | `XF86Launch2` | Execute command | `~/.config/hypr/scripts/ai-helper.sh ask` |
 | `XF86Launch3` | Execute command | `~/.config/hypr/scripts/ai-helper.sh clip` |

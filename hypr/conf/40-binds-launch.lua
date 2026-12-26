@@ -4,9 +4,20 @@ local exec = ctx.exec
 local home = ctx.home
 local mainMod = ctx.mainMod
 
+-- AI browser bridge CLI (P2.5)
+local ctl = "node " .. home .. "/Documents/code/nox-browser-bridge/dist/server/ctl.js"
+
 -- Launch / session
 exec(mainMod .. " + Return", ctx.terminal)
 exec(mainMod .. " + Space", home .. "/.local/bin/noxctl panel toggle launcher")
+
+-- AI browser bridge controls. SUPER+Escape (power menu) stays reserved.
+exec(mainMod .. " + CTRL + Escape", ctl .. " kill-all")
+exec(mainMod .. " + ALT + 9", ctl .. " peek-ws9")
+exec(mainMod .. " + ALT + A", ctl .. " send-active-tab")
+exec(mainMod .. " + ALT + P", ctl .. " pull-ai-tab")
+exec(mainMod .. " + ALT + R", ctl .. " resume")
+exec(mainMod .. " + ALT + O", home .. "/.local/bin/noxctl panel toggle ai-bridge")
 
 -- NoxFlow feature keybinds (canonical)
 -- SUPER+TAB (overview) is owned by hypr/conf/95-plugins.lua (Nox Atlas).
