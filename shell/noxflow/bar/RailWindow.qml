@@ -29,6 +29,17 @@ PanelWindow {
     property var aiBridge: null
 
     readonly property string monitorName: targetScreen && targetScreen.name ? targetScreen.name : ""
+    readonly property bool batteryReady: !!root.battery && root.battery.present
+        && root.battery.percentage !== null && root.battery.percentage !== undefined
+        && Number.isFinite(Number(root.battery.percentage))
+    readonly property int batteryPercent: root.batteryReady
+        ? Math.round(Number(root.battery.percentage)) : 0
+    readonly property bool batteryCharging: root.batteryReady
+        && root.battery.chargingState === "charging"
+    readonly property string batteryGlyph: root.batteryPercent >= 85 ? "\uF240"
+        : root.batteryPercent >= 60 ? "\uF241"
+        : root.batteryPercent >= 35 ? "\uF242"
+        : root.batteryPercent >= 15 ? "\uF243" : "\uF244"
 
     // ── AI browser bridge state (compact icon + count for the 52 px rail) ──
     readonly property bool aiOnline: !!root.aiBridge
@@ -96,8 +107,9 @@ PanelWindow {
     function openPanel(panel, item, section) {
         if (!shellRoot || !shellRoot.coordinator || !item) return;
         var p = item.mapToItem(null, 0, 0);
-        shellRoot.coordinator.toggle(panel, root.monitorName,
-            Qt.rect(p.x, p.y, item.width, item.height), section || "");
+        var rect = Qt.rect(p.x, p.y, item.width, item.height);
+        if (section) shellRoot.coordinator.open(panel, root.monitorName, rect, section);
+        else shellRoot.coordinator.toggle(panel, root.monitorName, rect, "");
     }
 
     function toggleAiBridgePanel(item) {
@@ -212,14 +224,14 @@ PanelWindow {
             }
             Local.RailButton {
                 Layout.fillWidth: true
-                visible: !!(root.battery && root.battery.present)
-                glyph: root.battery && root.battery.chargingState === "charging" ? "\uF1E6" : "\uF240"
-                glyphColor: root.battery && root.battery.critical
+                visible: root.batteryReady
+                glyph: root.batteryCharging ? root.batteryGlyph + " \uF0E7" : root.batteryGlyph
+                glyphColor: root.batteryCharging ? Theme.Tokens.stateSuccess
+                    : root.battery && root.battery.critical
                     ? Theme.Tokens.stateDanger : Theme.Tokens.textSecondary
-                label: "Battery " + (root.battery && root.battery.percentage !== null
-                    ? Math.round(root.battery.percentage) + "%" : "unavailable")
-                badge: root.battery && root.battery.percentage !== null
-                    ? Math.round(root.battery.percentage) + "%" : ""
+                label: "Battery " + (root.batteryReady
+                    ? root.batteryPercent + "%" : "unavailable")
+                badge: root.batteryReady ? root.batteryPercent + "%" : ""
                 onClicked: root.openPanel("quick-settings", this, "battery")
             }
 

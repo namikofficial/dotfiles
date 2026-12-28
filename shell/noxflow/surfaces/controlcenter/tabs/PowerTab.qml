@@ -17,6 +17,17 @@ Flickable {
     // The owning ControlCentre. Every model and action used below lives
     // there; see the file header.
     required property var host
+    readonly property bool batteryReady: !!(host.battery && host.battery.present
+        && host.battery.percentage !== null && host.battery.percentage !== undefined
+        && Number.isFinite(Number(host.battery.percentage)))
+    readonly property int batteryPercent: tabRoot.batteryReady
+        ? Math.round(Number(host.battery.percentage)) : 0
+    readonly property bool batteryCharging: tabRoot.batteryReady
+        && host.battery.chargingState === "charging"
+    readonly property string batteryGlyph: tabRoot.batteryPercent >= 85 ? "\uF240"
+        : tabRoot.batteryPercent >= 60 ? "\uF241"
+        : tabRoot.batteryPercent >= 35 ? "\uF242"
+        : tabRoot.batteryPercent >= 15 ? "\uF243" : "\uF244"
     anchors.fill: parent
     contentWidth: width
     contentHeight: powerContent.height + Theme.Tokens.spacingLg
@@ -33,13 +44,21 @@ Flickable {
         // Battery
             RowLayout {
                 Layout.fillWidth: true; spacing: Theme.Tokens.spacingMd
-                visible: host.battery.available
+                visible: tabRoot.batteryReady
                 Text {
-                    text: host.battery.chargingState === "charging" ? "\uF1E6"
-                        : host.battery.critical ? "\uF244" : "\uF240"
-                    color: host.battery.critical ? Theme.Tokens.stateDanger : Theme.Tokens.tonalPrimary
+                    text: tabRoot.batteryGlyph
+                    color: tabRoot.batteryCharging ? Theme.Tokens.stateSuccess
+                        : host.battery && host.battery.critical
+                        ? Theme.Tokens.stateDanger : Theme.Tokens.tonalPrimary
                     font.family: Theme.Tokens.iconFont
                     font.pixelSize: Theme.Tokens.iconMd
+                }
+                Text {
+                    visible: tabRoot.batteryCharging
+                    text: "\uF0E7"
+                    color: Theme.Tokens.stateSuccess
+                    font.family: Theme.Tokens.iconFont
+                    font.pixelSize: Theme.Tokens.typographyBodySmall
                 }
             Item {
                 // The percentage is painted on top of the bar, so the bar is
@@ -50,12 +69,12 @@ Flickable {
                     anchors.fill: parent
                     readOnly: true
                     accessibleName: "Battery level"
-                    value: (host.battery.percentage || 0) / 100
-                    fillColor: (host.battery.percentage || 0) > 20 ? Theme.Tokens.stateSuccess : Theme.Tokens.stateDanger
+                    value: tabRoot.batteryPercent / 100
+                    fillColor: tabRoot.batteryPercent > 20 ? Theme.Tokens.stateSuccess : Theme.Tokens.stateDanger
                 }
                 Text {
                     anchors.centerIn: parent
-                    text: Math.round(host.battery.percentage || 0) + "%"
+                    text: tabRoot.batteryPercent + "%"
                     color: Theme.Tokens.textPrimary; font.pixelSize: Theme.Tokens.typographyLabelSmall
                     font.bold: true
                 }

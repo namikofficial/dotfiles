@@ -42,8 +42,6 @@ Item {
         }
         return out;
     }
-    readonly property int maxVolume: Number(root.audioData.max_volume) > 0
-        ? Number(root.audioData.max_volume) : 100
     readonly property string currentOutputName: {
         var def = root.audioData.default_output;
         if (def && typeof def === "object") return String(def.description || def.name || "");
@@ -101,21 +99,21 @@ Item {
         var key = root.streamKey(stream);
         if (root.perAppVolumes[key] !== undefined) return Number(root.perAppVolumes[key]);
         if (stream && stream.volume !== undefined && stream.volume !== null)
-            return Math.max(0, Math.min(1, Number(stream.volume) / root.maxVolume));
-        return 0.5;
+            return Math.max(0, Math.min(150, Number(stream.volume)));
+        return 50;
     }
-    function setStreamVolume(stream, fraction) {
+    function setStreamVolume(stream, rawVolume) {
         var key = root.streamKey(stream);
         var next = {};
         for (var k in root.perAppVolumes) next[k] = root.perAppVolumes[k];
-        next[key] = Math.max(0, Math.min(1, Number(fraction)));
+        next[key] = Math.max(0, Math.min(150, Number(rawVolume)));
         root.perAppVolumes = next;
         if (stream && stream.id !== undefined
                 && root.noxd && root.noxd.connected) {
             root.noxd.runAction({
                 audio_set_stream_volume: {
                     id: Number(stream.id),
-                    volume: Math.round(next[key] * root.maxVolume)
+                    volume: Math.round(next[key])
                 }
             }, null, function() {
                 // Failed write: drop the optimistic value so the next snapshot
@@ -464,11 +462,11 @@ Item {
                                     accessibleName: root.streamLabel(streamRow.modelData) + " volume"
                                     value: root.streamVolume(streamRow.modelData)
                                     from: 0
-                                    to: 1
+                                    to: 150
                                     onMoved: function(value) { root.setStreamVolume(streamRow.modelData, value) }
                                 }
                                 Text {
-                                    text: Math.round(root.streamVolume(streamRow.modelData) * 100) + "%"
+                                    text: Math.round(root.streamVolume(streamRow.modelData)) + "%"
                                     color: Theme.Tokens.textMuted
                                     font.family: Theme.Tokens.typographyFontFamily
                                     font.pixelSize: Theme.Tokens.typographyLabelSmall

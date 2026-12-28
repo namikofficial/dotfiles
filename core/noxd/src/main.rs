@@ -39,7 +39,7 @@ const CLIENT_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Clone)]
 struct ProviderControls {
-    audio: noxd::providers::audio::ControlSender,
+    audio: noxd::providers::audio::Control,
     brightness: noxd::providers::brightness::Control,
     power: noxd::providers::power::Control,
     network: noxd::providers::network::Control,

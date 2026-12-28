@@ -95,7 +95,7 @@ QtObject {
     property Timer pollTimer: Timer {
         // 2 s while a telemetry panel is open; a 10 s lightweight idle poll
         // keeps the bar Health pill populated without waking telemetry often.
-        interval: root.active ? 2000 : 10000
+        interval: (root.active || root.gpuPollingEnabled) ? 2000 : 10000
         repeat: true
         running: true
         onTriggered: root.pollAll()

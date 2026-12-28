@@ -355,9 +355,11 @@ QtObject {
     function pullNonCriticalToHistory() {
         var nextHistory = root.history.slice();
         var keep = [];
-        for (var i = 0; i < root.notifications.length; i++) {
+        // Active notifications arrive newest-first; walk oldest-to-newest
+        // before prepending so the newest archived note stays at the front.
+        for (var i = root.notifications.length - 1; i >= 0; i--) {
             var note = root.notifications[i];
-            if (note && note.urgency === "critical") keep.push(note);
+            if (note && note.urgency === "critical") keep.unshift(note);
             else nextHistory = dedupePrependHistory(nextHistory, note);
         }
         notifications = keep;
@@ -390,7 +392,10 @@ QtObject {
         if (dndEnabled !== undefined) root.dnd = !!dndEnabled;
         var next = [];
         var nextHistory = root.history.slice();
-        for (var i = 0; i < items.length; i++) {
+        // The bridge publishes newest-first. Walk oldest-to-newest before
+        // prepending so history stays newest-first, and unshift the active
+        // list so its incoming order is preserved.
+        for (var i = items.length - 1; i >= 0; i--) {
             var note = items[i];
             // DND suppresses presentation but keeps the note in history, the
             // same rule addNotification() has always used.
@@ -398,7 +403,7 @@ QtObject {
                 nextHistory = dedupePrependHistory(nextHistory, note);
                 continue;
             }
-            next.push(note);
+            next.unshift(note);
         }
         notifications = next;
         root.history = nextHistory.slice(0, root.maxHistory);

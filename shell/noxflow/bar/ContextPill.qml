@@ -17,12 +17,18 @@ FocusScope {
     property var battery: null
     property var systemModel: null
     property bool hovered: false
+    property bool suppressed: false
     signal openBattery()
 
-    readonly property bool batteryReady: battery && battery.status === "available"
-        && battery.present && battery.percentage !== null && battery.percentage !== undefined
-    readonly property bool charging: batteryReady
-        && (battery.chargingState === "charging" || battery.acOnline === true)
+    readonly property bool batteryReady: !!battery && battery.present
+        && battery.percentage !== null && battery.percentage !== undefined
+        && Number.isFinite(Number(battery.percentage))
+    readonly property int batteryPercent: batteryReady ? Math.round(Number(battery.percentage)) : 0
+    readonly property bool charging: batteryReady && battery.chargingState === "charging"
+    readonly property string batteryGlyph: batteryPercent >= 85 ? "\uF240"
+        : batteryPercent >= 60 ? "\uF241"
+        : batteryPercent >= 35 ? "\uF242"
+        : batteryPercent >= 15 ? "\uF243" : "\uF244"
     readonly property bool telemetryReady: !!systemModel
         && (systemModel.status === "live" || systemModel.status === "stale")
     readonly property real cpuTemp: telemetryReady && systemModel.cpuTempAvailable
@@ -47,7 +53,7 @@ FocusScope {
     readonly property bool showBattery: lowBattery
     readonly property bool showThermal: thermalWarning
     readonly property bool showDgpu: dgpuAwake
-    visible: showBattery || showThermal || showDgpu
+    visible: !root.suppressed && (showBattery || showThermal || showDgpu)
 
     implicitHeight: Theme.Tokens.scaled(Theme.Tokens.heightChip)
     implicitWidth: Math.max(Theme.Tokens.scaled(Theme.Tokens.heightChip),
@@ -74,16 +80,25 @@ FocusScope {
 
         Text {
             visible: root.showBattery
-            text: root.charging ? "\uF1E6" : root.battery && root.battery.critical ? "\uF244" : "\uF240"
-            color: root.battery && root.battery.critical
+            text: root.batteryGlyph
+            color: root.charging ? Theme.Tokens.stateSuccess
+                : root.battery && root.battery.critical
                 ? Theme.Tokens.stateDanger : Theme.Tokens.textSecondary
             font.family: Theme.Tokens.iconFont
             font.pixelSize: Theme.Tokens.iconXs
         }
         Text {
+            visible: root.showBattery && root.charging
+            text: "\uF0E7"
+            color: Theme.Tokens.stateSuccess
+            font.family: Theme.Tokens.iconFont
+            font.pixelSize: Theme.Tokens.typographyLabelSmall
+        }
+        Text {
             visible: root.showBattery
-            text: root.showBattery ? Math.round(root.battery.percentage) + "%" : ""
-            color: root.battery && root.battery.critical
+            text: root.showBattery ? root.batteryPercent + "%" : ""
+            color: root.charging ? Theme.Tokens.stateSuccess
+                : root.battery && root.battery.critical
                 ? Theme.Tokens.stateDanger : Theme.Tokens.textSecondary
             font.family: Theme.Tokens.typographyFontFamily
             font.pixelSize: Theme.Tokens.typographyLabelMedium

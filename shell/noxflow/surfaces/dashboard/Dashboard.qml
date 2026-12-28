@@ -24,6 +24,17 @@ PanelWindow {
     required property var systemModel
     readonly property bool systemTelemetryReadable: !!systemModel
         && (systemModel.status === "live" || systemModel.status === "stale")
+    readonly property bool batteryReady: !!battery && battery.present
+        && battery.percentage !== null && battery.percentage !== undefined
+        && Number.isFinite(Number(battery.percentage))
+    readonly property int batteryPercent: root.batteryReady
+        ? Math.round(Number(battery.percentage)) : 0
+    readonly property bool batteryCharging: root.batteryReady
+        && battery.chargingState === "charging"
+    readonly property string batteryGlyph: root.batteryPercent >= 85 ? "\uF240"
+        : root.batteryPercent >= 60 ? "\uF241"
+        : root.batteryPercent >= 35 ? "\uF242"
+        : root.batteryPercent >= 15 ? "\uF243" : "\uF244"
     property date now: new Date()
     readonly property var todayEvents: calModel.eventsForDay(
         root.now.getFullYear(), root.now.getMonth(), root.now.getDate())
@@ -1201,16 +1212,26 @@ PanelWindow {
                         RowLayout {
                             anchors.fill: parent; anchors.leftMargin: Theme.Tokens.spacingMd; anchors.rightMargin: Theme.Tokens.spacingMd
                             Text {
-                                text: "󰁹"; font.family: Theme.Tokens.iconFont
-                                color: battery.present ? Theme.Tokens.stateSuccess : Theme.Tokens.textMuted
+                                text: root.batteryGlyph; font.family: Theme.Tokens.iconFont
+                                color: root.batteryReady ? (root.batteryCharging
+                                    ? Theme.Tokens.stateSuccess
+                                    : battery.critical ? Theme.Tokens.stateDanger
+                                    : Theme.Tokens.stateSuccess) : Theme.Tokens.textMuted
                                 font.pixelSize: Theme.Tokens.iconMd
+                            }
+                            Text {
+                                visible: root.batteryCharging
+                                text: "\uF0E7"
+                                color: Theme.Tokens.stateSuccess
+                                font.family: Theme.Tokens.iconFont
+                                font.pixelSize: Theme.Tokens.typographyBodySmall
                             }
                             Text {
                                 text: "Battery"; color: Theme.Tokens.textPrimary
                                 font.pixelSize: Theme.Tokens.typographyBodyMedium; Layout.fillWidth: true
                             }
                             Text {
-                                text: battery.present && battery.percentage !== null ? Math.round(battery.percentage) + "%" : "—"
+                                text: root.batteryReady ? root.batteryPercent + "%" : "—"
                                 color: Theme.Tokens.textSecondary; font.pixelSize: Theme.Tokens.typographyBodySmall
                             }
                         }

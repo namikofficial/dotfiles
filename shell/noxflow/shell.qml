@@ -87,7 +87,6 @@ ShellRoot {
             shellRoot.assignSurfaceProperty(surface, "notifModel", notifStore);
             shellRoot.assignSurfaceProperty(surface, "bridge", notificationBridge);
             shellRoot.assignSurfaceProperty(surface, "noxd", daemonClient);
-            shellRoot.assignSurfaceProperty(surface, "screen", shellRoot.focusedScreen());
         }
         onStatusChanged: {
             if (status !== Loader.Error) return;
@@ -100,6 +99,12 @@ ShellRoot {
                     shellRoot.notificationToastAvailable = false;
             });
         }
+    }
+    Binding {
+        target: notificationToastLoader.item
+        property: "screen"
+        value: shellRoot.focusedScreen()
+        when: notificationToastLoader.item !== null
     }
     // Subtle micro-sounds (shutter, notifications, timers/build finish). The
     // Settings panel toggles Tokens.soundEnabled, which this follows.

@@ -33,6 +33,10 @@ QtObject {
     enum State { Hidden, Open }
     property int state: PanelController.State.Hidden
     property string activePanel: ""
+    // The exact surface instance that owns the active panel. A second
+    // monitor's MorphSurface may be registered for the same panel name, so
+    // callbacks must be compared against this instance, not just the name.
+    property var activeSurface: null
     property string previousPanel: ""
     property string targetMonitor: ""
     property rect originRect: Qt.rect(0, 0, 0, 0)
@@ -202,9 +206,14 @@ QtObject {
             next[name] = nextList;
         }
         panels = next;
-        if (activePanel === name) {
+        // Only the instance that actually owns the open panel may clear the
+        // active state. A different monitor's instance being destroyed must
+        // not hide the panel still visible elsewhere.
+        if (activePanel === name && (activeSurface === surface
+                || activeSurface === null || isDestroyed(activeSurface))) {
             previousPanel = name;
             activePanel = "";
+            activeSurface = null;
             isInteractive = false;
             requestedState = stateIdle;
             state = PanelController.State.Hidden;
@@ -257,14 +266,15 @@ QtObject {
         return null;
     }
 
+    function closeInstance(inst) {
+        if (!inst || isDestroyed(inst)) return;
+        if (typeof inst.closePanel === "function") inst.closePanel();
+        else if (typeof inst.close === "function") inst.close();
+    }
+
     function closeSurface(name) {
         var list = panels[name] || [];
-        for (var i = 0; i < list.length; i++) {
-            var inst = list[i];
-            if (isDestroyed(inst)) continue;
-            if (inst && typeof inst.closePanel === "function") inst.closePanel();
-            else if (inst && typeof inst.close === "function") inst.close();
-        }
+        for (var i = 0; i < list.length; i++) closeInstance(list[i]);
     }
 
     function open(name, monitorName, sourceRect, initialSection) {
@@ -284,6 +294,7 @@ QtObject {
         // An explicit initialSection retargets without closing (used by
         // deep-links such as open("quick-settings", "", null, "network")).
         if (activePanel === name && surface(name) === target) {
+            activeSurface = target;
             if (initialSection && initialSection !== "" && typeof target.openPanel === "function") {
                 target.openPanel(name, originRect, initialSection);
             }
@@ -293,12 +304,17 @@ QtObject {
         var old = activePanel;
         previousPanel = old;
         originRect = sourceRect || (registered ? Qt.rect(registered.globalX, registered.globalY, registered.globalWidth, registered.globalHeight) : Qt.rect(0, 0, 0, 0));
+        // Moving an already-open panel to another monitor closes the instance
+        // that is actually open first; otherwise both monitors would show it.
+        if (old === name && activeSurface && activeSurface !== target)
+            closeInstance(activeSurface);
         // One panel at a time: every other panel is told to close before this
         // one is opened, so no two can ever be visible together.
         for (var key in panels) if (key !== name) closeSurface(key);
         // A panel opened over a full-screen modal would sit underneath it.
         closeModals(null);
         activePanel = name;
+        activeSurface = target;
         requestedState = stateForPanel(name);
         if (typeof target.openPanel === "function") target.openPanel(name, originRect, initialSection || "");
         else if (typeof target.open === "function") target.open();
@@ -338,6 +354,7 @@ QtObject {
         closeSurface(requested);
         previousPanel = requested;
         activePanel = "";
+        activeSurface = null;
         isInteractive = false;
         requestedState = stateIdle;
         state = PanelController.State.Hidden;
@@ -350,6 +367,7 @@ QtObject {
         closeModals(null);
         for (var key in panels) closeSurface(key);
         activePanel = "";
+        activeSurface = null;
         previousPanel = was;
         isInteractive = false;
         requestedState = stateIdle;
@@ -363,15 +381,13 @@ QtObject {
     function surfaceClosed(name, instance) {
         if (activePanel !== name) return;
         if (instance && isDestroyed(instance)) return;
-        if (instance) {
-            var current = surface(name);
-            // Only honor the close for the surface that actually reported it.
-            // Other live instances of the same panel keep the controller state
-            // aligned with the still-visible window.
-            if (current && current !== instance) return;
-        }
+        // Only honor the close from the exact instance that owns the panel.
+        // Another monitor's surface reporting a close must leave the open one
+        // and its controller state alone.
+        if (instance && activeSurface !== instance) return;
         previousPanel = name;
         activePanel = "";
+        activeSurface = null;
         isInteractive = false;
         requestedState = stateIdle;
         state = PanelController.State.Hidden;

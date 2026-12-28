@@ -262,8 +262,8 @@ Item {
     }
     function toggleMedia() { shellRoot.coordinator.toggle("media", monitorName, islandGeometry()); }
     function toggleQuickSettings(sourceItem, section) {
-        shellRoot.coordinator.toggle("quick-settings", monitorName,
-                                     chipRect(sourceItem || rightZone), section || "");
+        shellRoot.coordinator.open("quick-settings", monitorName,
+                                   chipRect(sourceItem || rightZone), section || "");
     }
 
     // ── Daemon actions ──
@@ -441,7 +441,7 @@ Item {
                     id: contextPill
                     battery: root.battery
                     systemModel: root.systemModel
-                    visible: !root.minimalMode
+                    suppressed: root.minimalMode
                     Layout.alignment: Qt.AlignVCenter
                     onOpenBattery: root.toggleQuickSettings(contextPill, "battery")
                 }

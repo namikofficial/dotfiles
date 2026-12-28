@@ -55,7 +55,7 @@ Item {
     property alias initialSection: viewState.initialSection
 
     function applyInitialSection() {
-        var sectionTabs = { network: 2, volume: 1, audio: 1, system: 4, input: 5, power: 6, battery: 0 };
+        var sectionTabs = { network: 2, volume: 1, audio: 1, system: 4, input: 5, power: 6, battery: 6 };
         state.activeTab = sectionTabs[state.initialSection] !== undefined ? sectionTabs[state.initialSection] : 0;
         state.expandedSection = state.initialSection === "bluetooth" ? "bluetooth" : "";
     }

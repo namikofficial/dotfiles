@@ -331,6 +331,15 @@ fn recompute_flags(state: &mut HyprlandState) {
         .and_then(|w| w.get("floating"))
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    state.fullscreen = active_window_fullscreen(state.active_window.as_ref());
+}
+
+fn active_window_fullscreen(window: Option<&Value>) -> bool {
+    window
+        .and_then(|w| w.get("fullscreen"))
+        .and_then(Value::as_u64)
+        .map(|mode| matches!(mode, 2 | 3))
+        .unwrap_or(false)
 }
 
 fn apply_event(line: &str, state: &Mutex<HyprlandState>) -> Option<(HyprlandEvent, Vec<Query>)> {
@@ -340,18 +349,32 @@ fn apply_event(line: &str, state: &Mutex<HyprlandState>) -> Option<(HyprlandEven
     let refreshes = match kind {
         "workspace" => {
             set_active_workspace(&mut current, None, json!({"name": normalize(payload)}));
-            vec![Query::Workspaces, Query::ActiveWorkspace, Query::Monitors]
+            vec![
+                Query::Workspaces,
+                Query::ActiveWorkspace,
+                Query::Monitors,
+                Query::ActiveWindow,
+            ]
         }
         "workspacev2" => {
             let (id, name) = split_once(payload);
             set_active_workspace(&mut current, None, workspace_value(id, name));
-            vec![Query::Workspaces, Query::ActiveWorkspace, Query::Monitors]
+            vec![
+                Query::Workspaces,
+                Query::ActiveWorkspace,
+                Query::Monitors,
+                Query::ActiveWindow,
+            ]
         }
         "focusedmon" => {
             let (monitor, workspace) = split_once(payload);
             current.focused_monitor = monitor.clone();
             set_active_workspace(&mut current, Some(&monitor), json!({"name": workspace}));
-            vec![Query::ActiveWorkspace, Query::Monitors]
+            vec![
+                Query::ActiveWorkspace,
+                Query::Monitors,
+                Query::ActiveWindow,
+            ]
         }
         "focusedmonv2" => {
             let (monitor, workspace_id) = split_once(payload);
@@ -361,7 +384,11 @@ fn apply_event(line: &str, state: &Mutex<HyprlandState>) -> Option<(HyprlandEven
                 Some(&monitor),
                 workspace_value(workspace_id, String::new()),
             );
-            vec![Query::ActiveWorkspace, Query::Monitors]
+            vec![
+                Query::ActiveWorkspace,
+                Query::Monitors,
+                Query::ActiveWindow,
+            ]
         }
         "openwindow" | "closewindow" | "movewindow" | "urgent" | "windowtitle" => {
             if kind == "closewindow" {
@@ -385,10 +412,7 @@ fn apply_event(line: &str, state: &Mutex<HyprlandState>) -> Option<(HyprlandEven
         "monitoradded" | "monitorremoved" | "monitoraddedv2" | "monitorremovedv2" => {
             vec![Query::Monitors, Query::Workspaces]
         }
-        "fullscreen" => {
-            current.fullscreen = payload.trim() == "1";
-            Vec::new()
-        }
+        "fullscreen" => vec![Query::ActiveWindow, Query::Windows],
         "changefloating" | "changefloatingmode" => {
             current.floating = payload.rsplit(',').next().unwrap_or(payload).trim() == "1";
             Vec::new()
@@ -659,7 +683,10 @@ mod tests {
             event.snapshot.data["workspaces"].as_array().unwrap().len(),
             1
         );
-        assert_eq!(refreshes, vec![Query::ActiveWorkspace, Query::Monitors]);
+        assert_eq!(
+            refreshes,
+            vec![Query::ActiveWorkspace, Query::Monitors, Query::ActiveWindow]
+        );
     }
 
     #[test]
@@ -692,6 +719,25 @@ mod tests {
         );
         let (empty, _) = apply_event("activewindow>>,", &state).unwrap();
         assert_eq!(empty.snapshot.data["active_window"], Value::Null);
+    }
+
+    #[test]
+    fn fullscreen_flag_uses_active_client_mode() {
+        assert!(!active_window_fullscreen(Some(&json!({"fullscreen": 0}))));
+        assert!(!active_window_fullscreen(Some(&json!({"fullscreen": 1}))));
+        assert!(active_window_fullscreen(Some(&json!({"fullscreen": 2}))));
+        assert!(active_window_fullscreen(Some(&json!({"fullscreen": 3}))));
+        assert!(!active_window_fullscreen(None));
+
+        let mut state = HyprlandState {
+            active_window: Some(json!({"fullscreen": 1})),
+            ..HyprlandState::default()
+        };
+        recompute_flags(&mut state);
+        assert!(!state.fullscreen);
+        state.active_window = Some(json!({"fullscreen": 2}));
+        recompute_flags(&mut state);
+        assert!(state.fullscreen);
     }
 
     #[test]

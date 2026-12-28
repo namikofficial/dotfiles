@@ -126,13 +126,11 @@ FocusScope {
         root.moved(next);
     }
 
-    /// Keyboard nudges start and end a drag around the current value so the
-    /// painted bar follows the key instead of snapping back to a stale source.
+    /// Keyboard nudges step from the painted value and commit without
+    /// entering drag mode, so the caller's controlled value stays authoritative.
     function nudge(delta) {
         if (root.to === root.from) return;
-        var base = root.dragging ? root.dragValue : root.value;
-        root.dragging = true;
-        root.commit((base - root.from) / (root.to - root.from) + delta);
+        root.commit((root.shownValue - root.from) / (root.to - root.from) + delta);
     }
 
     /// Map a pointer x position (0..width) onto the value range.

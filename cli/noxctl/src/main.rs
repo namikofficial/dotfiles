@@ -892,18 +892,25 @@ fn run_request(c: &Client, request: Request, id: &str, json_output: bool) -> Res
 }
 
 fn parse_volume(value: &str) -> Result<Action, CliError> {
-    if let Some(rest) = value.strip_prefix('+').or_else(|| value.strip_prefix('-')) {
-        let n: i16 = rest
+    if let Some(sign) = value.chars().next().filter(|c| matches!(c, '+' | '-')) {
+        let rest = &value[1..];
+        if rest.is_empty() || !rest.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(CliError::Usage(
+                "volume adjustment must be a signed integer".into(),
+            ));
+        }
+        let magnitude: u16 = rest
             .parse()
-            .map_err(|_| CliError::Usage("volume adjustment must be an integer".into()))?;
-        if n == 0 || n > 100 {
+            .map_err(|_| CliError::Usage("volume adjustment must be between 1 and 100".into()))?;
+        if magnitude == 0 || magnitude > 100 {
             return Err(CliError::Usage(
                 "volume adjustment must be between 1 and 100".into(),
             ));
-        };
+        }
+        let magnitude = magnitude as i16;
         return Ok(Action::AudioAdjustVolume {
             target: AudioTarget::Output,
-            delta: if value.starts_with('-') { -n } else { n },
+            delta: if sign == '-' { -magnitude } else { magnitude },
         });
     };
     let n = value
@@ -1652,6 +1659,12 @@ mod tests {
             Ok(Action::AudioAdjustVolume { delta: 5, .. })
         ));
         assert!(parse_volume("+0").is_err());
+        assert!(matches!(
+            parse_volume("-5"),
+            Ok(Action::AudioAdjustVolume { delta: -5, .. })
+        ));
+        assert!(parse_volume("--5").is_err());
+        assert!(parse_volume("--32768").is_err());
         assert_eq!(parse_seek(-1.5).unwrap(), -1_500_000);
         assert!(parse_seek(f64::NAN).is_err());
     }

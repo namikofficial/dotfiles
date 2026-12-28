@@ -154,35 +154,55 @@ pub enum CommandRequest {
     Refresh,
 }
 
-pub type ControlSender = mpsc::Sender<CommandRequest>;
+#[derive(Clone)]
+pub struct Control {
+    sender: mpsc::Sender<(CommandRequest, mpsc::SyncSender<io::Result<()>>)>,
+}
+
+impl Control {
+    pub fn send(&self, command: CommandRequest) -> io::Result<()> {
+        let (reply, receiver) = mpsc::sync_channel(1);
+        self.sender
+            .send((command, reply))
+            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "audio provider stopped"))?;
+        receiver.recv().map_err(|_| {
+            io::Error::new(io::ErrorKind::BrokenPipe, "audio action worker stopped")
+        })?
+    }
+}
 
 pub fn start(
     bus: EventBus,
     stop: Arc<AtomicBool>,
     max_volume: u8,
-) -> (thread::JoinHandle<()>, ControlSender) {
+) -> (thread::JoinHandle<()>, Control) {
     let (sender, receiver) = mpsc::channel();
+    let control = Control { sender };
     let thread = thread::spawn(move || run(bus, stop, max_volume, receiver));
-    (thread, sender)
+    (thread, control)
 }
 
 fn run(
     bus: EventBus,
     stop: Arc<AtomicBool>,
     max_volume: u8,
-    receiver: mpsc::Receiver<CommandRequest>,
+    receiver: mpsc::Receiver<(CommandRequest, mpsc::SyncSender<io::Result<()>>)>,
 ) {
     let action_stop = Arc::clone(&stop);
     let action_bus = bus.clone();
     thread::spawn(move || {
         while !action_stop.load(Ordering::Relaxed) {
             match receiver.recv_timeout(Duration::from_millis(200)) {
-                Ok(CommandRequest::Refresh) => {
-                    let _ = refresh_and_publish(&action_bus, max_volume, "state_changed");
+                Ok((CommandRequest::Refresh, reply)) => {
+                    let result = refresh_and_publish(&action_bus, max_volume, "state_changed");
+                    let _ = reply.send(result);
                 }
-                Ok(command) => {
-                    let _ = execute(command, max_volume);
-                    let _ = refresh_and_publish(&action_bus, max_volume, "state_changed");
+                Ok((command, reply)) => {
+                    let result = execute(command, max_volume);
+                    if result.is_ok() {
+                        let _ = refresh_and_publish(&action_bus, max_volume, "state_changed");
+                    }
+                    let _ = reply.send(result);
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(_) => break,

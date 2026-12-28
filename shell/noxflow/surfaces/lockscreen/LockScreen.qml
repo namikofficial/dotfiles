@@ -397,18 +397,28 @@ Item {
     // ── Battery ──
     property int localBatteryPercent: -1
     property string localBatteryStatus: ""
-    readonly property int batteryPercent: root.powerModel && root.powerModel.percentage !== null
-        && root.powerModel.percentage !== undefined
-        ? Math.round(Number(root.powerModel.percentage))
-        : root.localBatteryPercent
+    readonly property bool modelBatteryValid: !!root.powerModel
+        && root.powerModel.percentage !== null && root.powerModel.percentage !== undefined
+        && Number.isFinite(Number(root.powerModel.percentage))
+        && Number(root.powerModel.percentage) >= 0
+    readonly property int modelBatteryPercent: root.modelBatteryValid
+        ? Math.round(Number(root.powerModel.percentage)) : -1
+    readonly property int batteryPercent: root.modelBatteryPercent >= 0
+        ? root.modelBatteryPercent : root.localBatteryPercent
     readonly property string batteryStatus: root.powerModel && root.powerModel.chargingState
         && root.powerModel.chargingState !== "unknown"
         ? String(root.powerModel.chargingState)
         : root.localBatteryStatus
-    readonly property bool batteryAvailable: root.powerModel && root.powerModel.batteryPresent
-        ? true : root.localBatteryPercent >= 0
-    readonly property bool batteryCharging: /charging|full/i.test(root.batteryStatus)
-    readonly property string batteryGlyph: root.batteryCharging ? "\uF0E7" : "\uF240"
+    readonly property bool batteryAvailable: root.batteryPercent >= 0
+    readonly property bool batteryCharging: String(root.batteryStatus).toLowerCase() === "charging"
+    readonly property string batteryGlyph: {
+        var pct = root.batteryPercent;
+        var glyph = pct >= 85 ? "\uF240"
+            : pct >= 60 ? "\uF241"
+            : pct >= 35 ? "\uF242"
+            : pct >= 15 ? "\uF243" : "\uF244";
+        return root.batteryCharging ? glyph + " \uF0E7" : glyph;
+    }
 
     property Timer batteryTimer: Timer {
         interval: 30000
@@ -428,7 +438,7 @@ Item {
         }
     }
     function probeBattery() {
-        if (root.powerModel && root.powerModel.batteryPresent) return;
+        if (root.modelBatteryValid) return;
         if (batteryProbe.running) return;
         batteryProbe.run(["sh", "-c",
             'for d in /sys/class/power_supply/BAT*; do '

@@ -189,10 +189,19 @@ PanelWindow {
         });
     }
 
+    function normalizeAddress(address) {
+        var value = String(address || "").trim().toLowerCase();
+        if (value === "") return "";
+        if (value.indexOf("0x") !== 0) value = "0x" + value;
+        if (!/^0x[0-9a-f]+$/.test(value)) return "";
+        var hex = value.slice(2).replace(/^0+/, "");
+        return "0x" + (hex === "" ? "0" : hex);
+    }
+
     function focusWindow(client) {
         if (!client || !client.address) return;
-        var address = String(client.address);
-        if (!/^0x[0-9a-f]+$/i.test(address)) return;
+        var address = normalizeAddress(client.address);
+        if (address === "") return;
         if (client.workspace && client.workspace.id !== undefined)
             Hyprland.dispatch("workspace " + Number(client.workspace.id));
         Hyprland.dispatch("focuswindow address:" + address);
@@ -200,13 +209,14 @@ PanelWindow {
     }
 
     function findWindow(address) {
-        var workspaces = Hyprland.workspaces || [];
-        for (var i = 0; i < workspaces.length; i++) {
-            var clients = workspaces[i] && workspaces[i].toplevels ? workspaces[i].toplevels : [];
-            for (var j = 0; j < clients.length; j++) {
-                if (clients[j] && String(clients[j].address || "") === String(address || ""))
-                    return clients[j];
-            }
+        var wanted = normalizeAddress(address);
+        if (wanted === "") return null;
+        var clients = Hyprland.toplevels && Hyprland.toplevels.values
+            ? Hyprland.toplevels.values : [];
+        for (var i = 0; i < clients.length; i++) {
+            var client = clients[i];
+            if (client && normalizeAddress(client.address) === wanted)
+                return client;
         }
         return null;
     }
