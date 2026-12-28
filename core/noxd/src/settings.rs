@@ -1,86 +1,22 @@
-//! Persisted runtime settings with atomic writes and validation.
+//! Persisted runtime settings with atomic writes and schema validation.
 //!
 //! Settings are stored as JSON at `$XDG_STATE_HOME/noxflow/settings.json`.
-//! Secrets (API keys) are stored separately in `secrets.json` with `0600` permissions
-//! and are never returned by read operations.
+//! The schema and defaults live in `noxflow-config::settings`; this store
+//! seeds every default key on startup and atomically replaces the file with
+//! `0600` permissions on every write.
 
+use noxflow_config::settings::{self, validate_setting};
 use noxflow_ipc::{ErrorCode, IpcError};
 use serde_json::Value;
 use std::{
     collections::BTreeMap,
     fs,
     io::{self, Write},
+    os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, MutexGuard},
+    time::{SystemTime, UNIX_EPOCH},
 };
-
-/// Canonical setting keys and their validation rules.
-const VALID_SETTINGS: &[(&str, SettingKind)] = &[
-    ("appearance.profile", SettingKind::String),
-    ("appearance.density", SettingKind::Density),
-    ("appearance.radius", SettingKind::Radius),
-    ("shell.reduced_motion", SettingKind::Bool),
-    ("bar.mode", SettingKind::BarMode),
-    ("ai.provider", SettingKind::String),
-    ("ai.endpoint", SettingKind::String),
-    ("ai.model", SettingKind::String),
-    ("calendar.sync_enabled", SettingKind::Bool),
-    ("island.enabled", SettingKind::Bool),
-    ("animation.speed", SettingKind::AnimationSpeed),
-];
-
-enum SettingKind {
-    String,
-    Bool,
-    Density,
-    Radius,
-    BarMode,
-    AnimationSpeed,
-}
-
-impl SettingKind {
-    fn validate(&self, value: &Value) -> Result<(), String> {
-        match self {
-            SettingKind::String => match value {
-                Value::String(s) if !s.is_empty() => Ok(()),
-                Value::String(_) => Err("value must be non-empty".into()),
-                _ => Err("value must be a string".into()),
-            },
-            SettingKind::Bool => match value {
-                Value::Bool(_) => Ok(()),
-                _ => Err("value must be a boolean".into()),
-            },
-            SettingKind::Density => match value {
-                Value::String(s)
-                    if ["compact", "comfortable", "spacious"].contains(&s.as_str()) =>
-                {
-                    Ok(())
-                }
-                Value::String(s) => Err(format!(
-                    "density must be one of: compact, comfortable, spacious (got {s})"
-                )),
-                _ => Err("value must be a string".into()),
-            },
-            SettingKind::Radius => match value {
-                Value::Number(n) if n.as_u64().is_some_and(|v| v <= 36) => Ok(()),
-                _ => Err("radius must be an integer between 0 and 36".into()),
-            },
-            SettingKind::BarMode => match value {
-                Value::String(s) if ["normal", "compact", "auto-hide"].contains(&s.as_str()) => {
-                    Ok(())
-                }
-                Value::String(s) => Err(format!(
-                    "bar mode must be one of: normal, compact, auto-hide (got {s})"
-                )),
-                _ => Err("value must be a string".into()),
-            },
-            SettingKind::AnimationSpeed => match value {
-                Value::Number(n) if n.as_f64().is_some_and(|v| (0.0..=2.0).contains(&v)) => Ok(()),
-                _ => Err("animation speed must be a number between 0.0 and 2.0".into()),
-            },
-        }
-    }
-}
 
 #[derive(Clone)]
 pub struct SettingsStore {
@@ -99,22 +35,63 @@ impl SettingsStore {
         }
     }
 
-    /// Load settings from disk. Missing files are treated as empty.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn lock(&self) -> MutexGuard<'_, BTreeMap<String, Value>> {
+        self.settings
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Load settings from disk and seed every missing default. The seeded
+    /// file is persisted atomically so subscribers and restarts observe the
+    /// same canonical map.
     pub fn load(&self) -> BTreeMap<String, Value> {
-        let mut settings = BTreeMap::new();
-        if let Ok(content) = fs::read_to_string(&self.path) {
-            if let Ok(map) = serde_json::from_str::<BTreeMap<String, Value>>(&content) {
-                settings = map;
+        let defaults = settings::default_settings();
+        let mut loaded = BTreeMap::new();
+        let mut changed = false;
+        match fs::read_to_string(&self.path) {
+            Ok(content) => match serde_json::from_str::<BTreeMap<String, Value>>(&content) {
+                Ok(map) => loaded = map,
+                Err(_) => changed = true,
+            },
+            Err(error) if error.kind() == io::ErrorKind::NotFound => changed = true,
+            Err(_) => changed = true,
+        }
+        let mut settings = defaults;
+        for (key, value) in loaded {
+            // Preserve persisted values that still satisfy the schema; drop
+            // stale keys so a removed setting cannot be re-served forever.
+            if settings::is_known_setting(&key) && validate_setting(&key, &value).is_ok() {
+                settings.insert(key, value);
+            } else {
+                changed = true;
             }
         }
-        *self.settings.lock().expect("settings mutex poisoned") = settings.clone();
+        if settings.len() != settings::default_settings().len() {
+            changed = true;
+        }
+        *self.lock() = settings.clone();
+        if changed || !self.path.exists() {
+            if let Err(error) = self.save() {
+                eprintln!("noxd: failed to seed settings: {error}");
+            }
+        }
         settings
     }
 
     /// Get a single setting value.
     pub fn get(&self, key: &str) -> Result<Value, IpcError> {
-        let settings = self.settings.lock().expect("settings mutex poisoned");
-        settings.get(key).cloned().ok_or_else(|| IpcError {
+        if !settings::is_known_setting(key) {
+            return Err(IpcError {
+                code: ErrorCode::UnknownSetting,
+                message: format!("unknown setting key: {key}"),
+                details: BTreeMap::new(),
+            });
+        }
+        self.lock().get(key).cloned().ok_or_else(|| IpcError {
             code: ErrorCode::UnknownSetting,
             message: format!("unknown setting: {key}"),
             details: BTreeMap::new(),
@@ -123,77 +100,103 @@ impl SettingsStore {
 
     /// Get all settings.
     pub fn get_all(&self) -> BTreeMap<String, Value> {
-        self.settings
-            .lock()
-            .expect("settings mutex poisoned")
-            .clone()
+        self.lock().clone()
     }
 
     /// Set a setting value with validation.
     /// Returns (old_value, new_value) on success.
     pub fn set(&self, key: &str, value: Value) -> Result<(Option<Value>, Value), IpcError> {
-        // Validate key exists
-        let kind = VALID_SETTINGS
-            .iter()
-            .find(|(k, _)| *k == key)
-            .map(|(_, kind)| kind)
-            .ok_or_else(|| IpcError {
+        if !settings::is_known_setting(key) {
+            return Err(IpcError {
                 code: ErrorCode::UnknownSetting,
                 message: format!("unknown setting key: {key}"),
                 details: BTreeMap::new(),
-            })?;
-
-        // Validate value
-        kind.validate(&value).map_err(|msg| IpcError {
+            });
+        }
+        validate_setting(key, &value).map_err(|msg| IpcError {
             code: ErrorCode::InvalidParams,
             message: format!("invalid value for {key}: {msg}"),
             details: BTreeMap::new(),
         })?;
 
-        let mut settings = self.settings.lock().expect("settings mutex poisoned");
-        let old = settings.insert(key.to_owned(), value.clone());
-        drop(settings);
-
-        // Persist (best-effort — log failure)
+        let old = self.lock().insert(key.to_owned(), value.clone());
         if let Err(error) = self.save() {
             eprintln!("noxd: failed to persist settings: {error}");
         }
-
         Ok((old, value))
     }
 
-    /// Atomically write settings to disk.
-    fn save(&self) -> io::Result<()> {
-        let settings = self.settings.lock().expect("settings mutex poisoned");
-        let content = serde_json::to_string_pretty(&*settings)?;
-        drop(settings);
-
-        if let Some(parent) = self.path.parent() {
-            fs::create_dir_all(parent)?;
+    /// Atomically write settings to disk with private permissions.
+    pub fn save(&self) -> io::Result<()> {
+        let content = {
+            let settings = self.lock();
+            serde_json::to_string_pretty(&*settings)?
+        };
+        let parent = self
+            .path
+            .parent()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "settings path has no parent"))?;
+        fs::create_dir_all(parent)?;
+        let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let tmp_path = self.path.with_file_name(format!(
+            ".{}.tmp-{}-{}",
+            self.path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "settings.json".into()),
+            std::process::id(),
+            nonce
+        ));
+        let result = (|| -> io::Result<()> {
+            let mut tmp = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&tmp_path)?;
+            tmp.set_permissions(fs::Permissions::from_mode(0o600))?;
+            tmp.write_all(content.as_bytes())?;
+            tmp.sync_all()?;
+            fs::rename(&tmp_path, &self.path)?;
+            fs::set_permissions(&self.path, fs::Permissions::from_mode(0o600))?;
+            fs::File::open(parent)?.sync_all()?;
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(&tmp_path);
         }
-
-        // Atomic write: write to temp, fsync, rename over target
-        let tmp_path = self.path.with_extension("json.tmp");
-        let mut tmp = fs::File::create(&tmp_path)?;
-        tmp.write_all(content.as_bytes())?;
-        tmp.sync_all()?;
-        fs::rename(&tmp_path, &self.path)?;
-        fs::File::open(&self.path)?.sync_all()?;
-        Ok(())
+        result
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use tempfile::tempdir;
 
     #[test]
-    fn load_missing_settings_returns_empty() {
+    fn load_missing_settings_seeds_defaults() {
         let dir = tempdir().unwrap();
         let store = SettingsStore::new(dir.path());
         let settings = store.load();
-        assert!(settings.is_empty());
+        assert_eq!(
+            settings.get("appearance.profile"),
+            Some(&json!("material-expressive"))
+        );
+        assert_eq!(settings.get("appearance.glass_mode"), Some(&json!("liquid")));
+        assert_eq!(settings.get("bar.layout"), Some(&json!("pills")));
+        assert!(settings.contains_key("hypr.tuner"));
+        assert!(settings.contains_key("flow.active"));
+        assert_eq!(settings.get("soundscape.enabled"), Some(&json!(true)));
+        assert!(store.path().exists());
+        assert_eq!(
+            fs::metadata(store.path()).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
     }
 
     #[test]
@@ -248,6 +251,59 @@ mod tests {
     }
 
     #[test]
+    fn glass_mode_and_theme_variant_are_validated() {
+        let dir = tempdir().unwrap();
+        let store = SettingsStore::new(dir.path());
+        store.load();
+
+        store
+            .set("appearance.glass_mode", json!("frosted"))
+            .unwrap();
+        assert!(store
+            .set("appearance.glass_mode", json!("plasma"))
+            .is_err());
+        store
+            .set("appearance.theme_variant", json!("vibrant"))
+            .unwrap();
+        assert!(store
+            .set("appearance.theme_variant", json!("neon"))
+            .is_err());
+        store.set("appearance.theme_mode", json!("light")).unwrap();
+        store
+            .set("appearance.locked_palette", Value::Bool(true))
+            .unwrap();
+        store.set("bar.layout", json!("rail")).unwrap();
+        store.set("flow.active", Value::Bool(true)).unwrap();
+        store.set("flow.pomodoro_minutes", json!(50)).unwrap();
+        assert!(store.set("flow.pomodoro_minutes", json!(999)).is_err());
+        store.set("soundscape.enabled", Value::Bool(false)).unwrap();
+    }
+
+    #[test]
+    fn hypr_tuner_accepts_qml_json_string_and_rejects_out_of_range() {
+        let dir = tempdir().unwrap();
+        let store = SettingsStore::new(dir.path());
+        store.load();
+
+        let snapshot = json!({
+            "gaps_in": 8,
+            "gaps_out": 16,
+            "rounding": 18,
+            "border_size": 2,
+            "blur_size": 5,
+            "blur_passes": 3,
+            "blur_variant": 2,
+            "glow_enabled": true,
+            "animation_speed": 1.25
+        });
+        store
+            .set("hypr.tuner", Value::String(snapshot.to_string()))
+            .unwrap();
+        assert!(store.set("hypr.tuner", json!({"rounding": 400})).is_err());
+        store.set("hypr.tuner.rounding", json!(22)).unwrap();
+    }
+
+    #[test]
     fn settings_survive_reload() {
         let dir = tempdir().unwrap();
         {
@@ -261,6 +317,8 @@ mod tests {
             let store = SettingsStore::new(dir.path());
             let loaded = store.load();
             assert_eq!(loaded.get("bar.mode").unwrap(), "compact");
+            // Unmodified defaults remain present after a partial write.
+            assert!(loaded.contains_key("appearance.radius"));
         }
     }
 
@@ -276,5 +334,34 @@ mod tests {
         let all = store.get_all();
         assert_eq!(all.get("shell.reduced_motion").unwrap(), true);
         assert_eq!(all.get("island.enabled").unwrap(), false);
+    }
+
+    #[test]
+    fn stale_unknown_keys_are_dropped_on_load() {
+        let dir = tempdir().unwrap();
+        fs::write(
+            dir.path().join("settings.json"),
+            r#"{"appearance.radius": 20, "legacy.gone": true}"#,
+        )
+        .unwrap();
+        let store = SettingsStore::new(dir.path());
+        let loaded = store.load();
+        assert_eq!(loaded.get("appearance.radius"), Some(&json!(20)));
+        assert!(!loaded.contains_key("legacy.gone"));
+    }
+
+    #[test]
+    fn poisoned_mutex_is_recovered() {
+        let dir = tempdir().unwrap();
+        let store = SettingsStore::new(dir.path());
+        store.load();
+        let map = Arc::clone(&store.settings);
+        let _ = std::thread::spawn(move || {
+            let _guard = map.lock().unwrap();
+            panic!("poison settings mutex");
+        })
+        .join();
+        assert!(store.get("appearance.profile").is_ok());
+        store.set("appearance.radius", json!(16)).unwrap();
     }
 }

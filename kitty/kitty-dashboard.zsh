@@ -64,7 +64,7 @@ kitty__set_title() {
 
 kitty_dashboard() {
   emulate -L zsh
-  local context repo_root branch cwd
+  local context repo_root branch cwd brief_output
   context="$(kitty__shell_context)"
   cwd="${PWD/#$HOME/~}"
   repo_root="$(kitty__current_repo_root)"
@@ -83,7 +83,18 @@ kitty_dashboard() {
     printf '  branch  : %s\n' "$branch"
   fi
 
-  if command -v fastfetch >/dev/null 2>&1; then
+  brief_output=""
+  if command -v noxctl >/dev/null 2>&1; then
+    if command -v timeout >/dev/null 2>&1; then
+      brief_output="$(timeout 5s noxctl brief 2>/dev/null || true)"
+    else
+      brief_output="$(noxctl brief 2>/dev/null || true)"
+    fi
+  fi
+
+  if [ -n "$brief_output" ]; then
+    printf '\n%s\n' "$brief_output"
+  elif command -v fastfetch >/dev/null 2>&1; then
     printf '\n'
     fastfetch --logo none
   else
@@ -94,18 +105,25 @@ kitty_dashboard() {
 
   printf '\n'
   printf '  quick actions\n'
-  printf '    Ctrl+Shift+D  dashboard\n'
+  printf '    Ctrl+Shift+D  dashboard (noxctl brief)\n'
   printf '    Ctrl+Shift+1  scratch shell\n'
   printf '    Ctrl+Shift+2  live logs\n'
   printf '    Ctrl+Shift+3  repo client\n'
   printf '    Ctrl+Shift+4  AI session\n'
-  printf '    Ctrl+Shift+Y  clipboard picker\n'
+  printf '    Ctrl+Shift+7  clipboard picker\n'
+  printf '    Ctrl+Shift+E  open URL hints\n'
+  printf '    Ctrl+Shift+P  jump to file:line in Neovim\n'
+  printf '    Ctrl+Shift+Z  previous command output\n'
+  printf '    Ctrl+Shift+X  next command output\n'
+  printf '    Ctrl+Shift+Y  copy last command output\n'
+  printf '    Ctrl+Shift+G  scrollback in Neovim\n'
   printf '\n'
 }
 
 kitty_dashboard_maybe_show() {
   emulate -L zsh
   [[ -o interactive ]] || return 0
+  [[ -z "${TMUX:-}" ]] || return 0
   [[ -n "${KITTY_WINDOW_ID:-}" || "${TERM:-}" == xterm-kitty ]] || return 0
   [[ "${NOXFLOW_KITTY_DASHBOARD:-0}" == "1" ]] || return 0
   [[ -n "${NOXFLOW_KITTY_DASHBOARD_SHOWN:-}" ]] && return 0
@@ -117,6 +135,7 @@ kitty_dashboard_maybe_show() {
 kitty_update_title_precmd() {
   emulate -L zsh
   [[ -o interactive ]] || return 0
+  [[ -z "${TMUX:-}" ]] || return 0
   [[ -n "${KITTY_WINDOW_ID:-}" || "${TERM:-}" == xterm-kitty ]] || return 0
   kitty__set_title "$(kitty__shell_context)"
 }
@@ -126,6 +145,7 @@ kitty_update_title_preexec() {
   local cmd
   cmd="$(kitty__trim_text "${1:-}" 56)"
   [[ -n "$cmd" ]] || return 0
+  [[ -z "${TMUX:-}" ]] || return 0
   [[ -n "${KITTY_WINDOW_ID:-}" || "${TERM:-}" == xterm-kitty ]] || return 0
   kitty__set_title "$(kitty__shell_context) > $cmd"
 }
@@ -137,7 +157,7 @@ kitty_app_logs() {
   else
     printf 'journalctl not available\n'
   fi
-  exec zsh -i
+  exec /usr/bin/zsh -l -i
 }
 
 kitty_app_repo() {
@@ -147,7 +167,7 @@ kitty_app_repo() {
   else
     git status -sb 2>/dev/null || printf 'Not inside a git repo\n'
   fi
-  exec zsh -i
+  exec /usr/bin/zsh -l -i
 }
 
 kitty_app_ai() {
@@ -157,14 +177,14 @@ kitty_app_ai() {
   else
     printf 'codex not available on PATH\n'
   fi
-  exec zsh -i
+  exec /usr/bin/zsh -l -i
 }
 
 kitty_clipboard_picker() {
   emulate -L zsh
   if ! command -v cliphist >/dev/null 2>&1 || ! command -v fzf >/dev/null 2>&1 || ! command -v wl-copy >/dev/null 2>&1; then
     printf 'clipboard picker needs cliphist, fzf, and wl-copy\n'
-    exec zsh -i
+    exec /usr/bin/zsh -l -i
   fi
 
   local selection
@@ -173,5 +193,5 @@ kitty_clipboard_picker() {
     printf '%s' "$selection" | cliphist decode | wl-copy
     printf 'clipboard entry copied\n'
   fi
-  exec zsh -i
+  exec /usr/bin/zsh -l -i
 }

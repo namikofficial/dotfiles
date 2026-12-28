@@ -67,7 +67,8 @@ EOF
         exec xdg-open "$HOME/Documents/code/noxorigin/noxorigin"
         ;;
       "switch to dev mode")
-        exec "$HOME/.config/hypr/scripts/settingsctl" profile apply performance
+        "$HOME/.local/bin/noxctl" settings set appearance.profile performance || true
+        exec "$HOME/.local/bin/noxctl" power profile set performance
         ;;
       "restart portals")
         exec "$HOME/.config/hypr/scripts/restart-portals.sh"

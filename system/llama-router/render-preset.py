@@ -34,12 +34,22 @@ EXPERIMENTAL_TEMPLATE = HERE / "models.experimental.ini.template"
 SHARED_MARKER = "# lane-id | path | ctx-size | extra args"
 
 
-def parse_template(text: str) -> tuple[str, list[tuple[str, str, str, str]]]:
-    """Split the template into the shared INI block and the lane table."""
+def split_template(text: str, source: str) -> tuple[str, str]:
+    """Validate the marker and return the shared block and the lane table."""
     if SHARED_MARKER not in text:
-        raise ValueError(f"template is missing the lane table marker: {SHARED_MARKER!r}")
+        raise ValueError(f"{source} is missing the lane table marker: {SHARED_MARKER!r}")
 
     shared, _, table = text.partition(SHARED_MARKER)
+    if not shared.strip():
+        raise ValueError(f"{source} has no shared [*] block before the lane table")
+    return shared, table
+
+
+def parse_template(
+    text: str, source: str = "template"
+) -> tuple[str, list[tuple[str, str, str, str]]]:
+    """Split the template into the shared INI block and the lane table."""
+    shared, table = split_template(text, source)
     lanes: list[tuple[str, str, str, str]] = []
     for raw in table.splitlines():
         line = raw.strip()
@@ -52,11 +62,13 @@ def parse_template(text: str) -> tuple[str, list[tuple[str, str, str, str]]]:
         if not lane_id or not path or not ctx.isdigit():
             raise ValueError(f"malformed lane definition: {raw!r}")
         lanes.append((lane_id, path, ctx, extra))
+    if not lanes:
+        raise ValueError(f"{source} has no lane definitions")
     return shared.rstrip() + "\n", lanes
 
 
-def render(model_root: Path, template_text: str) -> tuple[str, list[str]]:
-    shared, lanes = parse_template(template_text)
+def render(model_root: Path, template_text: str, source: str = "template") -> tuple[str, list[str]]:
+    shared, lanes = parse_template(template_text, source)
     blocks: list[str] = []
     present: list[str] = []
     seen: set[str] = set()
@@ -104,10 +116,18 @@ def main() -> int:
                 print(f"missing experimental template: {EXPERIMENTAL_TEMPLATE}", file=sys.stderr)
                 return 1
             experimental_text = EXPERIMENTAL_TEMPLATE.read_text(encoding="utf-8")
+            if SHARED_MARKER not in experimental_text:
+                raise ValueError(
+                    f"{EXPERIMENTAL_TEMPLATE.name} is missing the lane table marker: "
+                    f"{SHARED_MARKER!r}"
+                )
             template_text += "\n" + experimental_text.partition(SHARED_MARKER)[2]
         rendered, present = render(
-            Path(args.model_root), template_text
+            Path(args.model_root), template_text, template_path.name
         )
+    except (OSError, UnicodeDecodeError) as exc:
+        print(f"cannot read template {template_path}: {exc}", file=sys.stderr)
+        return 1
     except ValueError as exc:
         print(f"template error: {exc}", file=sys.stderr)
         return 1

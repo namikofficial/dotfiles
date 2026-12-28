@@ -11,10 +11,25 @@ project_dir="$(cd "$project_dir" 2>/dev/null && pwd)" || {
 status=0
 output_file="$(mktemp -t opencode-verify.XXXXXX)"
 trap 'rm -f "$output_file"' EXIT
+json_string() {
+  if command -v python3 >/dev/null 2>&1; then
+    python3 -c 'import json, sys; sys.stdout.write(json.dumps(sys.argv[1]))' "$1"
+  else
+    printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr '\n' ' ')"
+  fi
+}
 result() {
-  printf '{"project":"%s","tier":"%s","check":"%s","status":"%s","command":"%s"}\n' \
-    "$(basename "$project_dir")" "$1" "$2" "$3" "$4"
-  [ "$3" = FAIL ] && status=1
+  local tier check check_status command_line
+  tier="$(json_string "$1")"
+  check="$(json_string "$2")"
+  check_status="$3"
+  command_line="$(json_string "$4")"
+  printf '{"project":%s,"tier":%s,"check":%s,"status":%s,"command":%s}\n' \
+    "$(json_string "$(basename "$project_dir")")" "$tier" "$check" \
+    "$(json_string "$check_status")" "$command_line"
+  if [ "$check_status" = FAIL ]; then
+    status=1
+  fi
 }
 
 run_check() {

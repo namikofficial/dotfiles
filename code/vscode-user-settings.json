@@ -1,7 +1,53 @@
 {
   "workbench.colorTheme": "NoxFlow Dynamic",
+  "workbench.colorCustomizations": {
+    "activityBar.background": "#020804",
+    "activityBar.foreground": "#f2f2f2",
+    "activityBar.inactiveForeground": "#959595",
+    "activityBar.activeBorder": "#528851",
+    "sideBar.background": "#020804",
+    "sideBar.foreground": "#f2f2f2",
+    "editor.background": "#010200",
+    "editor.foreground": "#f2f2f2",
+    "editor.lineHighlightBackground": "#07100a",
+    "editor.selectionBackground": "#101b13",
+    "tab.activeBackground": "#020804",
+    "tab.inactiveBackground": "#010200",
+    "tab.activeBorderTop": "#528851",
+    "statusBar.background": "#020804",
+    "statusBar.foreground": "#f2f2f2",
+    "titleBar.activeBackground": "#020804",
+    "titleBar.activeForeground": "#f2f2f2",
+    "panel.background": "#020804",
+    "panel.border": "#020803",
+    "terminal.background": "#010200",
+    "terminal.foreground": "#f2f2f2",
+    "terminalCursor.foreground": "#528851",
+    "button.background": "#528851",
+    "button.foreground": "#101010",
+    "focusBorder": "#528851",
+    "list.activeSelectionBackground": "#101b13",
+    "list.activeSelectionForeground": "#f2f2f2",
+    "list.hoverBackground": "#07100a"
+  },
+  "editor.fontFamily": "JetBrainsMono Nerd Font Mono, JetBrainsMono Nerd Font, JetBrains Mono, monospace",
+  "editor.fontLigatures": true,
   "editor.semanticHighlighting.enabled": true,
   "editor.guides.bracketPairs": "active",
+  "terminal.integrated.profiles.linux": {
+    "zsh (dotfiles)": {
+      "path": "/usr/bin/zsh",
+      "args": [
+        "-l"
+      ],
+      "env": {
+        "SHELL": "/usr/bin/zsh",
+        "ZSH_ENABLE_EXTRA_PLUGINS": "1"
+      }
+    }
+  },
+  "terminal.integrated.defaultProfile.linux": "zsh (dotfiles)",
+  "terminal.integrated.fontFamily": "JetBrainsMono Nerd Font Mono, JetBrainsMono Nerd Font, JetBrains Mono, monospace",
   "git.confirmSync": false,
   "editor.formatOnSave": true,
   "yaml.disableSchemaDetection": [

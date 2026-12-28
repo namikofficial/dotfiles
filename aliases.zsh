@@ -6,6 +6,29 @@ if [[ -z "${DOTFILES_HOME:-}" ]]; then
   DOTFILES_HOME="${alias_source:h}"
   unset alias_source
 fi
+SCRIPTS_BIN="${SCRIPTS_BIN:-${SCRIPTS_HOME:-$DOTFILES_HOME/private/scripts}/bin}"
+
+_nox_script_alias() {
+  emulate -L zsh
+  local name="$1" bin="$2"
+  shift 2
+  if [[ -n "${SCRIPTS_BIN:-}" && -x "$SCRIPTS_BIN/$bin" ]]; then
+    if (( $# )); then
+      alias "$name=$SCRIPTS_BIN/$bin $*"
+    else
+      alias "$name=$SCRIPTS_BIN/$bin"
+    fi
+  fi
+}
+
+# forgit registers aliases before this file is sourced; clear only the names
+# we define as functions so zsh never errors with "defining function based on
+# alias" (the old git-functions.zsh used to do this).
+for _forgit_alias in \
+  gat gcb gcf gclean gco gd gds ga gc gp gpl gb gl gs greset gresetfull gcm gwt; do
+  unalias "$_forgit_alias" 2>/dev/null || true
+done
+unset _forgit_alias
 
 gs() { git status "$@"; }
 
@@ -113,29 +136,29 @@ alias klogs="kubectl logs"
 alias c='clear && printf "\033[3J"'
 alias h="history"
 if command -v devlink >/dev/null 2>&1; then
-  alias dl="$SCRIPTS_BIN/devlink-easy"
+  _nox_script_alias dl devlink-easy
   alias dld="devlink dev show"
   alias dlp="devlink port show"
   alias dlh="devlink health show"
   alias dlm="devlink monitor"
 fi
 if command -v jq >/dev/null 2>&1; then
-  alias je="$SCRIPTS_BIN/jq-easy"
-  alias jj="jq-easy pretty"
-  alias jc="jq-easy compact"
-  alias jk="jq-easy keys"
-  alias jl="jq-easy len"
-  alias jp="jq-easy pick"
-  alias jf="jq-easy find"
-  alias jv="jq-easy valid"
-  alias jh="jq-easy help"
+  _nox_script_alias je jq-easy
+  _nox_script_alias jj jq-easy pretty
+  _nox_script_alias jc jq-easy compact
+  _nox_script_alias jk jq-easy keys
+  _nox_script_alias jl jq-easy len
+  _nox_script_alias jp jq-easy pick
+  _nox_script_alias jf jq-easy find
+  _nox_script_alias jv jq-easy valid
+  _nox_script_alias jh jq-easy help
 fi
-alias ports="$SCRIPTS_BIN/ports"
+_nox_script_alias ports ports
 alias reload="exec zsh"
 alias hreload="~/.config/hypr/scripts/hypr-reload-safe.sh"
 alias hrestart='~/.config/hypr/scripts/panel-switch.sh show; ~/.config/hypr/scripts/hypr-reload-safe.sh'
 alias helpcmd="tldr"
-alias doctor="$SCRIPTS_BIN/dev-doctor"
+_nox_script_alias doctor dev-doctor
 alias hyprkeys="$HOME/.config/hypr/scripts/hypr-binds.sh"
 alias path='echo -e ${PATH//:/\\n}'
 alias cwd='pwd -P'
@@ -197,8 +220,12 @@ fi
 if command -v fdfind >/dev/null 2>&1; then
   alias fd="fdfind"
 fi
-if command -v rg >/dev/null 2>&1; then
-  alias grep="rg -n --smart-case"
+if command -v nvim >/dev/null 2>&1; then
+  alias v='nvim'
+  alias vim='nvim'
+fi
+if command -v yazi >/dev/null 2>&1; then
+  alias y='yazi'
 fi
 if command -v python3 >/dev/null 2>&1 && ! command -v python >/dev/null 2>&1; then
   alias python="python3"
@@ -232,11 +259,11 @@ ai-codex() { "$DOTFILES_HOME/setup/ai-session.sh" codex "$@"; }
 alias ai-route='ai-session.sh --explain'
 
 # Quick edits
-alias zrc="vim ~/.zshrc"
-alias zalias="vim $DOTFILES_HOME/aliases.zsh"
-alias zshc="vim $DOTFILES_HOME/zshrc"
-alias starc="vim ~/.config/starship.toml"
-alias cheat="vim $DOTFILES_HOME/SHELL_CHEATSHEET.md"
+alias zrc='${EDITOR:-nvim} ~/.zshrc'
+alias zalias="\${EDITOR:-nvim} $DOTFILES_HOME/aliases.zsh"
+alias zshc="\${EDITOR:-nvim} $DOTFILES_HOME/zshrc"
+alias starc='${EDITOR:-nvim} ~/.config/starship.toml'
+alias cheat="\${EDITOR:-nvim} $DOTFILES_HOME/SHELL_CHEATSHEET.md"
 
 # Git extras
 alias gss="git status -sb"
@@ -251,15 +278,300 @@ alias gswc="git switch -c"
 alias gsta="git stash push -u -m"
 alias gstp="git stash pop"
 alias gpr="git pull --rebase"
-alias gclean="$SCRIPTS_BIN/git-clean-merged"
-alias gwt="$SCRIPTS_BIN/git-worktree"
+_nox_script_alias gclean git-clean-merged
 alias gwtl="gwt list"
 alias gwtn="gwt new"
-alias gsyncd="$SCRIPTS_BIN/git-default-branch-sync"
-alias gbage="$SCRIPTS_BIN/git-branch-age"
-alias gpropen="$SCRIPTS_BIN/git-pr-open"
-alias wtprune="$SCRIPTS_BIN/prune-worktrees"
-alias chlog="$SCRIPTS_BIN/changelog-since"
+_nox_script_alias gsyncd git-default-branch-sync
+_nox_script_alias gbage git-branch-age
+_nox_script_alias gpropen git-pr-open
+_nox_script_alias wtprune prune-worktrees
+_nox_script_alias chlog changelog-since
+
+# ── gwt 2.0: git worktrees with env/target sharing, noxctl work, clean & gwtp ──
+_gwt_usage() {
+  cat <<'USAGE'
+Usage: gwt <command> [args]
+
+Commands:
+  list
+      Show configured worktrees.
+  add <branch> [path] [--base <ref>]
+      Add a worktree for <branch>. Copies .env* from the main checkout and
+      links shared Cargo target / pnpm node_modules when present.
+  new <TICKET-ID> [summary words ...] [--type <prefix>] [--base <ref>] [--path <dir>]
+      Build a branch like PROJ-123-fix-login and create its worktree.
+  path <branch|path>
+      Print absolute worktree path for a branch name or path.
+  work <branch|path> [args...]
+      cd into the worktree and launch `noxctl work` when available.
+  rm <branch|path> [--force]
+      Remove a worktree by branch or path.
+  prune
+      Prune stale worktree metadata.
+  clean [--dry-run]
+      Remove clean worktrees whose branches are merged into the default branch.
+  help
+      Show this help.
+USAGE
+}
+
+_gwt_repo_root() { git rev-parse --show-toplevel 2>/dev/null; }
+
+_gwt_main_root() {
+  git worktree list --porcelain 2>/dev/null | awk 'NR == 1 && $1 == "worktree" { sub(/^worktree /, ""); print; exit }'
+}
+
+_gwt_default_branch() {
+  local branch
+  branch="$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##')" || true
+  print -r -- "${branch:-main}"
+}
+
+_gwt_worktree_for_branch() {
+  git worktree list --porcelain 2>/dev/null | awk -v b="refs/heads/$1" '
+    $1 == "worktree" { wt = substr($0, 10) }
+    $1 == "branch" && $2 == b { print wt; exit }
+  '
+}
+
+_gwt_resolve_path() {
+  local target="$1" wt=""
+  if [[ -d "$target" ]]; then
+    (cd "$target" && pwd)
+    return 0
+  fi
+  wt="$(_gwt_worktree_for_branch "$target")"
+  [[ -n "$wt" ]] || return 1
+  print -r -- "$wt"
+}
+
+_gwt_slugify() {
+  printf '%s' "$*" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//; s/-+/-/g'
+}
+
+_gwt_normalize_ticket() {
+  printf '%s' "$1" | tr '[:lower:]' '[:upper:]' | sed -E 's/[^A-Z0-9-]+/-/g; s/^-+//; s/-+$//; s/-+/-/g'
+}
+
+_gwt_setup_worktree() {
+  local wt="$1" main="$2" src base shared_target
+  # Copy local .env* files (never templates/examples).
+  for src in "$main"/.env*(N.); do
+    [[ -f "$src" ]] || continue
+    base="${src:t}"
+    case "$base" in
+      .env.example|.env.sample|.env.template|.env.dist) continue ;;
+    esac
+    [[ -e "$wt/$base" ]] || cp -p -- "$src" "$wt/$base"
+  done
+  # Share Cargo build artifacts across worktrees of the same repo.
+  if [[ -f "$main/Cargo.toml" && ! -e "$wt/target" && ! -L "$wt/target" ]]; then
+    shared_target="${GWT_SHARED_CARGO_TARGET:-$main/target}"
+    mkdir -p "$shared_target"
+    ln -s "$shared_target" "$wt/target"
+  fi
+  # Share pnpm's installed package tree when the main checkout has one.
+  if [[ -f "$main/package.json" && -d "$main/node_modules" && ! -e "$wt/node_modules" && ! -L "$wt/node_modules" ]]; then
+    ln -s "$main/node_modules" "$wt/node_modules"
+  fi
+}
+
+_gwt_add() {
+  local branch="$1" wt_path="${2:-}" base_ref="${3:-}"
+  local main existing
+  main="$(_gwt_main_root)"
+  [[ -n "$main" ]] || { print -u2 -- "not inside a git repo"; return 1; }
+  if [[ -z "$base_ref" ]]; then
+    local default_branch
+    default_branch="$(_gwt_default_branch)"
+    if git rev-parse --verify --quiet "refs/remotes/origin/$default_branch" >/dev/null; then
+      base_ref="origin/$default_branch"
+    elif git rev-parse --verify --quiet "refs/heads/$default_branch" >/dev/null; then
+      base_ref="$default_branch"
+    else
+      base_ref="HEAD"
+    fi
+  fi
+  if [[ -z "$wt_path" ]]; then
+    wt_path="$(dirname "$main")/$(basename "$main")-${branch//\//-}"
+  fi
+  existing="$(_gwt_worktree_for_branch "$branch")"
+  if [[ -n "$existing" ]]; then
+    print -u2 -- "branch '$branch' already has a worktree: $existing"
+    return 1
+  fi
+  if git show-ref --verify --quiet "refs/heads/$branch"; then
+    git worktree add "$wt_path" "$branch" || return 1
+  elif git show-ref --verify --quiet "refs/remotes/origin/$branch"; then
+    git worktree add "$wt_path" --track -b "$branch" "origin/$branch" || return 1
+  else
+    git rev-parse --verify --quiet "$base_ref" >/dev/null || {
+      print -u2 -- "base ref not found: $base_ref"
+      return 1
+    }
+    git worktree add -b "$branch" "$wt_path" "$base_ref" || return 1
+  fi
+  _gwt_setup_worktree "$wt_path" "$main"
+}
+
+gwt() {
+  emulate -L zsh
+  local cmd="${1:-help}"
+  (( $# > 0 )) && shift
+  case "$cmd" in
+    help|-h|--help)
+      _gwt_usage
+      ;;
+    list)
+      git worktree list
+      ;;
+    add)
+      (( $# >= 1 )) || { print -u2 -- "usage: gwt add <branch> [path] [--base <ref>]"; return 1; }
+      local branch="$1"; shift
+      local wt_path="" base_ref=""
+      while (( $# )); do
+        case "$1" in
+          --base) (( $# >= 2 )) || { print -u2 -- "error: --base requires a ref"; return 1; }; base_ref="$2"; shift 2 ;;
+          --base=*) base_ref="${1#*=}"; shift ;;
+          *)
+            if [[ -z "$wt_path" ]]; then
+              wt_path="$1"; shift
+            else
+              print -u2 -- "error: unexpected arg: $1"; return 1
+            fi
+            ;;
+        esac
+      done
+      _gwt_add "$branch" "$wt_path" "$base_ref"
+      ;;
+    new)
+      (( $# >= 1 )) || { print -u2 -- "usage: gwt new <TICKET-ID> [summary words ...] [--type <prefix>] [--base <ref>] [--path <dir>]"; return 1; }
+      local ticket_raw="$1"; shift
+      local type_prefix="" base_ref="" wt_path=""
+      local -a summary_words=()
+      while (( $# )); do
+        case "$1" in
+          --type|--prefix) (( $# >= 2 )) || { print -u2 -- "error: $1 requires a value"; return 1; }; type_prefix="$(_gwt_slugify "$2")"; shift 2 ;;
+          --base) (( $# >= 2 )) || { print -u2 -- "error: --base requires a ref"; return 1; }; base_ref="$2"; shift 2 ;;
+          --path) (( $# >= 2 )) || { print -u2 -- "error: --path requires a directory"; return 1; }; wt_path="$2"; shift 2 ;;
+          *) summary_words+=("$1"); shift ;;
+        esac
+      done
+      local ticket branch final_path
+      ticket="$(_gwt_normalize_ticket "$ticket_raw")"
+      [[ -n "$ticket" ]] || { print -u2 -- "error: invalid ticket id: $ticket_raw"; return 1; }
+      branch="$ticket"
+      if (( ${#summary_words[@]} > 0 )); then
+        branch="${branch}-$(_gwt_slugify "${summary_words[*]}")"
+      fi
+      if [[ -n "$type_prefix" ]]; then
+        branch="${type_prefix}/${branch}"
+      fi
+      _gwt_add "$branch" "$wt_path" "$base_ref" || return 1
+      final_path="$(_gwt_worktree_for_branch "$branch")"
+      print -r -- "created: $branch"
+      [[ -n "$final_path" ]] && print -r -- "path: $final_path"
+      ;;
+    path)
+      (( $# == 1 )) || { print -u2 -- "usage: gwt path <branch|path>"; return 1; }
+      _gwt_resolve_path "$1" || { print -u2 -- "worktree not found for: $1"; return 1; }
+      ;;
+    work)
+      (( $# >= 1 )) || { print -u2 -- "usage: gwt work <branch|path> [args...]"; return 1; }
+      local target="$1"; shift
+      local wt
+      wt="$(_gwt_resolve_path "$target")" || { print -u2 -- "worktree not found for: $target"; return 1; }
+      cd "$wt" || return 1
+      if command -v noxctl >/dev/null 2>&1 && noxctl work --help >/dev/null 2>&1; then
+        noxctl work "$wt" "$@"
+      else
+        print -r -- "cd $wt"
+      fi
+      ;;
+    rm)
+      (( $# >= 1 )) || { print -u2 -- "usage: gwt rm <branch|path> [--force]"; return 1; }
+      local target="$1"; shift
+      local -a force_arg=()
+      if [[ "${1:-}" == "--force" ]]; then
+        force_arg=(--force)
+        shift
+      fi
+      (( $# == 0 )) || { print -u2 -- "error: unexpected args: $*"; return 1; }
+      local wt_path
+      wt_path="$(_gwt_resolve_path "$target")" || { print -u2 -- "worktree not found for: $target"; return 1; }
+      git worktree remove "${force_arg[@]}" "$wt_path"
+      ;;
+    prune)
+      git worktree prune
+      ;;
+    clean)
+      local dry_run=0
+      while (( $# )); do
+        case "$1" in
+          --dry-run|-n) dry_run=1; shift ;;
+          --yes|-y|--force) shift ;;
+          *) print -u2 -- "error: unexpected arg: $1"; return 1 ;;
+        esac
+      done
+      local main default_ref
+      main="$(_gwt_main_root)"
+      [[ -n "$main" ]] || { print -u2 -- "not inside a git repo"; return 1; }
+      default_ref="origin/$(_gwt_default_branch)"
+      git rev-parse --verify --quiet "$default_ref" >/dev/null || default_ref="$(_gwt_default_branch)"
+      local line cur_path="" cur_branch=""
+      local -a merged_branches
+      for line in "${(@f)$(git worktree list --porcelain 2>/dev/null)}"; do
+        case "$line" in
+          "worktree "*)
+            cur_path="${line#worktree }"
+            ;;
+          "branch refs/heads/"*)
+            cur_branch="${line#branch refs/heads/}"
+            if [[ -n "$cur_path" && "$cur_path" != "$main" ]]; then
+              merged_branches=("${(@f)$(git -C "$main" branch --merged "$default_ref" --format='%(refname:short)' 2>/dev/null)}")
+              if (( ${merged_branches[(Ie)$cur_branch]} > 0 )); then
+                local dirty status_line status_path= unexpected=0
+                dirty="$(git -C "$cur_path" status --porcelain 2>/dev/null)"
+                if [[ -n "$dirty" ]]; then
+                  while IFS= read -r status_line; do
+                    [[ -n "$status_line" ]] || continue
+                    case "$status_line" in
+                      "?? target"|"?? node_modules"|"?? .env"|"?? .env."*|"?? .envrc") ;;
+                      *) unexpected=1; break ;;
+                    esac
+                  done <<< "$dirty"
+                fi
+                if (( unexpected )); then
+                  print -r -- "skip (dirty): $cur_branch $cur_path"
+                elif (( dry_run )); then
+                  print -r -- "would remove: $cur_branch $cur_path"
+                else
+                  git worktree remove --force "$cur_path" && print -r -- "removed: $cur_branch $cur_path"
+                fi
+              fi
+            fi
+            cur_path=""
+            cur_branch=""
+            ;;
+          "")
+            cur_path=""
+            cur_branch=""
+            ;;
+        esac
+      done
+      (( dry_run )) || git worktree prune
+      ;;
+    *)
+      print -u2 -- "unknown command: $cmd"
+      _gwt_usage >&2
+      return 1
+      ;;
+  esac
+}
+
+gwtp() {
+  gwt path "$@"
+}
 
 # Enhanced gcm: interactive or with argument
 gcm() {
@@ -302,7 +614,7 @@ gwtnc() {
 alias dimages="docker images"
 alias dexec="docker exec -it"
 alias dprune="docker system prune -f"
-alias dclean="$SCRIPTS_BIN/docker-clean-safe"
+_nox_script_alias dclean docker-clean-safe
 alias dclg="docker compose logs -f --tail=200"
 
 # Kubernetes extras
@@ -310,7 +622,7 @@ alias kg="kubectl get"
 alias kga="kubectl get all"
 alias kctx="kubectl config current-context"
 alias kns="kubectl config set-context --current --namespace"
-alias kf="$SCRIPTS_BIN/klogs-fzf"
+_nox_script_alias kf klogs-fzf
 
 # Node / package manager
 alias ni="npm install"
@@ -321,7 +633,7 @@ alias nb="npm run build"
 alias pr="pnpm run"
 alias yi="yarn install"
 alias yr="yarn run"
-alias root-node-shims="$SCRIPTS_BIN/root-node-shims"
+_nox_script_alias root-node-shims root-node-shims
 snpx() { sudo "$(command -v npx)" "$@"; }
 
 # GitHub CLI
@@ -330,16 +642,16 @@ if command -v gh >/dev/null 2>&1; then
   alias ghpr="gh pr status"
   alias ghpv="gh pr view --web"
 fi
-alias gpf="$SCRIPTS_BIN/git-pr-flow"
-alias ghwatch="$SCRIPTS_BIN/gh-run-watch"
-alias japi="$SCRIPTS_BIN/json-api"
-alias pathdoc="$SCRIPTS_BIN/path-doctor"
-alias pathclean="$SCRIPTS_BIN/path-sanitize"
-alias envcheck="$SCRIPTS_BIN/env-validate"
-alias rup="$SCRIPTS_BIN/repo-update-all"
-alias pnew="$SCRIPTS_BIN/project-new"
-alias zshprofile="$SCRIPTS_BIN/zsh-startup-profile"
-alias zshbench="$SCRIPTS_BIN/zsh-startup-profile --runs 20"
+_nox_script_alias gpf git-pr-flow
+_nox_script_alias ghwatch gh-run-watch
+_nox_script_alias japi json-api
+_nox_script_alias pathdoc path-doctor
+_nox_script_alias pathclean path-sanitize
+_nox_script_alias envcheck env-validate
+_nox_script_alias rup repo-update-all
+_nox_script_alias pnew project-new
+_nox_script_alias zshprofile zsh-startup-profile
+_nox_script_alias zshbench zsh-startup-profile --runs 20
 alias dev-health="$DOTFILES_HOME/setup/dev-health.sh"
 alias dev-health-json="$DOTFILES_HOME/setup/dev-health.sh --json"
 alias upgrade-verify="bash $DOTFILES_HOME/setup/verify-workstation-upgrade.sh"
@@ -526,7 +838,12 @@ tnotes() {
   "$EDITOR" "$f"
 }
 pkillport() {
-  "$SCRIPTS_BIN/port-kill" "$@"
+  if [[ -n "${SCRIPTS_BIN:-}" && -x "$SCRIPTS_BIN/port-kill" ]]; then
+    "$SCRIPTS_BIN/port-kill" "$@"
+  else
+    print -u2 -- "pkillport: port-kill script not found"
+    return 127
+  fi
 }
 extract() {
   if [ -f "$1" ]; then
@@ -642,3 +959,8 @@ batt() {
     upower -i "$bat_dev" | sed -n '1,60p'
   fi
 }
+
+# Local LLM aliases
+alias llama-gemma="llama-start gemma"
+alias llama-code="llama-start code"
+alias llama-status="curl -s http://127.0.0.1:8000/v1/models | jq '.data[0].id' 2>/dev/null || echo 'Server not running'"

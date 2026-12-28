@@ -19,6 +19,7 @@ Restart=on-failure
 RestartSec=2
 ExecStartPre=-/usr/bin/mkdir -p %t/noxflow
 Environment=XDG_RUNTIME_DIR=%t
+Environment=MALLOC_ARENA_MAX=2
 KillSignal=SIGTERM
 NoNewPrivileges=yes
 PrivateTmp=yes

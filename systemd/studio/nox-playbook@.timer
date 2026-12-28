@@ -1,0 +1,10 @@
+[Unit]
+Description=Schedule for Nox Origin founder playbook %i
+
+[Timer]
+OnCalendar=*-*-* 09:00:00
+Persistent=true
+Unit=nox-playbook@%i.service
+
+[Install]
+WantedBy=timers.target

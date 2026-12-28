@@ -21,7 +21,7 @@ require("lazy").setup({
     lazy = true,
   },
   install = {
-    colorscheme = { "catppuccin", "habamax" },
+    colorscheme = { "habamax" },
   },
   checker = {
     enabled = false,

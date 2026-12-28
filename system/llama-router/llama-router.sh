@@ -26,7 +26,29 @@ PRESET="${LLAMA_ROUTER_PRESET:-$HOME/.config/llama-router/models.ini}"
 INCLUDE_EXPERIMENTAL="${LLAMA_ROUTER_EXPERIMENTAL:-0}"
 
 usage() {
-  sed -n '3,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$script_path"
+}
+
+wait_for_health() {
+  local timeout="${LLAMA_ROUTER_HEALTH_TIMEOUT:-30}"
+  local deadline=$((SECONDS + timeout))
+  until router_health >/dev/null 2>&1; do
+    if ((SECONDS >= deadline)); then
+      printf 'llama-router: %s did not become healthy within %ss\n' "$UNIT" "$timeout" >&2
+      return 1
+    fi
+    sleep 0.5
+  done
+}
+
+start_and_wait() {
+  systemctl --user daemon-reload
+  systemctl --user start "$UNIT"
+  if ! wait_for_health; then
+    cmd_status
+    return 1
+  fi
+  cmd_status
 }
 
 render_preset() {
@@ -82,10 +104,7 @@ case "${1:-status}" in
     ;;
   start)
     render_preset
-    systemctl --user daemon-reload
-    systemctl --user start "$UNIT"
-    sleep 2
-    cmd_status
+    start_and_wait
     ;;
   stop)
     systemctl --user stop "$UNIT"
@@ -93,10 +112,7 @@ case "${1:-status}" in
   restart)
     systemctl --user stop "$UNIT" || true
     render_preset
-    systemctl --user daemon-reload
-    systemctl --user start "$UNIT"
-    sleep 2
-    cmd_status
+    start_and_wait
     ;;
   status)
     cmd_status

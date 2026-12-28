@@ -145,6 +145,7 @@ pub enum CommandRequest {
         target: AudioTarget,
         selector: String,
     },
+    Refresh,
 }
 
 pub type ControlSender = mpsc::Sender<CommandRequest>;
@@ -170,6 +171,9 @@ fn run(
     thread::spawn(move || {
         while !action_stop.load(Ordering::Relaxed) {
             match receiver.recv_timeout(Duration::from_millis(200)) {
+                Ok(CommandRequest::Refresh) => {
+                    let _ = refresh_and_publish(&action_bus, max_volume, "state_changed");
+                }
                 Ok(command) => {
                     let _ = execute(command, max_volume);
                     let _ = refresh_and_publish(&action_bus, max_volume, "state_changed");
@@ -461,6 +465,7 @@ fn execute(command: CommandRequest, max_volume: u8) -> io::Result<()> {
         CommandRequest::ToggleMute { target } => Command::new("pactl")
             .args(["set-mute", target_name(&target), "toggle"])
             .status()?,
+        CommandRequest::Refresh => return Ok(()),
         CommandRequest::SetDefault { target, selector } => {
             let list = match target {
                 AudioTarget::Output => pactl_json(&["list", "sinks"]),

@@ -1,0 +1,10 @@
+[Unit]
+Description=Run NoxOrigin Social Autopilot every 30 minutes (Asia/Kolkata)
+
+[Timer]
+OnCalendar=*:00,30:00 Asia/Kolkata
+Persistent=true
+Unit=noxorigin-social-autopilot.service
+
+[Install]
+WantedBy=timers.target

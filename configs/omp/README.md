@@ -10,6 +10,9 @@ Canonical user config for `omp`, linked into `~/.omp/agent/` by
 | `models.yml` | `~/.omp/agent/models.yml` |
 | `mcp.json` | `~/.omp/agent/mcp.json` |
 
+Skills are not stored here: `setup/sync-skills.sh` links the canonical
+`ai/skills/<name>` catalog into `~/.omp/agent/skills`.
+
 Edit the files here, not through the symlinks (same file either way).
 
 Routing lives in `config.yml`: `modelRoles` (functional role → model:effort)

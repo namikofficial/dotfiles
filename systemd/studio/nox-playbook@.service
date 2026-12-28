@@ -1,0 +1,13 @@
+[Unit]
+Description=Nox Origin founder playbook %i
+Wants=nox-browser-bridge.service
+After=nox-browser-bridge.service network-online.target
+
+[Service]
+Type=oneshot
+Environment=NOX_AGENT_NAME=playbook
+Environment=NOX_BROWSER_BRIDGE_DIR=%h/Documents/code/nox-browser-bridge
+ExecStart=/usr/bin/env bash %h/Documents/code/dotfiles/scripts/studio/playbook-run.sh %i
+StandardOutput=journal
+StandardError=journal
+TimeoutStartSec=15min

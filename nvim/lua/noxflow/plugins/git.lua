@@ -30,6 +30,29 @@ return {
     },
   },
   {
+    "sindrets/diffview.nvim",
+    cmd = { "DiffviewOpen", "DiffviewClose", "DiffviewToggleFiles", "DiffviewFocusFiles", "DiffviewFileHistory", "DiffviewRefresh" },
+    dependencies = { "nvim-lua/plenary.nvim" },
+    keys = {
+      { "<leader>gv", "<cmd>DiffviewOpen<cr>", desc = "Diffview: working tree" },
+      { "<leader>gh", "<cmd>DiffviewFileHistory %<cr>", desc = "Diffview: file history" },
+      { "<leader>gq", "<cmd>DiffviewClose<cr>", desc = "Diffview: close" },
+    },
+    opts = {
+      enhanced_diff_hl = true,
+      view = {
+        default = { layout = "diff2_horizontal", winbar_info = true },
+        merge_tool = { layout = "diff3_mixed", winbar_info = true },
+        file_history = { layout = "diff2_horizontal", winbar_info = true },
+      },
+      file_panel = {
+        listing_style = "tree",
+        win_config = { position = "left", width = 34 },
+      },
+      hooks = { diff_binaries = false },
+    },
+  },
+  {
     "folke/trouble.nvim",
     cmd = "Trouble",
     opts = {

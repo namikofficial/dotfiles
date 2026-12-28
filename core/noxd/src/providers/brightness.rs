@@ -74,6 +74,7 @@ impl BrightnessState {
 pub enum CommandRequest {
     Set { percentage: u8 },
     Adjust { delta: i16 },
+    Refresh,
 }
 
 #[derive(Clone)]
@@ -140,28 +141,34 @@ fn run(
 
     while !stop.load(Ordering::Relaxed) {
         match receiver.recv_timeout(Duration::from_millis(200)) {
+            Ok(CommandRequest::Refresh) => {
+                state = read_state(minimum, step, &external_backend);
+                available.store(state.backend_available, Ordering::Relaxed);
+                publish_snapshot(&bus, &state, "state_changed", true);
+            }
             Ok(command) => {
                 if execute(&command, &state).is_ok() {
                     state = read_state(minimum, step, &external_backend);
                     available.store(state.backend_available, Ordering::Relaxed);
                     publish_snapshot(&bus, &state, "brightness_changed", true);
                 } else {
-                    available.store(false, Ordering::Relaxed);
+                    let was_available = available.swap(false, Ordering::Relaxed);
                     state.percentage = None;
-                    publish_snapshot(&bus, &state, "backend_unavailable", false);
+                    if was_available {
+                        publish_snapshot(&bus, &state, "backend_unavailable", false);
+                    }
                 }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 // Poll for external brightness changes (e.g. keyboard brightness keys)
                 if last_poll.elapsed() >= poll_interval {
                     let prev_pct = state.percentage;
+                    let was_available = available.load(Ordering::Relaxed);
                     state = read_state(minimum, step, &external_backend);
                     let updated_backend = state.backend_available;
                     available.store(updated_backend, Ordering::Relaxed);
-                    // Only publish if value changed or backend became available
-                    if state.percentage != prev_pct
-                        || (updated_backend && !available.load(Ordering::Relaxed))
-                    {
+                    // Only publish if value changed or backend availability changed
+                    if state.percentage != prev_pct || updated_backend != was_available {
                         publish_snapshot(&bus, &state, "brightness_changed", true);
                     }
                     last_poll = std::time::Instant::now();
@@ -296,6 +303,7 @@ fn execute(command: &CommandRequest, state: &BrightnessState) -> io::Result<()> 
     let requested = match command {
         CommandRequest::Set { percentage } => *percentage as i16,
         CommandRequest::Adjust { delta } => current + *delta,
+        CommandRequest::Refresh => return Ok(()),
     };
     let percentage = clamp_percentage(requested, state.minimum);
     let status = Command::new("brightnessctl")

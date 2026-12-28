@@ -59,6 +59,20 @@ return {
           update_n_lines = "gsn",
         },
       })
+      local animate = require("mini.animate")
+      animate.setup({
+        cursor = {
+          enable = true,
+          timing = animate.gen_timing.linear({ duration = 90, unit = "total" }),
+        },
+        scroll = {
+          enable = true,
+          timing = animate.gen_timing.linear({ duration = 150, unit = "total" }),
+        },
+        resize = { enable = false },
+        open = { enable = false },
+        close = { enable = false },
+      })
     end,
   },
 }

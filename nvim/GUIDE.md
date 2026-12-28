@@ -9,7 +9,7 @@ never need to memorise everything: menus and search are always one key away.
 | Keys | What it does |
 | --- | --- |
 | `Space` (wait) | Menu of every leader command, grouped |
-| `Space ?` | Every key that works in the current buffer |
+| `Space ?` | Every key that works in the current buffer (searchable list) |
 | `Space s k` | Search all keymaps by what they do ("rename", "comment", …) |
 
 ## Modes in one minute
@@ -34,6 +34,9 @@ never need to memorise everything: menus and search are always one key away.
 | Move line (Alt-Up/Down) | `Alt-Up` / `Alt-Down` |
 | Terminal | `Space t t` (split) or `Space t f` (floating) |
 | Git panel | `Space g g` (lazygit) |
+| Diff view | `Space g v` (working tree), `Space g h` (file history), `Space g q` (close) |
+| AI side pane | `Space a a` (OMP), `Space a o` (OpenCode), `Space a c` (Codex) |
+| Sessions | `Space r s` restore, `Space r t` toggle, `Space r d` delete |
 
 Hidden files (`.env`, `.sops.yaml`, `.github/`) and gitignored files show in
 the explorer like VS Code (gitignored ones are dimmed). Inside the explorer or
@@ -67,7 +70,10 @@ any picker: `H` toggles hidden files, `I` toggles ignored files.
 | `Space x x` | All problems (like the Problems panel) |
 
 Formatting on save uses the project's own tool: Biome in noxorigin, Prettier
-where a project has it, rustfmt, shfmt, taplo.
+where a project has it, rustfmt, shfmt, taplo (3-second timeout).
+
+Python gets pyright and ruff, Go gets gopls and QML gets qmlls when those
+servers are installed. `:NoxHealth` lists what is present.
 
 JSON and YAML files get schemas automatically (package.json, tsconfig,
 GitHub workflows, docker-compose, biome.json, …): completion with
@@ -101,8 +107,10 @@ Results appear next to each test: ✓ passed, ✗ failed.
 | `Space d e` | Evaluate the expression under the cursor |
 | `Space T d` | Debug the test under the cursor |
 
-Rust and C/C++ debug through `lldb-dap`. JavaScript debugging needs
-vscode-js-debug, which is not installed yet.
+Rust and C/C++ debug through `lldb-dap`. JavaScript and TypeScript debug
+through js-debug-adapter (`dapDebugServer`): install vscode-js-debug and put
+`dapDebugServer` on `PATH` or in `~/.local/share/nvim/js-debug`, or set
+`NOX_JS_DEBUG_ADAPTER` to its path.
 
 ## Encrypted env files (SOPS)
 
@@ -127,10 +135,16 @@ From a shell: `nox-env-edit staging` (VS Code) or `nox-env-sops staging`.
 | `/text` then `n` | Search, then next match |
 | `ciw` | Change the word under the cursor |
 | `u` / `Ctrl-r` | Undo / redo |
-| `Ctrl-h/j/k/l` | Move between splits and tmux panes (in a terminal split, press `Ctrl-\` `Ctrl-n` first) |
+| `Ctrl-h/j/k/l` | Move between splits and tmux panes (smart-splits; in a terminal split, press `Ctrl-\` `Ctrl-n` first) |
+| `Alt-h/j/k/l` | Resize splits |
+
+Sessions are saved per repository branch and worktree automatically. Use
+`Space r s` to restore the current branch/worktree session, `Space r d` to
+forget it.
 
 ## When something looks wrong
 
+- `:NoxHealth` — NoxFlow theme, parser, language server, formatter and plugin report.
 - `Space c l` — language server health for this file.
 - `:Lazy` — plugin manager (update, see errors).
 - `:checkhealth` — full diagnosis.

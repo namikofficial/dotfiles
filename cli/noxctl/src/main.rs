@@ -9,10 +9,10 @@ use noxflow_ipc::{
     Action, AudioTarget, ErrorCode, Request, RequestEnvelope, Response, ResponseEnvelope, State,
     PROTOCOL_VERSION,
 };
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::{
     env, fs,
-    io::{self, Read, Write},
+    io::{self, BufRead, BufReader, Read, Write},
     net::Shutdown,
     os::unix::net::UnixStream,
     path::PathBuf,
@@ -20,7 +20,12 @@ use std::{
     time::Duration,
 };
 
+mod doctor;
+mod settings;
 mod studio;
+mod theme;
+mod tools;
+mod work;
 
 const JOURNALCTL: &str = "/usr/bin/journalctl";
 const DEFAULT_TIMEOUT_MS: u64 = 2_000;
@@ -42,7 +47,13 @@ struct Cli {
         help = "Override the NoxFlow IPC socket"
     )]
     socket: Option<PathBuf>,
-    #[arg(long, global = true, default_value_t = DEFAULT_TIMEOUT_MS, value_name = "MILLISECONDS", help = "IPC timeout")]
+    #[arg(
+        long,
+        global = true,
+        default_value_t = DEFAULT_TIMEOUT_MS,
+        value_name = "MILLISECONDS",
+        help = "IPC timeout"
+    )]
     timeout_ms: u64,
     #[command(subcommand)]
     command: CommandGroup,
@@ -53,6 +64,39 @@ enum CommandGroup {
     /// Manage the NoxOrigin studio workstation.
     #[command(alias = "s")]
     Studio(studio::StudioArgs),
+    /// Read and update strongly-typed runtime settings.
+    Settings {
+        #[command(subcommand)]
+        command: settings::SettingsCommand,
+    },
+    /// Subscribe to live noxd events.
+    Watch(tools::WatchArgs),
+    /// Query the configured local AI endpoint.
+    Ai {
+        #[command(subcommand)]
+        command: tools::AiCommand,
+    },
+    /// Open a four-window tmux project cockpit (nvim, agent, dev, git).
+    Work(work::WorkArgs),
+    /// Control the Nox Browser Bridge daemon.
+    Bridge {
+        #[command(subcommand)]
+        command: Option<tools::BridgeCommand>,
+    },
+    /// Capture a workstation status snapshot.
+    Snapshot {
+        #[arg(long, value_name = "LABEL")]
+        label: Option<String>,
+    },
+    /// Print a compact workstation briefing.
+    Brief,
+    /// Drive the Matugen palette and theme-sync pipeline.
+    Theme {
+        #[command(subcommand)]
+        command: theme::ThemeCommand,
+    },
+    /// Apply the Hyprland demo workspace preset.
+    Demo,
     /// Direct panel aliases for the common keyboard-first shell actions.
     Launcher,
     Dashboard,
@@ -62,7 +106,6 @@ enum CommandGroup {
     Notifications,
     Calendar,
     MediaPanel,
-    Settings,
     Close,
     Status {
         provider: Option<String>,
@@ -120,6 +163,10 @@ enum CommandGroup {
     Doctor {
         #[arg(long, help = "Run live dependency and integration checks")]
         full: bool,
+        #[arg(long, help = "Benchmark startup, RSS, wakeups and GPU power state")]
+        perf: bool,
+        #[arg(long, help = "Apply safe repair actions before checking")]
+        fix: bool,
     },
     Completions {
         shell: CompletionShell,
@@ -170,6 +217,15 @@ enum BrightnessCommand {
 #[derive(Subcommand, Debug)]
 enum PowerCommand {
     Status,
+    /// Lock the current session.
+    Lock,
+    /// Suspend the machine.
+    Suspend,
+    /// Reboot the machine.
+    Reboot,
+    /// Power off the machine.
+    #[command(alias = "poweroff", alias = "shutdown", alias = "off")]
+    PowerOff,
     Profile {
         #[command(subcommand)]
         command: PowerProfileCommand,
@@ -257,6 +313,7 @@ enum ShellCommand {
         shell: ShellName,
     },
     Restart,
+    Reload,
     Toggle {
         target: ShellTarget,
     },
@@ -292,24 +349,170 @@ enum PanelCommand {
     List,
     Toggle { surface: Surface },
 }
-#[derive(ValueEnum, Clone, Debug)]
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
 enum Surface {
     Launcher,
     Dashboard,
     Capture,
+    #[value(alias = "quick-settings", alias = "quick", alias = "control-center")]
     Control,
+    #[value(alias = "notification-center")]
     Notifications,
     Calendar,
+    #[value(alias = "media-panel")]
     Media,
+    #[value(alias = "overview")]
     Atlas,
+    #[value(alias = "radial-wheel")]
     Radial,
     Settings,
     System,
+    #[value(alias = "do-not-disturb")]
     Dnd,
     Clipboard,
     Sync,
     Wallpaper,
+    #[value(alias = "ai")]
     AiBridge,
+    #[value(alias = "power-menu")]
+    Power,
+    #[value(alias = "scratchpad-note")]
+    Scratchpad,
+    #[value(alias = "window-overview")]
+    WorkspaceOverview,
+}
+struct SurfaceSpec {
+    surface: Surface,
+    name: &'static str,
+    aliases: &'static [&'static str],
+    toggle: &'static str,
+}
+const SURFACES: &[SurfaceSpec] = &[
+    SurfaceSpec {
+        surface: Surface::Launcher,
+        name: "launcher",
+        aliases: &[],
+        toggle: "toggleLauncher",
+    },
+    SurfaceSpec {
+        surface: Surface::Dashboard,
+        name: "dashboard",
+        aliases: &[],
+        toggle: "toggleDashboard",
+    },
+    SurfaceSpec {
+        surface: Surface::Capture,
+        name: "capture",
+        aliases: &[],
+        toggle: "toggleCapture",
+    },
+    SurfaceSpec {
+        surface: Surface::Control,
+        name: "control",
+        aliases: &["quick-settings", "quick", "control-center"],
+        toggle: "toggleControl",
+    },
+    SurfaceSpec {
+        surface: Surface::Notifications,
+        name: "notifications",
+        aliases: &["notification-center"],
+        toggle: "toggleNotifications",
+    },
+    SurfaceSpec {
+        surface: Surface::Calendar,
+        name: "calendar",
+        aliases: &[],
+        toggle: "toggleCalendar",
+    },
+    SurfaceSpec {
+        surface: Surface::Media,
+        name: "media",
+        aliases: &["media-panel"],
+        toggle: "toggleMediaPanelFromIpc",
+    },
+    SurfaceSpec {
+        surface: Surface::Atlas,
+        name: "atlas",
+        aliases: &["overview"],
+        toggle: "toggleAtlas",
+    },
+    SurfaceSpec {
+        surface: Surface::Radial,
+        name: "radial",
+        aliases: &["radial-wheel"],
+        toggle: "toggleRadialWheel",
+    },
+    SurfaceSpec {
+        surface: Surface::Settings,
+        name: "settings",
+        aliases: &[],
+        toggle: "toggleSettings",
+    },
+    SurfaceSpec {
+        surface: Surface::System,
+        name: "system",
+        aliases: &[],
+        toggle: "toggleDashboard",
+    },
+    SurfaceSpec {
+        surface: Surface::Dnd,
+        name: "dnd",
+        aliases: &["do-not-disturb"],
+        toggle: "toggleDnd",
+    },
+    SurfaceSpec {
+        surface: Surface::Clipboard,
+        name: "clipboard",
+        aliases: &[],
+        toggle: "toggleClipboardPanel",
+    },
+    SurfaceSpec {
+        surface: Surface::Sync,
+        name: "sync",
+        aliases: &[],
+        toggle: "toggleSyncPanel",
+    },
+    SurfaceSpec {
+        surface: Surface::Wallpaper,
+        name: "wallpaper",
+        aliases: &[],
+        toggle: "toggleWallpaperPanel",
+    },
+    SurfaceSpec {
+        surface: Surface::AiBridge,
+        name: "ai-bridge",
+        aliases: &["ai"],
+        toggle: "toggleAiBridgePanel",
+    },
+    SurfaceSpec {
+        surface: Surface::Power,
+        name: "power",
+        aliases: &["power-menu"],
+        toggle: "togglePowerOverlay",
+    },
+    SurfaceSpec {
+        surface: Surface::Scratchpad,
+        name: "scratchpad",
+        aliases: &["scratchpad-note"],
+        toggle: "toggleScratchpadNote",
+    },
+    SurfaceSpec {
+        surface: Surface::WorkspaceOverview,
+        name: "workspace-overview",
+        aliases: &["window-overview"],
+        toggle: "toggleWorkspaceOverview",
+    },
+];
+fn surface_spec(surface: Surface) -> &'static SurfaceSpec {
+    SURFACES
+        .iter()
+        .find(|spec| spec.surface == surface)
+        .expect("every Surface has a table entry")
+}
+fn direct_surface_spec(name: &str) -> Option<&'static SurfaceSpec> {
+    SURFACES.iter().find(|spec| {
+        spec.name == name || spec.aliases.contains(&name)
+    })
 }
 #[derive(Subcommand, Debug)]
 enum ProfileCommand {
@@ -331,7 +534,7 @@ enum AudioTargetArg {
 }
 
 #[derive(Debug)]
-enum CliError {
+pub(crate) enum CliError {
     Usage(String),
     Unavailable(String),
     Timeout,
@@ -347,7 +550,17 @@ impl CliError {
             _ => 1,
         }
     }
-    fn message(&self) -> String {
+    fn code_name(&self) -> &'static str {
+        match self {
+            Self::Usage(_) => "usage",
+            Self::Unavailable(_) => "unavailable",
+            Self::Timeout => "timeout",
+            Self::Protocol(_) => "protocol",
+            Self::Daemon(_) => "daemon",
+            Self::Local(_) => "local",
+        }
+    }
+    pub(crate) fn message(&self) -> String {
         match self {
             Self::Usage(s)
             | Self::Unavailable(s)
@@ -359,25 +572,34 @@ impl CliError {
     }
 }
 
-struct Client {
-    socket: PathBuf,
-    timeout: Duration,
+pub(crate) struct Client {
+    pub(crate) socket: PathBuf,
+    pub(crate) timeout: Duration,
+}
+pub(crate) struct EventStream {
+    _write: UnixStream,
+    reader: BufReader<UnixStream>,
+}
+impl EventStream {
+    pub(crate) fn read_line(&mut self) -> io::Result<Option<String>> {
+        let mut line = String::new();
+        let read = self.reader.read_line(&mut line)?;
+        if read == 0 {
+            Ok(None)
+        } else {
+            Ok(Some(line))
+        }
+    }
 }
 impl Client {
-    fn request(&self, request: Request, id: &str) -> Result<Response, CliError> {
-        let envelope = RequestEnvelope {
-            protocol_version: PROTOCOL_VERSION,
-            request_id: id.into(),
-            request,
-        };
-        let payload = serde_json::to_vec(&envelope).map_err(|e| CliError::Local(e.to_string()))?;
+    fn connect_with(&self, read_timeout: Option<Duration>) -> Result<UnixStream, CliError> {
         let socket = self.socket.clone();
         let timeout = self.timeout;
         let (sender, receiver) = std::sync::mpsc::sync_channel(1);
         std::thread::spawn(move || {
             let _ = sender.send(UnixStream::connect(socket));
         });
-        let mut stream = match receiver.recv_timeout(timeout) {
+        let stream = match receiver.recv_timeout(timeout) {
             Ok(Ok(stream)) => stream,
             Ok(Err(e)) => {
                 return Err(CliError::Unavailable(format!(
@@ -389,30 +611,36 @@ impl Client {
             Err(_) => return Err(CliError::Timeout),
         };
         stream
-            .set_read_timeout(Some(self.timeout))
+            .set_read_timeout(read_timeout)
             .map_err(|e| CliError::Local(e.to_string()))?;
         stream
             .set_write_timeout(Some(self.timeout))
             .map_err(|e| CliError::Local(e.to_string()))?;
+        Ok(stream)
+    }
+
+    fn write_request(
+        &self,
+        stream: &mut UnixStream,
+        request: Request,
+        id: &str,
+    ) -> Result<(), CliError> {
+        let envelope = RequestEnvelope {
+            protocol_version: PROTOCOL_VERSION,
+            request_id: id.into(),
+            request,
+        };
+        let payload = serde_json::to_vec(&envelope).map_err(|e| CliError::Local(e.to_string()))?;
         stream
             .write_all(&payload)
             .map_err(|e| CliError::Unavailable(sanitize(&e.to_string())))?;
         stream
             .write_all(b"\n")
-            .map_err(|e| CliError::Unavailable(sanitize(&e.to_string())))?;
-        stream.shutdown(Shutdown::Write).ok();
-        let mut response = String::new();
-        stream.read_to_string(&mut response).map_err(|e| {
-            if matches!(
-                e.kind(),
-                io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
-            ) {
-                CliError::Timeout
-            } else {
-                CliError::Unavailable(sanitize(&e.to_string()))
-            }
-        })?;
-        let response: ResponseEnvelope = serde_json::from_str(response.trim())
+            .map_err(|e| CliError::Unavailable(sanitize(&e.to_string())))
+    }
+
+    fn parse_response(&self, text: &str) -> Result<Response, CliError> {
+        let response: ResponseEnvelope = serde_json::from_str(text.trim())
             .map_err(|e| CliError::Protocol(format!("invalid response from noxd: {e}")))?;
         if response.protocol_version != PROTOCOL_VERSION {
             return Err(CliError::Protocol(format!(
@@ -436,9 +664,66 @@ impl Client {
             CliError::Protocol("daemon returned neither a result nor an error".into())
         })
     }
+
+    pub(crate) fn request(&self, request: Request, id: &str) -> Result<Response, CliError> {
+        let mut stream = self.connect_with(Some(self.timeout))?;
+        self.write_request(&mut stream, request, id)?;
+        stream.shutdown(Shutdown::Write).ok();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).map_err(|e| {
+            if matches!(
+                e.kind(),
+                io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+            ) {
+                CliError::Timeout
+            } else {
+                CliError::Unavailable(sanitize(&e.to_string()))
+            }
+        })?;
+        self.parse_response(&response)
+    }
+
+    pub(crate) fn subscribe(
+        &self,
+        providers: Vec<String>,
+        event_types: Vec<String>,
+        read_timeout: Option<Duration>,
+    ) -> Result<EventStream, CliError> {
+        let mut stream = self.connect_with(read_timeout)?;
+        self.write_request(
+            &mut stream,
+            Request::Subscribe {
+                providers,
+                event_types,
+            },
+            "watch",
+        )?;
+        let read_stream = stream
+            .try_clone()
+            .map_err(|e| CliError::Local(format!("unable to clone socket: {e}")))?;
+        let mut reader = BufReader::new(read_stream);
+        let mut line = String::new();
+        reader
+            .read_line(&mut line)
+            .map_err(|e| CliError::Local(format!("unable to read subscription: {e}")))?;
+        if line.trim().is_empty() {
+            return Err(CliError::Protocol(
+                "daemon closed before acknowledging subscription".into(),
+            ));
+        }
+        match self.parse_response(&line)? {
+            Response::Subscription(_) => Ok(EventStream {
+                _write: stream,
+                reader,
+            }),
+            _ => Err(CliError::Protocol(
+                "daemon returned an unexpected response to subscribe".into(),
+            )),
+        }
+    }
 }
 
-fn client(cli: &Cli) -> Client {
+pub(crate) fn client(cli: &Cli) -> Client {
     Client {
         socket: cli
             .socket
@@ -447,6 +732,51 @@ fn client(cli: &Cli) -> Client {
         timeout: Duration::from_millis(cli.timeout_ms.max(1)),
     }
 }
+pub(crate) fn home_dir() -> PathBuf {
+    env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default()
+}
+pub(crate) fn config_home() -> PathBuf {
+    env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home_dir().join(".config"))
+}
+pub(crate) fn cache_home() -> PathBuf {
+    env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home_dir().join(".cache"))
+}
+pub(crate) fn state_home() -> PathBuf {
+    env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home_dir().join(".local/state"))
+}
+pub(crate) fn command_exists(program: &str) -> bool {
+    if program.contains('/') {
+        return fs::metadata(program).is_ok_and(|meta| {
+            meta.is_file() && {
+                use std::os::unix::fs::PermissionsExt;
+                meta.permissions().mode() & 0o111 != 0
+            }
+        });
+    }
+    env::var_os("PATH").is_some_and(|paths| {
+        env::split_paths(&paths).any(|path| {
+            fs::metadata(path.join(program)).is_ok_and(|meta| {
+                use std::os::unix::fs::PermissionsExt;
+                meta.is_file() && meta.permissions().mode() & 0o111 != 0
+            })
+        })
+    })
+}
+pub(crate) fn print_json(value: &Value) {
+    println!(
+        "{}",
+        serde_json::to_string_pretty(value).unwrap_or_else(|_| "null".into())
+    );
+}
+
 fn validate_uuid(s: &str) -> Result<(), CliError> {
     if s.len() == 36
         && s.bytes()
@@ -471,7 +801,7 @@ fn validate_address(s: &str) -> Result<String, CliError> {
         ))
     }
 }
-fn validate_name(s: &str) -> Result<(), CliError> {
+pub(crate) fn validate_name(s: &str) -> Result<(), CliError> {
     if !s.is_empty()
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
@@ -497,8 +827,8 @@ fn provider_data(response: &Response) -> Value {
         _ => response_json(response),
     }
 }
-fn print_response(response: &Response, json: bool) {
-    if json {
+fn print_response(response: &Response, json_output: bool) {
+    if json_output {
         println!(
             "{}",
             serde_json::to_string_pretty(&provider_data(response)).unwrap()
@@ -534,8 +864,8 @@ fn print_response(response: &Response, json: bool) {
         ),
     }
 }
-fn run_request(c: &Client, request: Request, id: &str, json: bool) -> Result<(), CliError> {
-    print_response(&c.request(request, id)?, json);
+fn run_request(c: &Client, request: Request, id: &str, json_output: bool) -> Result<(), CliError> {
+    print_response(&c.request(request, id)?, json_output);
     Ok(())
 }
 
@@ -572,7 +902,7 @@ fn parse_seek(seconds: f64) -> Result<i64, CliError> {
     }
 }
 
-fn run_logs(follow: bool, provider: Option<&str>, json: bool) -> Result<(), CliError> {
+fn run_logs(follow: bool, provider: Option<&str>, json_output: bool) -> Result<(), CliError> {
     if let Some(p) = provider {
         validate_name(p)?;
     }
@@ -582,33 +912,65 @@ fn run_logs(follow: bool, provider: Option<&str>, json: bool) -> Result<(), CliE
         "noxd.service",
         "--no-pager",
         "-o",
-        if json { "json" } else { "short-iso" },
+        if json_output { "json" } else { "short-iso" },
     ];
     if follow {
-        args.push("--follow")
-    };
-    let out = Command::new(JOURNALCTL).args(args).output().map_err(|e| {
-        CliError::Local(format!(
-            "unable to run journalctl: {}",
-            sanitize(&e.to_string())
-        ))
-    })?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    let lines = text.lines().filter(|line| {
-        provider
+        args.push("--follow");
+    }
+    let mut child = Command::new(JOURNALCTL)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| {
+            CliError::Local(format!(
+                "unable to run journalctl: {}",
+                sanitize(&e.to_string())
+            ))
+        })?;
+    let stderr = child.stderr.take();
+    let stderr_thread = std::thread::spawn(move || {
+        let mut text = String::new();
+        if let Some(stderr) = stderr {
+            let mut reader = BufReader::new(stderr);
+            let _ = reader.read_to_string(&mut text);
+        }
+        text
+    });
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| CliError::Local("journalctl stdout unavailable".into()))?;
+    let reader = BufReader::new(stdout);
+    for line in reader.lines() {
+        let line = match line {
+            Ok(line) => line,
+            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => break,
+            Err(error) => return Err(CliError::Local(format!("journalctl read failed: {error}"))),
+        };
+        let matches = provider
             .map(|p| {
                 line.contains(&format!("\"provider\":\"{p}\""))
                     || line.contains(&format!("provider={p}"))
             })
-            .unwrap_or(true)
-    });
-    for line in lines {
-        println!("{line}");
+            .unwrap_or(true);
+        if matches {
+            println!("{line}");
+            let _ = io::stdout().flush();
+        }
     }
-    if !out.status.success() {
-        return Err(CliError::Local(
-            String::from_utf8_lossy(&out.stderr).trim().to_owned(),
-        ));
+    let status = child
+        .wait()
+        .map_err(|e| CliError::Local(format!("journalctl wait failed: {e}")))?;
+    let stderr = stderr_thread.join().unwrap_or_default();
+    if !status.success() {
+        let stderr = stderr.trim();
+        return Err(CliError::Local(if stderr.is_empty() {
+            format!("journalctl failed with {status}")
+        } else {
+            stderr.to_owned()
+        }));
     }
     Ok(())
 }
@@ -662,36 +1024,32 @@ fn activate_profile(name: &str) -> Result<(), CliError> {
 fn shell_script() -> PathBuf {
     env::var_os("NOXFLOW_PANEL_SWITCH")
         .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            env::var_os("XDG_CONFIG_HOME")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| {
-                    PathBuf::from(env::var_os("HOME").unwrap_or_default()).join(".config")
-                })
-                .join("hypr/scripts/panel-switch.sh")
-        })
+        .unwrap_or_else(|| config_home().join("hypr/scripts/panel-switch.sh"))
 }
-fn shell_command(command: &ShellCommand) -> Result<(), CliError> {
-    let (program, args): (PathBuf, Vec<&str>) = match command {
+fn shell_command(command: &ShellCommand, json_output: bool) -> Result<(), CliError> {
+    let (operation, program, args): (String, PathBuf, Vec<&str>) = match command {
         ShellCommand::Use {
             shell: ShellName::Noxflow,
-        } => (shell_script(), vec!["noxflow"]),
+        } => ("use-noxflow".into(), shell_script(), vec!["noxflow"]),
         ShellCommand::Toggle {
             target: ShellTarget::Panel,
-        } => (shell_script(), vec!["toggle-view"]),
+        } => ("toggle-panel".into(), shell_script(), vec!["toggle-view"]),
         ShellCommand::Toggle {
             target: ShellTarget::ControlCenter,
         } => (
+            "toggle-control-center".into(),
             PathBuf::from("/usr/bin/systemctl"),
             vec!["--user", "start", "noxflow-control-center.service"],
         ),
         ShellCommand::Toggle {
             target: ShellTarget::Notifications,
         } => (
+            "toggle-notifications".into(),
             PathBuf::from("/usr/bin/systemctl"),
             vec!["--user", "start", "noxflow-notifications.service"],
         ),
-        ShellCommand::Restart => (shell_script(), vec!["restart"]),
+        ShellCommand::Restart => ("restart".into(), shell_script(), vec!["restart"]),
+        ShellCommand::Reload => ("reload".into(), shell_script(), vec!["restart"]),
         ShellCommand::Island { .. } => {
             return Err(CliError::Usage(
                 "Island test command must be handled through noxd".into(),
@@ -707,68 +1065,49 @@ fn shell_command(command: &ShellCommand) -> Result<(), CliError> {
                     String::from_utf8_lossy(&status.stderr).trim().to_owned(),
                 ));
             }
-            print!("{}", String::from_utf8_lossy(&status.stdout));
+            let text = String::from_utf8_lossy(&status.stdout);
+            let text = text.trim_end();
+            if json_output {
+                print_json(&json!({"ok": true, "status": text, "operation": "status"}));
+            } else {
+                println!("{text}");
+            }
             return Ok(());
         }
     };
     let status = Command::new(program)
-        .args(args)
+        .args(&args)
         .status()
         .map_err(|e| CliError::Local(sanitize(&e.to_string())))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(CliError::Local(format!(
-            "shell operation failed with {}",
-            status
-        )))
+    if !status.success() {
+        return Err(CliError::Local(format!(
+            "shell operation failed with {status}"
+        )));
     }
+    if json_output {
+        print_json(&json!({"ok": true, "operation": operation}));
+    }
+    Ok(())
 }
 
 fn shell_qml_path() -> PathBuf {
-    env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env::var_os("HOME").unwrap_or_default()).join(".config"))
-        .join("noxflow/shell/shell.qml")
+    config_home().join("noxflow/shell/shell.qml")
 }
 
-fn toggle_surface(surface: &Surface) -> Result<(), CliError> {
-    let toggle_fn = match surface {
-        Surface::Launcher => "toggleLauncher",
-        Surface::Dashboard | Surface::System => "toggleDashboard",
-        Surface::Capture => "toggleCapture",
-        Surface::Control => "toggleControl",
-        Surface::Notifications => "toggleNotifications",
-        Surface::Calendar => "toggleCalendar",
-        Surface::Media => "toggleMediaPanelFromIpc",
-        Surface::Atlas => "toggleAtlas",
-        Surface::Radial => "toggleRadialWheel",
-        Surface::Settings => "toggleSettings",
-        Surface::Clipboard => "toggleClipboardPanel",
-        Surface::Sync => "toggleSyncPanel",
-        Surface::Wallpaper => "toggleWallpaperPanel",
-        Surface::AiBridge => "toggleAiBridgePanel",
-        Surface::Dnd => "toggleDnd",
-    };
-    let status = Command::new("quickshell")
-        .args([
-            "ipc",
-            "-p",
-            shell_qml_path().to_str().unwrap_or(""),
-            "call",
-            "noxctl",
-            toggle_fn,
-        ])
-        .status()
-        .map_err(|e| CliError::Local(sanitize(&e.to_string())))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(CliError::Local(format!(
-            "quickshell panel toggle failed with {}",
-            status
-        )))
+fn run_surface_spec(spec: &SurfaceSpec, json_output: bool) -> Result<(), CliError> {
+    shell_ipc_call(spec.toggle)?;
+    if json_output {
+        print_json(&json!({"ok": true, "surface": spec.name, "action": "toggle"}));
     }
+    Ok(())
+}
+fn toggle_surface(surface: &Surface, json_output: bool) -> Result<(), CliError> {
+    run_surface_spec(surface_spec(*surface), json_output)
+}
+fn toggle_direct_surface(surface: &str, json_output: bool) -> Result<(), CliError> {
+    let spec = direct_surface_spec(surface)
+        .ok_or_else(|| CliError::Usage(format!("unknown shell surface: {surface}")))?;
+    run_surface_spec(spec, json_output)
 }
 
 fn shell_ipc_call(function: &str) -> Result<(), CliError> {
@@ -790,26 +1129,6 @@ fn shell_ipc_call(function: &str) -> Result<(), CliError> {
             "shell IPC call {function} failed with {status}"
         )))
     }
-}
-
-fn toggle_direct_surface(surface: &str) -> Result<(), CliError> {
-    let function = match surface {
-        "launcher" => "toggleLauncher",
-        "dashboard" => "toggleDashboard",
-        "capture" => "toggleCapture",
-        "control" | "quick-settings" => "toggleQuickSettingsPanel",
-        "notifications" => "toggleNotifications",
-        "calendar" => "toggleCalendar",
-        "media" => "toggleMediaPanelFromIpc",
-        "atlas" | "overview" => "toggleAtlas",
-        "clipboard" => "toggleClipboardPanel",
-        "sync" => "toggleSyncPanel",
-        "wallpaper" => "toggleWallpaperPanel",
-        "ai-bridge" => "toggleAiBridgePanel",
-        "settings" => "toggleSettings",
-        _ => return Err(CliError::Usage(format!("unknown shell surface: {surface}"))),
-    };
-    shell_ipc_call(function)
 }
 
 fn island_action(command: IslandCommand) -> Result<Action, CliError> {
@@ -834,8 +1153,18 @@ fn island_action(command: IslandCommand) -> Result<Action, CliError> {
 
 fn execute(cli: Cli) -> Result<(), CliError> {
     let c = client(&cli);
+    let json_output = cli.json;
     match cli.command {
-        CommandGroup::Studio(args) => studio::run(args, cli.json),
+        CommandGroup::Studio(args) => studio::run(args, json_output),
+        CommandGroup::Settings { command } => settings::run(&c, json_output, command),
+        CommandGroup::Watch(args) => tools::run_watch(&c, json_output, args),
+        CommandGroup::Ai { command } => tools::run_ai(&c, json_output, command),
+        CommandGroup::Work(args) => work::run(json_output, args),
+        CommandGroup::Bridge { command } => tools::run_bridge(json_output, command),
+        CommandGroup::Snapshot { label } => tools::run_snapshot(json_output, label),
+        CommandGroup::Brief => tools::run_brief(&c, json_output),
+        CommandGroup::Theme { command } => theme::run(&c, json_output, command),
+        CommandGroup::Demo => tools::run_demo(json_output),
         CommandGroup::Completions { shell } => {
             let mut cmd = Cli::command();
             match shell {
@@ -845,33 +1174,40 @@ fn execute(cli: Cli) -> Result<(), CliError> {
             };
             Ok(())
         }
-        CommandGroup::Launcher => toggle_direct_surface("launcher"),
-        CommandGroup::Dashboard => toggle_direct_surface("dashboard"),
-        CommandGroup::Capture => toggle_direct_surface("capture"),
-        CommandGroup::Control => toggle_direct_surface("control"),
-        CommandGroup::QuickSettings => toggle_direct_surface("quick-settings"),
-        CommandGroup::Notifications => toggle_direct_surface("notifications"),
-        CommandGroup::Calendar => toggle_direct_surface("calendar"),
-        CommandGroup::MediaPanel => toggle_direct_surface("media"),
-        CommandGroup::Settings => toggle_direct_surface("settings"),
-        CommandGroup::Close => shell_ipc_call("closePanel"),
+        CommandGroup::Launcher => toggle_direct_surface("launcher", json_output),
+        CommandGroup::Dashboard => toggle_direct_surface("dashboard", json_output),
+        CommandGroup::Capture => toggle_direct_surface("capture", json_output),
+        CommandGroup::Control => toggle_direct_surface("control", json_output),
+        CommandGroup::QuickSettings => toggle_direct_surface("quick-settings", json_output),
+        CommandGroup::Notifications => toggle_direct_surface("notifications", json_output),
+        CommandGroup::Calendar => toggle_direct_surface("calendar", json_output),
+        CommandGroup::MediaPanel => toggle_direct_surface("media", json_output),
+        CommandGroup::Close => {
+            shell_ipc_call("closePanel")?;
+            if json_output {
+                print_json(&json!({"ok": true, "action": "close"}));
+            }
+            Ok(())
+        }
         CommandGroup::Status { provider } => run_request(
             &c,
             provider
                 .map(|p| Request::GetProviderState { provider: p })
                 .unwrap_or(Request::GetState),
             "status",
-            cli.json,
+            json_output,
         ),
         CommandGroup::Provider { command } => match command {
-            ProviderCommand::List => run_request(&c, Request::GetState, "provider-list", cli.json),
+            ProviderCommand::List => {
+                run_request(&c, Request::GetState, "provider-list", json_output)
+            }
             ProviderCommand::Status { provider } => {
                 validate_name(&provider)?;
                 run_request(
                     &c,
                     Request::GetProviderState { provider },
                     "provider-status",
-                    cli.json,
+                    json_output,
                 )
             }
         },
@@ -884,7 +1220,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                             provider: "audio".into(),
                         },
                         "audio-status",
-                        cli.json,
+                        json_output,
                     )
                 }
                 AudioCommand::Volume { value } => parse_volume(&value)?,
@@ -912,7 +1248,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                 }
             };
             let x = action(&c, r, "audio-action")?;
-            print_response(&x, cli.json);
+            print_response(&x, json_output);
             Ok(())
         }
         CommandGroup::Brightness { command } => {
@@ -924,7 +1260,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                             provider: "brightness".into(),
                         },
                         "brightness-status",
-                        cli.json,
+                        json_output,
                     )
                 }
                 BrightnessCommand::Set { percentage } => Action::BrightnessSet { percentage },
@@ -938,7 +1274,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                 }
             };
             let x = action(&c, r, "brightness-action")?;
-            print_response(&x, cli.json);
+            print_response(&x, json_output);
             Ok(())
         }
         CommandGroup::Power { command } => match command {
@@ -948,8 +1284,28 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                     provider: "power".into(),
                 },
                 "power-status",
-                cli.json,
+                json_output,
             ),
+            PowerCommand::Lock => {
+                let x = action(&c, Action::Lock, "power-lock")?;
+                print_response(&x, json_output);
+                Ok(())
+            }
+            PowerCommand::Suspend => {
+                let x = action(&c, Action::Suspend, "power-suspend")?;
+                print_response(&x, json_output);
+                Ok(())
+            }
+            PowerCommand::Reboot => {
+                let x = action(&c, Action::Reboot, "power-reboot")?;
+                print_response(&x, json_output);
+                Ok(())
+            }
+            PowerCommand::PowerOff => {
+                let x = action(&c, Action::PowerOff, "power-off")?;
+                print_response(&x, json_output);
+                Ok(())
+            }
             PowerCommand::Profile {
                 command: PowerProfileCommand::List,
             } => run_request(
@@ -958,14 +1314,14 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                     provider: "power".into(),
                 },
                 "power-profile-list",
-                cli.json,
+                json_output,
             ),
             PowerCommand::Profile {
                 command: PowerProfileCommand::Set { profile },
             } => {
                 validate_name(&profile)?;
                 let x = action(&c, Action::PowerProfileSet { profile }, "power-profile-set")?;
-                print_response(&x, cli.json);
+                print_response(&x, json_output);
                 Ok(())
             }
         },
@@ -978,7 +1334,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                             provider: "network".into(),
                         },
                         "network-status",
-                        cli.json,
+                        json_output,
                     )
                 }
                 NetworkCommand::Wifi { action } => Action::NetworkWifiSetEnabled {
@@ -999,7 +1355,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                 }
             };
             let x = action(&c, r, "network-action")?;
-            print_response(&x, cli.json);
+            print_response(&x, json_output);
             Ok(())
         }
         CommandGroup::Bluetooth { command } => {
@@ -1011,7 +1367,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                             provider: "bluetooth".into(),
                         },
                         "bluetooth-status",
-                        cli.json,
+                        json_output,
                     )
                 }
                 BluetoothCommand::Power { action } => Action::BluetoothSetPowered {
@@ -1039,12 +1395,12 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                 },
             };
             let x = action(&c, r, "bluetooth-action")?;
-            print_response(&x, cli.json);
+            print_response(&x, json_output);
             Ok(())
         }
         CommandGroup::Media { command } => {
             let r = match command {
-                MediaCommand::Panel => return toggle_direct_surface("media"),
+                MediaCommand::Panel => return toggle_direct_surface("media", json_output),
                 MediaCommand::Status => {
                     return run_request(
                         &c,
@@ -1052,7 +1408,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                             provider: "media".into(),
                         },
                         "media-status",
-                        cli.json,
+                        json_output,
                     )
                 }
                 MediaCommand::Play => Action::MediaPlay,
@@ -1072,7 +1428,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                             provider: "media".into(),
                         },
                         "media-player-list",
-                        cli.json,
+                        json_output,
                     )
                 }
                 MediaCommand::Player {
@@ -1083,51 +1439,36 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                 }
             };
             let x = action(&c, r, "media-action")?;
-            print_response(&x, cli.json);
+            print_response(&x, json_output);
             Ok(())
         }
         CommandGroup::Panel { command } => match command {
             PanelCommand::List => {
-                let surfaces = [
-                    "launcher",
-                    "dashboard",
-                    "capture",
-                    "control",
-                    "notifications",
-                    "calendar",
-                    "radial",
-                    "settings",
-                    "system",
-                    "dnd",
-                    "clipboard",
-                    "wallpaper",
-                    "sync",
-                    "ai-bridge",
-                ];
-                if cli.json {
-                    println!("{}", serde_json::to_string_pretty(&surfaces).unwrap());
+                let surfaces: Vec<&str> = SURFACES.iter().map(|spec| spec.name).collect();
+                if json_output {
+                    print_json(&json!(surfaces));
                 } else {
-                    for s in surfaces {
-                        println!("{s}")
+                    for surface in surfaces {
+                        println!("{surface}")
                     }
                 }
                 Ok(())
             }
-            PanelCommand::Toggle { surface } => toggle_surface(&surface),
+            PanelCommand::Toggle { surface } => toggle_surface(&surface, json_output),
         },
         CommandGroup::Shell {
             command: ShellCommand::Island { command },
         } => {
             let x = action(&c, island_action(command)?, "shell-island-test")?;
-            print_response(&x, cli.json);
+            print_response(&x, json_output);
             Ok(())
         }
-        CommandGroup::Shell { command } => shell_command(&command),
+        CommandGroup::Shell { command } => shell_command(&command, json_output),
         CommandGroup::Profile { command } => match command {
             ProfileCommand::List => {
                 let names = profile_names()?;
-                if cli.json {
-                    println!("{}", serde_json::to_string_pretty(&names).unwrap())
+                if json_output {
+                    print_json(&json!(names));
                 } else {
                     for n in names {
                         println!("{n}")
@@ -1138,8 +1479,8 @@ fn execute(cli: Cli) -> Result<(), CliError> {
             ProfileCommand::Current => {
                 let cfg = config_for(None)?;
                 let value = cfg.profile.unwrap_or_else(|| "(none)".into());
-                if cli.json {
-                    println!("{}", serde_json::json!({"profile":value}))
+                if json_output {
+                    print_json(&json!({"profile": value}));
                 } else {
                     println!("{value}")
                 }
@@ -1160,11 +1501,20 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                     "profile-use",
                 );
                 match x {
-                    Ok(r) => print_response(&r, cli.json),
-                    Err(CliError::Unavailable(_)) => {}
+                    Ok(r) => print_response(&r, json_output),
+                    Err(CliError::Unavailable(message)) => {
+                        if json_output {
+                            print_json(&json!({
+                                "profile": name,
+                                "applied": false,
+                                "daemon": "unavailable",
+                                "message": message,
+                            }));
+                        }
+                    }
                     Err(e) => return Err(e),
                 };
-                if !cli.json {
+                if !json_output {
                     println!("profile activated: {name}")
                 }
                 Ok(())
@@ -1175,97 +1525,82 @@ fn execute(cli: Cli) -> Result<(), CliError> {
             println!("{}", display_config(&cfg));
             Ok(())
         }
-        CommandGroup::Logs { follow, provider } => run_logs(follow, provider.as_deref(), cli.json),
-        CommandGroup::Doctor { full } => {
-            let version = c.request(Request::GetVersion, "doctor-version")?;
-            print_response(&version, cli.json);
-            println!("socket: {}", c.socket.display());
-            println!("config: {}", resolve_config_dir().display());
-            if full {
-                config_for(None)?;
-                println!("config validation: ok");
-                for command in ["systemctl", "qmllint"] {
-                    let available = Command::new("sh")
-                        .args(["-c", &format!("command -v {command}")])
-                        .stdout(Stdio::null())
-                        .stderr(Stdio::null())
-                        .status()
-                        .map(|s| s.success())
-                        .unwrap_or(false);
-                    if !available {
-                        return Err(CliError::Local(format!(
-                            "required command unavailable: {command}"
-                        )));
-                    }
-                }
-                let quickshell_available = Command::new("sh")
-                    .args(["-c", "command -v quickshell"])
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status()
-                    .map(|s| s.success())
-                    .unwrap_or(false);
-                if !quickshell_available {
-                    return Err(CliError::Local(
-                        "FAIL: required NoxFlow shell runtime `quickshell` is not installed\nFix: sudo pacman -S --needed quickshell".into(),
-                    ));
-                }
-                let shell_active = Command::new("systemctl")
-                    .args(["--user", "is-active", "--quiet", "noxflow-shell.service"])
-                    .status()
-                    .map(|s| s.success())
-                    .unwrap_or(false);
-                if !shell_active {
-                    return Err(CliError::Local(
-                        "FAIL: Quickshell is installed but the NoxFlow shell is unable to launch\nFix: journalctl --user -u noxflow-shell.service -n 80 --no-pager".into(),
-                    ));
-                }
-                let shell_start = Command::new("systemctl")
-                    .args([
-                        "--user",
-                        "show",
-                        "noxflow-shell.service",
-                        "-p",
-                        "ActiveEnterTimestamp",
-                        "--value",
-                    ])
-                    .output()
-                    .ok()
-                    .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
-                    .filter(|value| !value.is_empty())
-                    .unwrap_or_else(|| "-2 minutes".into());
-                let logs = Command::new(JOURNALCTL)
-                    .args([
-                        "--user",
-                        "-u",
-                        "noxflow-shell.service",
-                        "--since",
-                        &shell_start,
-                        "--no-pager",
-                        "-o",
-                        "cat",
-                    ])
-                    .output()
-                    .map_err(|e| CliError::Local(sanitize(&e.to_string())))?;
-                let logs = String::from_utf8_lossy(&logs.stdout);
-                if !logs.contains("noxd IPC subscribed") {
-                    return Err(CliError::Local(
-                        "FAIL: Quickshell launched but did not connect to `noxd`\nFix: journalctl --user -u noxflow-shell.service -n 80 --no-pager".into(),
-                    ));
-                }
-                println!("full checks: ok");
-            }
-            Ok(())
+        CommandGroup::Logs { follow, provider } => {
+            run_logs(follow, provider.as_deref(), json_output)
+        }
+        CommandGroup::Doctor { full, perf, fix } => {
+            doctor::run(&c, json_output, full, perf, fix)
         }
     }
 }
 
+fn handle_complete_env() {
+    let Ok(shell) = env::var("COMPLETE") else {
+        return;
+    };
+    if shell.is_empty() || shell == "0" {
+        return;
+    }
+    let mut cmd = Cli::command();
+    let mut stdout = io::stdout();
+    match shell.as_str() {
+        "bash" => generate(Bash, &mut cmd, "noxctl", &mut stdout),
+        "zsh" => generate(Zsh, &mut cmd, "noxctl", &mut stdout),
+        "fish" => generate(Fish, &mut cmd, "noxctl", &mut stdout),
+        other => {
+            eprintln!("noxctl: unsupported completion shell: {other}");
+            std::process::exit(2);
+        }
+    }
+    std::process::exit(0);
+}
+
 fn main() {
     install_panic_hook("noxctl");
-    let cli = Cli::parse();
-    if let Err(e) = execute(cli) {
-        eprintln!("noxctl: {}", e.message());
-        std::process::exit(e.code())
+    handle_complete_env();
+    let wants_json = env::args().skip(1).any(|arg| arg == "--json");
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(error) => {
+            let code = error.exit_code();
+            if error.use_stderr() && wants_json {
+                let payload = json!({
+                    "ok": false,
+                    "error": {
+                        "code": "usage",
+                        "message": error.to_string(),
+                        "exitCode": code,
+                    },
+                });
+                eprintln!(
+                    "{}",
+                    serde_json::to_string(&payload).unwrap_or_else(|_| "{}".into())
+                );
+            } else {
+                let _ = error.print();
+            }
+            std::process::exit(code);
+        }
+    };
+    let as_json = cli.json;
+    if let Err(error) = execute(cli) {
+        if as_json {
+            let payload = json!({
+                "ok": false,
+                "error": {
+                    "code": error.code_name(),
+                    "message": error.message(),
+                    "exitCode": error.code(),
+                },
+            });
+            eprintln!(
+                "{}",
+                serde_json::to_string(&payload).unwrap_or_else(|_| "{}".into())
+            );
+        } else {
+            eprintln!("noxctl: {}", error.message());
+        }
+        std::process::exit(error.code())
     }
 }
 

@@ -15,9 +15,15 @@ mod error;
 mod loader;
 mod redact;
 mod schema;
+pub mod settings;
 
 pub use config::*;
 pub use error::ConfigError;
 pub use loader::*;
 pub use redact::display_config;
 pub use schema::{schema_keys, unknown_keys, unknown_keys_in_file};
+pub use settings::{
+    default_setting, default_settings, default_settings_map, is_known_setting, schema_for_settings,
+    settings_json_schema, settings_schema, settings_schema_json, validate_setting,
+    validate_settings_map, Settings,
+};

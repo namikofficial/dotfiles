@@ -12,9 +12,12 @@ use std::{
     collections::BTreeMap,
     env, fs,
     io::{self, BufRead, BufReader, Write},
-    os::unix::{
-        fs::{FileTypeExt, MetadataExt, PermissionsExt},
-        net::{UnixListener, UnixStream},
+    os::{
+        fd::AsRawFd,
+        unix::{
+            fs::{FileTypeExt, MetadataExt, PermissionsExt},
+            net::{UnixListener, UnixStream},
+        },
     },
     path::{Path, PathBuf},
     sync::{
@@ -26,12 +29,27 @@ use std::{
 };
 
 const MAX_FRAME_BYTES: usize = 64 * 1024;
-const ACCEPT_POLL_INTERVAL: Duration = Duration::from_millis(50);
-// Clients stay connected while waiting for provider events; one second is
-// shorter than a normal shell startup and causes EAGAIN to be treated as a
-// fatal disconnect before the subscription handshake completes.
-const CLIENT_READ_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_CLIENT_CONNECTIONS: usize = 64;
+const MAX_SUBSCRIPTIONS_PER_CONNECTION: usize = 16;
+const ACCEPT_POLL_TIMEOUT_MS: i32 = 200;
+// The client loop keeps partial frames across read timeouts, so a short poll
+// timeout only bounds shutdown latency and never disconnects a live client.
+const CLIENT_READ_TIMEOUT: Duration = Duration::from_secs(1);
 const CLIENT_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+
+#[derive(Clone)]
+struct ProviderControls {
+    audio: noxd::providers::audio::ControlSender,
+    brightness: noxd::providers::brightness::Control,
+    power: noxd::providers::power::Control,
+    network: noxd::providers::network::Control,
+    bluetooth: noxd::providers::bluetooth::Control,
+    media: noxd::providers::media::ControlSender,
+    pipewire: noxd::providers::pipewire::Control,
+    session_lock: noxd::providers::session_lock::Control,
+    activity: noxd::providers::activity::Control,
+    dev_resources: noxd::providers::dev_resources::Control,
+}
 
 fn timestamp() -> u64 {
     SystemTime::now()
@@ -150,18 +168,18 @@ fn error_response(request_id: String, error: IpcError) -> ResponseEnvelope {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn handle_request(
     request: Request,
     bus: &EventBus,
     settings: &noxd::settings::SettingsStore,
-    audio: &noxd::providers::audio::ControlSender,
-    brightness: &noxd::providers::brightness::Control,
-    power: &noxd::providers::power::Control,
-    network: &noxd::providers::network::Control,
-    bluetooth: &noxd::providers::bluetooth::Control,
-    media: &noxd::providers::media::ControlSender,
+    controls: &ProviderControls,
 ) -> Result<Response, IpcError> {
+    let audio = &controls.audio;
+    let brightness = &controls.brightness;
+    let power = &controls.power;
+    let network = &controls.network;
+    let bluetooth = &controls.bluetooth;
+    let media = &controls.media;
     let result = match request {
         Request::Ping => Response::Pong,
         Request::GetVersion => Response::Version(VersionInfo {
@@ -174,18 +192,18 @@ fn handle_request(
             providers: bus.snapshot(),
             settings: settings.get_all(),
         }),
-        Request::GetProviderState { provider } => bus
-            .snapshot()
-            .get(&provider)
-            .cloned()
-            .map(Response::ProviderState)
-            .unwrap_or_else(|| {
-                Response::State(State {
-                    timestamp: timestamp(),
-                    providers: BTreeMap::new(),
-                    settings: BTreeMap::new(),
-                })
-            }),
+        Request::GetProviderState { provider } => {
+            let snapshot = bus.snapshot().get(&provider).cloned().ok_or_else(|| {
+                let mut details = BTreeMap::new();
+                details.insert("provider".into(), provider.clone());
+                IpcError {
+                    code: ErrorCode::UnknownProvider,
+                    message: format!("unknown provider: {provider}"),
+                    details,
+                }
+            })?;
+            Response::ProviderState(snapshot)
+        }
         Request::Subscribe { .. } => unreachable!("subscriptions are handled by the client loop"),
         Request::Unsubscribe { .. } => Response::Pong,
         Request::SetSetting { key, value } => {
@@ -256,9 +274,36 @@ fn handle_request(
                 _ => None,
             };
             if let Some(command) = command {
-                let _ = audio.send(command);
+                audio.send(command).map_err(audio_error)?;
             }
             match action.clone() {
+                Action::Lock => {
+                    noxd::system::lock_session().map_err(system_error)?;
+                }
+                Action::Suspend => {
+                    noxd::system::perform_power_action(noxd::system::PowerAction::Suspend)
+                        .map_err(system_error)?;
+                }
+                Action::Reboot => {
+                    noxd::system::perform_power_action(noxd::system::PowerAction::Reboot)
+                        .map_err(system_error)?;
+                }
+                Action::PowerOff => {
+                    noxd::system::perform_power_action(noxd::system::PowerAction::PowerOff)
+                        .map_err(system_error)?;
+                }
+                Action::RefreshProviders => {
+                    refresh_providers(controls)?;
+                }
+                Action::SetProfile { profile } => {
+                    if !valid_profile_name(&profile) {
+                        return Err(IpcError {
+                            code: ErrorCode::InvalidParams,
+                            message: "profile name contains unsupported characters".into(),
+                            details: BTreeMap::new(),
+                        });
+                    }
+                }
                 Action::BrightnessSet { percentage } => {
                     brightness
                         .send(noxd::providers::brightness::CommandRequest::Set { percentage })
@@ -392,6 +437,67 @@ fn handle_request(
     Ok(result)
 }
 
+fn valid_profile_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+}
+
+fn audio_error<E: std::fmt::Display>(error: E) -> IpcError {
+    IpcError {
+        code: ErrorCode::Unsupported,
+        message: error.to_string(),
+        details: BTreeMap::new(),
+    }
+}
+
+fn system_error(error: noxd::system::SystemError) -> IpcError {
+    let mut details = BTreeMap::new();
+    details.insert(
+        "reason".into(),
+        if error.is_inhibited() {
+            "inhibited".into()
+        } else {
+            "unavailable".into()
+        },
+    );
+    IpcError {
+        code: ErrorCode::Unsupported,
+        message: error.message(),
+        details,
+    }
+}
+
+fn refresh_providers(controls: &ProviderControls) -> Result<(), IpcError> {
+    controls
+        .audio
+        .send(noxd::providers::audio::CommandRequest::Refresh)
+        .map_err(audio_error)?;
+    controls
+        .brightness
+        .send(noxd::providers::brightness::CommandRequest::Refresh)
+        .map_err(audio_error)?;
+    controls.power.refresh().map_err(audio_error)?;
+    controls
+        .network
+        .send(noxd::providers::network::CommandRequest::Refresh)
+        .map_err(audio_error)?;
+    controls
+        .bluetooth
+        .send(noxd::providers::bluetooth::CommandRequest::Refresh)
+        .map_err(audio_error)?;
+    controls
+        .media
+        .send(noxd::providers::media::CommandRequest::Refresh)
+        .map_err(audio_error)?;
+    controls.pipewire.refresh().map_err(audio_error)?;
+    controls.session_lock.refresh().map_err(audio_error)?;
+    controls.activity.refresh().map_err(audio_error)?;
+    controls.dev_resources.refresh().map_err(audio_error)?;
+    Ok(())
+}
+
 fn network_error(error: io::Error) -> IpcError {
     IpcError {
         code: ErrorCode::Unsupported,
@@ -468,7 +574,7 @@ fn write_event(stream: &mut UnixStream, event: &noxflow_ipc::EventEnvelope) -> i
 
 enum Outbound {
     Response(ResponseEnvelope),
-    Event(noxflow_ipc::EventEnvelope),
+    Event(Arc<noxflow_ipc::EventEnvelope>),
 }
 
 fn writer(mut stream: UnixStream, receiver: std::sync::mpsc::Receiver<Outbound>) -> io::Result<()> {
@@ -514,18 +620,12 @@ fn read_frame(reader: &mut BufReader<UnixStream>, frame: &mut Vec<u8>) -> io::Re
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn handle_client(
     stream: UnixStream,
     socket: &Path,
     bus: EventBus,
     settings: noxd::settings::SettingsStore,
-    audio: noxd::providers::audio::ControlSender,
-    brightness: noxd::providers::brightness::Control,
-    power: noxd::providers::power::Control,
-    network: noxd::providers::network::Control,
-    bluetooth: noxd::providers::bluetooth::Control,
-    media: noxd::providers::media::ControlSender,
+    controls: ProviderControls,
 ) -> io::Result<()> {
     // The listener is nonblocking for accept polling, and accepted Unix
     // streams can inherit that mode. Client reads are handled on their own
@@ -543,7 +643,8 @@ fn handle_client(
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut frame = Vec::with_capacity(MAX_FRAME_BYTES.min(4096));
     loop {
-        frame.clear();
+        // Do not clear `frame` before reading: a read timeout in the middle of
+        // a large request must preserve the bytes already received.
         let frame_status = match read_frame(&mut reader, &mut frame) {
             Ok(status) => status,
             Err(error)
@@ -587,7 +688,7 @@ fn handle_client(
             frame.pop();
         }
         let text = match std::str::from_utf8(&frame) {
-            Ok(text) => text,
+            Ok(text) => Some(text),
             Err(error) => {
                 log_event(
                     "warn",
@@ -608,9 +709,11 @@ fn handle_client(
                     .map_err(|_| {
                         io::Error::new(io::ErrorKind::BrokenPipe, "client writer stopped")
                     })?;
-                continue;
+                frame.clear();
+                None
             }
         };
+        let Some(text) = text else { continue };
         match decode_request(text) {
             Ok(envelope) => {
                 let request_id = envelope.request_id;
@@ -618,10 +721,28 @@ fn handle_client(
                     Request::Subscribe {
                         providers,
                         event_types,
+                    } if subscriptions.len() >= MAX_SUBSCRIPTIONS_PER_CONNECTION => {
+                        let _ = (providers, event_types);
+                        outbound
+                            .send(Outbound::Response(error_response(
+                                request_id,
+                                IpcError {
+                                    code: ErrorCode::LimitExceeded,
+                                    message: "too many subscriptions on this connection".into(),
+                                    details: BTreeMap::new(),
+                                },
+                            )))
+                            .map_err(|_| {
+                                io::Error::new(io::ErrorKind::BrokenPipe, "client writer stopped")
+                            })?;
+                    }
+                    Request::Subscribe {
+                        providers,
+                        event_types,
                     } => match bus.subscribe(providers, event_types) {
                         Ok(subscription) => {
                             let acknowledgement = subscription.acknowledgement.clone();
-                            let receiver = subscription.into_parts().1;
+                            let (_, mut receiver) = subscription.into_parts();
                             let subscription_id = acknowledgement.subscription_id.clone();
                             outbound
                                 .send(Outbound::Response(response(
@@ -676,17 +797,8 @@ fn handle_client(
                             })?;
                     }
                     request => {
-                        let outbound_response = match handle_request(
-                            request,
-                            &bus,
-                            &settings,
-                            &audio,
-                            &brightness,
-                            &power,
-                            &network,
-                            &bluetooth,
-                            &media,
-                        ) {
+                        let outbound_response =
+                            match handle_request(request, &bus, &settings, &controls) {
                             Ok(result) => response(request_id, result),
                             Err(error) => error_response(request_id, error),
                         };
@@ -714,6 +826,7 @@ fn handle_client(
                     })?;
             }
         }
+        frame.clear();
     }
     for (subscription_id, _) in &subscriptions {
         bus.unsubscribe(subscription_id);
@@ -723,7 +836,7 @@ fn handle_client(
     }
     drop(outbound);
     let _ = writer_thread.join();
-    log_event("info", "client_disconnection", Some(socket), None, None);
+    log_event("debug", "client_disconnection", Some(socket), None, None);
     Ok(())
 }
 
@@ -731,6 +844,7 @@ fn bus_error(error: noxd::BusError) -> IpcError {
     IpcError {
         code: match error {
             noxd::BusError::UnknownProvider(_) => ErrorCode::UnknownProvider,
+            noxd::BusError::SubscriptionLimit => ErrorCode::LimitExceeded,
             noxd::BusError::Closed | noxd::BusError::AlreadyRegistered(_) => ErrorCode::Internal,
         },
         message: format!("event bus error: {error:?}"),
@@ -885,6 +999,10 @@ fn run() -> io::Result<()> {
         "power",
         "bluetooth",
         "media",
+        "pipewire",
+        "session_lock",
+        "activity",
+        "dev_resources",
         "settings",
     ] {
         let registration = bus.register_provider(ProviderState {
@@ -953,57 +1071,128 @@ fn run() -> io::Result<()> {
             ttl: Duration::from_secs(config.media.artwork_cache_ttl),
         },
     );
+    let (pipewire_thread, pipewire_control) =
+        noxd::providers::pipewire::start(bus.clone(), Arc::clone(&shutting_down));
+    let (session_lock_thread, session_lock_control) =
+        noxd::providers::session_lock::start(bus.clone(), Arc::clone(&shutting_down));
+    let (activity_thread, activity_control) =
+        noxd::providers::activity::start(bus.clone(), Arc::clone(&shutting_down));
+    let (dev_resources_thread, dev_resources_control) =
+        noxd::providers::dev_resources::start(bus.clone(), Arc::clone(&shutting_down));
+    let _ = bus.update_snapshot(ProviderState {
+        provider: "settings".into(),
+        status: ProviderStatus::Available,
+        data: BTreeMap::from([("settings".into(), json!(loaded_settings))]),
+    });
+    let controls = ProviderControls {
+        audio: audio_control.clone(),
+        brightness: brightness_control.clone(),
+        power: power_control.clone(),
+        network: network_control.clone(),
+        bluetooth: bluetooth_control.clone(),
+        media: media_control.clone(),
+        pipewire: pipewire_control.clone(),
+        session_lock: session_lock_control.clone(),
+        activity: activity_control.clone(),
+        dev_resources: dev_resources_control.clone(),
+    };
     signal_hook::flag::register(signal_hook::consts::SIGTERM, Arc::clone(&shutting_down))
         .map_err(io::Error::other)?;
     signal_hook::flag::register(signal_hook::consts::SIGINT, Arc::clone(&shutting_down))
         .map_err(io::Error::other)?;
     listener.set_nonblocking(true)?;
     log_event("info", "startup", Some(&socket), None, None);
-    let mut clients = Vec::new();
+    let mut clients: Vec<(std::sync::Weak<UnixStream>, thread::JoinHandle<()>)> = Vec::new();
     while !shutting_down.load(Ordering::Relaxed) {
-        match listener.accept() {
-            Ok((stream, _)) => {
-                let client_socket = socket.clone();
-                let client_bus = bus.clone();
-                let client_settings = settings_store.clone(); // SettingsStore is Arc<Mutex<...>>
-                let client_audio = audio_control.clone();
-                let client_brightness = brightness_control.clone();
-                let client_power = power_control.clone();
-                let client_network = network_control.clone();
-                let client_bluetooth = bluetooth_control.clone();
-                let client_media = media_control.clone();
-                let shutdown_socket = match stream.try_clone() {
-                    Ok(socket) => Arc::new(socket),
-                    Err(error) => {
+        let mut poll_fd = libc::pollfd {
+            fd: listener.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let ready = unsafe { libc::poll(&mut poll_fd, 1, ACCEPT_POLL_TIMEOUT_MS) };
+        if ready < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            log_event(
+                "error",
+                "internal_failure",
+                Some(&socket),
+                None,
+                Some(&error.to_string()),
+            );
+            continue;
+        }
+        if ready == 0 || poll_fd.revents & libc::POLLIN == 0 {
+            continue;
+        }
+        loop {
+            let (stream, _) = match listener.accept() {
+                Ok(accepted) => accepted,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                Err(error) => {
+                    log_event(
+                        "error",
+                        "internal_failure",
+                        Some(&socket),
+                        None,
+                        Some(&error.to_string()),
+                    );
+                    break;
+                }
+            };
+            clients.retain(
+                |(_, client): &(std::sync::Weak<UnixStream>, thread::JoinHandle<()>)| {
+                    !client.is_finished()
+                },
+            );
+            if clients.len() >= MAX_CLIENT_CONNECTIONS {
+                log_event(
+                    "warn",
+                    "connection_rejected",
+                    Some(&socket),
+                    None,
+                    Some("maximum client connections reached"),
+                );
+                let _ = stream.shutdown(std::net::Shutdown::Both);
+                continue;
+            }
+            let client_socket = socket.clone();
+            let client_bus = bus.clone();
+            let client_settings = settings_store.clone();
+            let client_controls = controls.clone();
+            let shutdown_socket = match stream.try_clone() {
+                Ok(socket) => Arc::new(socket),
+                Err(error) => {
+                    log_event(
+                        "error",
+                        "internal_failure",
+                        Some(&socket),
+                        None,
+                        Some(&error.to_string()),
+                    );
+                    continue;
+                }
+            };
+            let client_socket_ref = Arc::downgrade(&shutdown_socket);
+            let client = thread::spawn(move || {
+                if let Err(error) = handle_client(
+                    stream,
+                    &client_socket,
+                    client_bus,
+                    client_settings,
+                    client_controls,
+                ) {
+                    if is_normal_disconnect(&error) {
                         log_event(
-                            "error",
-                            "internal_failure",
-                            Some(&socket),
+                            "debug",
+                            "client_disconnected",
+                            Some(&client_socket),
                             None,
                             Some(&error.to_string()),
                         );
-                        continue;
-                    }
-                };
-                clients.retain(
-                    |(_, client): &(std::sync::Weak<UnixStream>, thread::JoinHandle<()>)| {
-                        !client.is_finished()
-                    },
-                );
-                let client_socket_ref = Arc::downgrade(&shutdown_socket);
-                let client = thread::spawn(move || {
-                    if let Err(error) = handle_client(
-                        stream,
-                        &client_socket,
-                        client_bus,
-                        client_settings,
-                        client_audio,
-                        client_brightness,
-                        client_power,
-                        client_network,
-                        client_bluetooth,
-                        client_media,
-                    ) {
+                    } else {
                         log_event(
                             "error",
                             "internal_failure",
@@ -1012,20 +1201,10 @@ fn run() -> io::Result<()> {
                             Some(&error.to_string()),
                         );
                     }
-                    let _ = shutdown_socket.shutdown(std::net::Shutdown::Both);
-                });
-                clients.push((client_socket_ref, client));
-            }
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                thread::sleep(ACCEPT_POLL_INTERVAL)
-            }
-            Err(error) => log_event(
-                "error",
-                "internal_failure",
-                Some(&socket),
-                None,
-                Some(&error.to_string()),
-            ),
+                }
+                let _ = shutdown_socket.shutdown(std::net::Shutdown::Both);
+            });
+            clients.push((client_socket_ref, client));
         }
     }
     drop(listener);
@@ -1035,6 +1214,7 @@ fn run() -> io::Result<()> {
         }
     }
     bus.shutdown();
+    drop(controls);
     let _ = hyprland_thread.join();
     drop(audio_control);
     let _ = audio_thread.join();
@@ -1048,6 +1228,14 @@ fn run() -> io::Result<()> {
     let _ = bluetooth_thread.join();
     drop(media_control);
     let _ = media_thread.join();
+    drop(pipewire_control);
+    let _ = pipewire_thread.join();
+    drop(session_lock_control);
+    let _ = session_lock_thread.join();
+    drop(activity_control);
+    let _ = activity_thread.join();
+    drop(dev_resources_control);
+    let _ = dev_resources_thread.join();
     for (_, client) in clients {
         let _ = client.join();
     }
@@ -1065,6 +1253,17 @@ fn run() -> io::Result<()> {
     }
     log_event("info", "shutdown", Some(&socket), None, None);
     Ok(())
+}
+
+fn is_normal_disconnect(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::BrokenPipe
+            | io::ErrorKind::ConnectionReset
+            | io::ErrorKind::ConnectionAborted
+            | io::ErrorKind::NotConnected
+            | io::ErrorKind::UnexpectedEof
+    )
 }
 
 fn main() {

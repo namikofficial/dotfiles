@@ -4,7 +4,8 @@ set -euo pipefail
 SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
 ROOT_DIR="$(cd "$(dirname "$SCRIPT_PATH")/../../.." && pwd)"
 STATE_FILE="$ROOT_DIR/settings/state.json"
-SETTINGSCTL="$ROOT_DIR/hypr/scripts/settingsctl"
+APPLY_SCRIPT="$ROOT_DIR/hypr/scripts/settings/apply.sh"
+ROUTING_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/hypr/app-routing.generated.json"
 
 ensure_state() {
   [[ -f "$STATE_FILE" ]] || printf '{}\n' >"$STATE_FILE"
@@ -36,10 +37,11 @@ while true; do
         .app_routing.rules = ((.app_routing.rules // []) + [{app:$app,priority:$priority,route:$route,sound:$sound,audio_sink:$sink,workspace:$ws}])
       ' "$STATE_FILE" >"$tmp"
       mv "$tmp" "$STATE_FILE"
-      "$SETTINGSCTL" apply app-routing
+      "$APPLY_SCRIPT" app-routing
       ;;
     'Remove Rule')
-      rows="$("$SETTINGSCTL" list | jq -r '.app_routing.rules | to_entries[] | "\(.key)|\(.value.app) [\(.value.priority)] -> \(.value.route) ws:\(.value.workspace)"' || true)"
+      "$APPLY_SCRIPT" app-routing >/dev/null 2>&1 || true
+      rows="$(jq -r 'if type == "array" then . elif .rules then .rules else [] end | to_entries[] | "\(.key)|\(.value.app) [\(.value.priority)] -> \(.value.route) ws:\(.value.workspace)"' "$ROUTING_FILE" 2>/dev/null || true)"
       [[ -n "$rows" ]] || continue
       selected="$(printf '%s\n' "$rows" | rofi -dmenu -i -p 'Remove rule' -theme "$HOME/.config/rofi/actions.rasi" || true)"
       [[ -n "$selected" ]] || continue
@@ -47,10 +49,11 @@ while true; do
       tmp="$(mktemp)"
       jq --argjson idx "$idx" '.app_routing.rules |= (to_entries | map(select(.key != $idx)) | map(.value))' "$STATE_FILE" >"$tmp"
       mv "$tmp" "$STATE_FILE"
-      "$SETTINGSCTL" apply app-routing
+      "$APPLY_SCRIPT" app-routing
       ;;
     'List Rules')
-      text="$("$SETTINGSCTL" list | jq -r '.app_routing.rules[] | "- \(.app): priority=\(.priority), route=\(.route), sound=\(.sound), sink=\(.audio_sink), workspace=\(.workspace)"' || true)"
+      "$APPLY_SCRIPT" app-routing >/dev/null 2>&1 || true
+      text="$(jq -r 'if type == "array" then . elif .rules then .rules else [] end | .[] | "- \(.app): priority=\(.priority), route=\(.route), sound=\(.sound), sink=\(.audio_sink), workspace=\(.workspace)"' "$ROUTING_FILE" 2>/dev/null || true)"
       [[ -n "$text" ]] || text='No rules found'
       kitty -e /usr/bin/zsh -lic "printf '%s\n' \"$text\"; read -r -p 'Press enter to close'"
       ;;

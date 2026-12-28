@@ -1,2 +1,10 @@
 #!/bin/sh
-exec python3 "$(dirname "$(realpath "$0")")/studio-hook.py" pre-push "$@"
+set -eu
+dir=$(dirname "$(realpath "$0")")
+refs=$(mktemp "${TMPDIR:-/tmp}/nox-pre-push.XXXXXX")
+trap 'rm -f "$refs"' EXIT HUP INT TERM
+cat >"$refs"
+python3 "$dir/studio-hook.py" pre-push "$@" <"$refs"
+if command -v git-lfs >/dev/null 2>&1; then
+  git lfs pre-push "$@" <"$refs"
+fi

@@ -172,6 +172,7 @@ fn warning_name(level: u32) -> &'static str {
 #[derive(Debug, Clone)]
 pub enum CommandRequest {
     SetProfile(String),
+    Refresh,
 }
 
 #[derive(Clone)]
@@ -190,6 +191,12 @@ impl Control {
         }
         self.sender
             .send(CommandRequest::SetProfile(profile))
+            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "power provider stopped"))
+    }
+
+    pub fn refresh(&self) -> io::Result<()> {
+        self.sender
+            .send(CommandRequest::Refresh)
             .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "power provider stopped"))
     }
 }
@@ -215,8 +222,12 @@ fn run(
     let mut warnings = WarningTracker::default();
     while !stop.load(Ordering::Relaxed) {
         while let Ok(command) = receiver.try_recv() {
-            let CommandRequest::SetProfile(profile) = command;
-            let _ = set_profile(&profile);
+            match command {
+                CommandRequest::SetProfile(profile) => {
+                    let _ = set_profile(&profile);
+                }
+                CommandRequest::Refresh => {}
+            }
         }
         match read_snapshot() {
             Ok(snapshot) => {

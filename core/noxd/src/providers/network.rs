@@ -1,15 +1,20 @@
-//! iwd-backed network provider with systemd-networkd IP state.
+//! Native iwd + systemd-networkd network provider.
+//!
+//! State and actions use iwd's D-Bus API (`net.connman.iwd`) and
+//! systemd-networkd's `org.freedesktop.network1` link state. Interface
+//! addresses come from `getifaddrs(3)`. No Wi-Fi or IP CLI process is ever
+//! spawned; D-Bus signals from both services drive refreshes.
 
 use crate::{EventBus, ProviderEvent};
 use noxflow_ipc::{ProviderState, ProviderStatus};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, HashMap},
+    ffi::CStr,
     io,
-    process::Command,
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc, Arc,
+        mpsc, Arc, Mutex,
     },
     thread,
     time::{Duration, Instant},
@@ -21,15 +26,23 @@ use zbus::{
 };
 
 pub const PROVIDER: &str = "network";
-const SERVICE: &str = "org.freedesktop.NetworkManager";
-const ROOT: &str = "/org/freedesktop/NetworkManager";
-const NM_IFACE: &str = "org.freedesktop.NetworkManager";
-const DEVICE_IFACE: &str = "org.freedesktop.NetworkManager.Device";
-const WIFI_IFACE: &str = "org.freedesktop.NetworkManager.Device.Wireless";
-const ACTIVE_IFACE: &str = "org.freedesktop.NetworkManager.Connection.Active";
-const AP_IFACE: &str = "org.freedesktop.NetworkManager.AccessPoint";
-const IWD_STATION_RETRY_ATTEMPTS: usize = 6;
-const IWD_STATION_RETRY_DELAY: Duration = Duration::from_millis(250);
+const IWD_SERVICE: &str = "net.connman.iwd";
+const IWD_ROOT: &str = "/";
+const OBJECT_MANAGER: &str = "org.freedesktop.DBus.ObjectManager";
+const IWD_STATION: &str = "net.connman.iwd.Station";
+const IWD_DEVICE: &str = "net.connman.iwd.Device";
+const IWD_NETWORK: &str = "net.connman.iwd.Network";
+const IWD_KNOWN: &str = "net.connman.iwd.KnownNetwork";
+const IWD_ADAPTER: &str = "net.connman.iwd.Adapter";
+const IWD_AGENT_MANAGER: &str = "net.connman.iwd.AgentManager";
+const IWD_AGENT_PATH: &str = "/net/connman/iwd/noxd_agent";
+const NETWORK1_SERVICE: &str = "org.freedesktop.network1";
+const NETWORK1_PATH: &str = "/org/freedesktop/network1";
+const NETWORK1_MANAGER: &str = "org.freedesktop.network1.Manager";
+const NETWORK1_LINK: &str = "org.freedesktop.network1.Link";
+const RECONCILE_INTERVAL: Duration = Duration::from_secs(30);
+
+type ManagedObjects = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedValue>>>;
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct NetworkState {
@@ -141,16 +154,25 @@ fn run(bus: EventBus, stop: Arc<AtomicBool>, receiver: mpsc::Receiver<CommandReq
     let mut previous: Option<NetworkState> = None;
     let mut signal_rx: Option<mpsc::Receiver<()>> = None;
     let mut unavailable = false;
-    let mut last_refresh = Instant::now() - Duration::from_secs(3);
+    let mut last_refresh = Instant::now() - RECONCILE_INTERVAL;
     let mut force_publish = false;
+    let (connection, agent) = match build_connection() {
+        Ok((connection, agent)) => (Some(connection), Some(agent)),
+        Err(_) => (None, None),
+    };
     while !stop.load(Ordering::Relaxed) {
         while let Ok(command) = receiver.try_recv() {
-            match execute(&command) {
+            let result = match (connection.as_ref(), agent.as_ref()) {
+                (Some(connection), Some(agent)) => execute(connection, agent, &command),
+                _ => Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "iwd D-Bus service is unavailable",
+                )),
+            };
+            match result {
                 Ok(()) if matches!(command, CommandRequest::Refresh) => {
-                    // Always publish a complete post-scan snapshot, even if
-                    // the visible SSID set is unchanged from the last poll.
                     force_publish = true;
-                    last_refresh = Instant::now() - Duration::from_secs(3);
+                    last_refresh = Instant::now() - RECONCILE_INTERVAL;
                 }
                 Ok(()) => {}
                 Err(error) => {
@@ -183,16 +205,16 @@ fn run(bus: EventBus, stop: Arc<AtomicBool>, receiver: mpsc::Receiver<CommandReq
             .as_ref()
             .map(|rx| rx.try_recv().is_ok())
             .unwrap_or(true)
-            || last_refresh.elapsed() >= Duration::from_secs(2);
+            || last_refresh.elapsed() >= RECONCILE_INTERVAL;
         if refresh {
             last_refresh = Instant::now();
-            match read_snapshot() {
+            match read_snapshot(connection.as_ref()) {
                 Ok(state) => {
                     let changed = force_publish || previous.as_ref() != Some(&state);
                     if changed {
                         let _ = bus.publish(NetworkEvent {
                             event_type: "state_changed".into(),
-                            data: changed_data(&state),
+                            data: state.snapshot(ProviderStatus::Available).data,
                             snapshot: state.snapshot(ProviderStatus::Available),
                         });
                     } else {
@@ -217,16 +239,11 @@ fn run(bus: EventBus, stop: Arc<AtomicBool>, receiver: mpsc::Receiver<CommandReq
                 }
             }
         } else {
-            thread::sleep(Duration::from_millis(50));
+            // Respond quickly to provider commands/signals without a 2 s
+            // subprocess poll. Sleeping only affects this provider thread.
+            thread::sleep(Duration::from_millis(25));
         }
     }
-}
-
-fn changed_data(state: &NetworkState) -> BTreeMap<String, Value> {
-    // Network consumers need the complete scan result on every state event.
-    // A partial payload can contain connected_ssid while omitting
-    // available_wifi, which makes the shell render a false empty state.
-    state.snapshot(ProviderStatus::Available).data
 }
 
 struct NetworkEvent {
@@ -251,472 +268,631 @@ impl ProviderEvent for NetworkEvent {
 
 fn subscribe_signals() -> Option<mpsc::Receiver<()>> {
     let (tx, rx) = mpsc::channel();
-    let rule = MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .sender(SERVICE)
-        .ok()?
-        .build();
+    let mut rules = Vec::new();
+    for service in [IWD_SERVICE, NETWORK1_SERVICE] {
+        if let Ok(rule) = MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .sender(service)
+        {
+            rules.push(rule.build());
+        }
+    }
+    if rules.is_empty() {
+        return None;
+    }
     thread::spawn(move || {
         let Ok(connection) = Connection::system() else {
             return;
         };
-        let Ok(mut messages) = MessageIterator::for_match_rule(rule, &connection, Some(64)) else {
-            return;
-        };
-        while messages.next().is_some() {
-            if tx.send(()).is_err() {
-                break;
-            }
+        let mut threads = Vec::new();
+        for rule in rules {
+            let tx = tx.clone();
+            let connection = connection.clone();
+            threads.push(thread::spawn(move || {
+                let Ok(mut messages) =
+                    MessageIterator::for_match_rule(rule, &connection, Some(64))
+                else {
+                    return;
+                };
+                while messages.next().is_some() {
+                    if tx.send(()).is_err() {
+                        break;
+                    }
+                }
+            }));
+        }
+        for thread in threads {
+            let _ = thread.join();
         }
     });
     Some(rx)
 }
 
-fn proxy<'a>(
-    connection: &'a Connection,
-    path: &'a str,
-    interface: &'a str,
-) -> zbus::Result<Proxy<'a>> {
-    Proxy::new(connection, SERVICE, path, interface)
+#[derive(Clone)]
+struct PendingSecret {
+    ssid: String,
+    passphrase: String,
 }
 
-#[allow(dead_code)]
-fn read_snapshot_networkmanager() -> zbus::Result<NetworkState> {
-    let connection = Connection::system()?;
-    let manager = proxy(&connection, ROOT, NM_IFACE)?;
-    let connectivity: u32 = manager.get_property("Connectivity")?;
-    let state: u32 = manager.get_property("State")?;
-    let mut result = NetworkState {
-        connectivity: connectivity_name(connectivity).into(),
-        connectivity_check_available: manager
-            .get_property("ConnectivityCheckAvailable")
-            .unwrap_or(false),
-        connectivity_check_enabled: manager
-            .get_property("ConnectivityCheckEnabled")
-            .unwrap_or(false),
-        nm_state: nm_state_name(state).into(),
-        networking_enabled: manager.get_property("NetworkingEnabled").unwrap_or(false),
-        wifi_enabled: manager.get_property("WirelessEnabled").ok(),
-        wifi_hardware_enabled: manager.get_property("WirelessHardwareEnabled").ok(),
-        metered: metered_name(manager.get_property::<u32>("Metered").unwrap_or(0)).into(),
-        ..Default::default()
-    };
-    let active: Vec<OwnedObjectPath> = manager
-        .get_property("ActiveConnections")
-        .unwrap_or_default();
-    for path in active {
-        if let Ok(connection_state) = active_connection(&connection, path.as_str()) {
-            if result.ipv4.is_empty() {
-                result.ipv4 = connection_state
-                    .get("ipv4")
-                    .and_then(Value::as_array)
-                    .map(|values| {
-                        values
-                            .iter()
-                            .filter_map(Value::as_str)
-                            .map(str::to_owned)
-                            .collect()
-                    })
-                    .unwrap_or_default();
-            }
-            if result.ipv6.is_empty() {
-                result.ipv6 = connection_state
-                    .get("ipv6")
-                    .and_then(Value::as_array)
-                    .map(|values| {
-                        values
-                            .iter()
-                            .filter_map(Value::as_str)
-                            .map(str::to_owned)
-                            .collect()
-                    })
-                    .unwrap_or_default();
-            }
-            if connection_state
-                .get("vpn")
-                .and_then(Value::as_bool)
-                .unwrap_or(false)
-            {
-                result.vpn.push(connection_state.clone());
-            } else if result.active_connection.is_none() {
-                result.active_connection = Some(connection_state);
-            }
-        }
-    }
-    let devices: Vec<OwnedObjectPath> = manager.get_property("Devices").unwrap_or_default();
-    for path in devices {
-        let device = proxy(&connection, path.as_str(), DEVICE_IFACE)?;
-        let kind: u32 = device.get_property("DeviceType").unwrap_or(0);
-        let iface: String = device.get_property("Interface").unwrap_or_default();
-        let state_code: u32 = device.get_property("State").unwrap_or(0);
-        let active_path: OwnedObjectPath = device
-            .get_property("ActiveConnection")
-            .unwrap_or_else(|_| OwnedObjectPath::try_from("/").unwrap());
-        if kind == 1 {
-            result.ethernet.push(json!({"interface": iface, "state": device_state_name(state_code), "carrier": proxy(&connection, path.as_str(), "org.freedesktop.NetworkManager.Device.Wired").ok().and_then(|p| p.get_property::<bool>("Carrier").ok())}));
-        }
-        if kind == 2 {
-            let wifi = proxy(&connection, path.as_str(), WIFI_IFACE)?;
-            let ap: OwnedObjectPath = wifi
-                .get_property("ActiveAccessPoint")
-                .unwrap_or_else(|_| OwnedObjectPath::try_from("/").unwrap());
-            if ap.as_str() != "/" {
-                let access = proxy(&connection, ap.as_str(), AP_IFACE)?;
-                result.connected_ssid = access
-                    .get_property::<Vec<u8>>("Ssid")
-                    .ok()
-                    .map(|v| String::from_utf8_lossy(&v).into_owned());
-                result.signal_strength = access.get_property("Strength").ok();
-            }
-            let aps: Vec<OwnedObjectPath> = wifi.get_property("AccessPoints").unwrap_or_default();
-            for ap in aps {
-                if let Ok(access) = proxy(&connection, ap.as_str(), AP_IFACE) {
-                    let ssid = access.get_property::<Vec<u8>>("Ssid").unwrap_or_default();
-                    if !ssid.is_empty() {
-                        result.available_wifi.push(json!({"ssid": String::from_utf8_lossy(&ssid), "strength": access.get_property::<u8>("Strength").unwrap_or(0), "frequency": access.get_property::<u32>("Frequency").unwrap_or(0), "secure": access.get_property::<u32>("WpaFlags").unwrap_or(0) != 0 || access.get_property::<u32>("RsnFlags").unwrap_or(0) != 0}));
-                    }
-                }
-            }
-        }
-        if active_path.as_str() != "/" && result.active_connection.is_none() {
-            result.active_connection = active_connection(&connection, active_path.as_str()).ok();
-        }
-    }
-    Ok(result)
+#[derive(Clone)]
+struct IwdAgent {
+    pending: Arc<Mutex<Option<PendingSecret>>>,
 }
 
-fn iwctl_station() -> io::Result<String> {
-    let output = Command::new("iwctl").arg("station").arg("list").output()?;
-    if !output.status.success() {
-        return Err(io::Error::other("iwctl station list failed"));
+impl IwdAgent {
+    fn new() -> Self {
+        Self {
+            pending: Arc::new(Mutex::new(None)),
+        }
     }
-    strip_iwctl_ansi(&String::from_utf8_lossy(&output.stdout))
-        .lines()
-        .skip(4)
-        .find_map(|line| {
-            let name = line.split_whitespace().next()?;
-            (name.starts_with("wlan") || name.starts_with("wlp")).then(|| name.to_owned())
+
+    fn set(&self, ssid: String, passphrase: String) {
+        *self
+            .pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(PendingSecret { ssid, passphrase });
+    }
+
+    fn clear(&self) {
+        *self
+            .pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+    }
+}
+
+#[zbus::interface(name = "net.connman.iwd.Agent")]
+impl IwdAgent {
+    fn request_passphrase(
+        &self,
+        _network: OwnedObjectPath,
+        ssid: String,
+    ) -> Result<String, zbus::fdo::Error> {
+        let pending = self
+            .pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match pending.as_ref() {
+            Some(secret) if secret.ssid == ssid => Ok(secret.passphrase.clone()),
+            _ => Err(zbus::fdo::Error::Failed(
+                "no passphrase is available for this network".into(),
+            )),
+        }
+    }
+
+    fn request_private_key_passphrase(
+        &self,
+        _network: OwnedObjectPath,
+        _ssid: String,
+    ) -> Result<String, zbus::fdo::Error> {
+        Err(zbus::fdo::Error::Failed(
+            "private-key passphrases are not cached by noxd".into(),
+        ))
+    }
+
+    fn request_user_password(
+        &self,
+        _network: OwnedObjectPath,
+        _ssid: String,
+    ) -> Result<String, zbus::fdo::Error> {
+        Err(zbus::fdo::Error::Failed(
+            "802.1x credentials are not cached by noxd".into(),
+        ))
+    }
+
+    fn cancel(&self, _reason: String) {
+        self.clear();
+    }
+
+    fn release(&self) {
+        self.clear();
+    }
+}
+
+fn build_connection() -> io::Result<(Connection, IwdAgent)> {
+    let agent = IwdAgent::new();
+    let connection = zbus::blocking::connection::Builder::system()
+        .map_err(io::Error::other)?
+        .serve_at(IWD_AGENT_PATH, agent.clone())
+        .map_err(io::Error::other)?
+        .build()
+        .map_err(io::Error::other)?;
+    if let Ok(manager) = Proxy::new(
+        &connection,
+        IWD_SERVICE,
+        IWD_ROOT,
+        IWD_AGENT_MANAGER,
+    ) {
+        if let Ok(path) = OwnedObjectPath::try_from(IWD_AGENT_PATH) {
+            let _: Result<(), _> = manager.call("RegisterAgent", &(path,));
+        }
+    }
+    Ok((connection, agent))
+}
+
+fn manager_proxy<'a>(connection: &'a Connection, service: &'a str) -> zbus::Result<Proxy<'a>> {
+    Proxy::new(connection, service, IWD_ROOT, OBJECT_MANAGER)
+}
+
+fn iwd_objects(connection: &Connection) -> zbus::Result<ManagedObjects> {
+    manager_proxy(connection, IWD_SERVICE)?.call("GetManagedObjects", &())
+}
+
+fn string_property(properties: &HashMap<String, OwnedValue>, key: &str) -> Option<String> {
+    properties
+        .get(key)
+        .and_then(|value| value.downcast_ref::<String>().ok())
+}
+
+fn bool_property(properties: &HashMap<String, OwnedValue>, key: &str) -> Option<bool> {
+    properties
+        .get(key)
+        .and_then(|value| value.downcast_ref::<bool>().ok())
+}
+
+fn path_property(properties: &HashMap<String, OwnedValue>, key: &str) -> Option<String> {
+    properties
+        .get(key)
+        .and_then(|value| value.try_clone().ok())
+        .and_then(|value| OwnedObjectPath::try_from(value).ok())
+        .map(|path| path.to_string())
+}
+
+fn station_path(objects: &ManagedObjects) -> Option<OwnedObjectPath> {
+    objects
+        .iter()
+        .filter(|(_, interfaces)| interfaces.contains_key(IWD_STATION))
+        .min_by_key(|(path, interfaces)| {
+            let connected = interfaces
+                .get(IWD_STATION)
+                .and_then(|props| string_property(props, "State"))
+                .map(|state| state == "connected")
+                .unwrap_or(false);
+            (!connected, path.to_string())
         })
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no iwd station found"))
+        .map(|(path, _)| path.clone())
 }
 
-fn iwctl_station_for_action() -> io::Result<String> {
-    retry_iwd_station(
-        iwctl_station,
-        thread::sleep,
-        IWD_STATION_RETRY_ATTEMPTS,
-        IWD_STATION_RETRY_DELAY,
-    )
+fn device_properties<'a>(
+    objects: &'a ManagedObjects,
+    station: &OwnedObjectPath,
+) -> Option<&'a HashMap<String, OwnedValue>> {
+    objects.get(station).and_then(|interfaces| interfaces.get(IWD_DEVICE))
 }
 
-fn retry_iwd_station<F, S>(
-    mut locate: F,
-    mut sleep: S,
-    attempts: usize,
-    delay: Duration,
-) -> io::Result<String>
-where
-    F: FnMut() -> io::Result<String>,
-    S: FnMut(Duration),
-{
-    let attempts = attempts.max(1);
-    for attempt in 0..attempts {
-        match locate() {
-            Ok(station) => return Ok(station),
-            Err(_) if attempt + 1 < attempts => sleep(delay),
-            Err(error) => return Err(error),
-        }
-    }
-    unreachable!("at least one iwd station lookup is always attempted")
+struct NetworkRecord {
+    path: String,
+    ssid: String,
+    kind: String,
+    connected: bool,
+    saved: bool,
 }
 
-fn iwctl_output(args: &[&str]) -> io::Result<String> {
-    let output = Command::new("iwctl").args(args).output()?;
-    if !output.status.success() {
-        let detail = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-        return Err(io::Error::other(format!(
-            "iwctl command failed: {:?}{}",
-            args,
-            if detail.is_empty() {
-                String::new()
-            } else {
-                format!(": {detail}")
+fn collect_networks(
+    objects: &ManagedObjects,
+    station: &OwnedObjectPath,
+    saved_names: &std::collections::HashSet<String>,
+) -> Vec<NetworkRecord> {
+    let station_path = station.as_str();
+    objects
+        .iter()
+        .filter_map(|(path, interfaces)| {
+            let properties = interfaces.get(IWD_NETWORK)?;
+            let device = path_property(properties, "Device").unwrap_or_default();
+            if !device.is_empty() && device != station_path {
+                return None;
             }
-        )));
-    }
-    Ok(strip_iwctl_ansi(&String::from_utf8_lossy(&output.stdout)))
-}
-
-fn strip_iwctl_ansi(value: &str) -> String {
-    value
-        .replace("\u{1b}[1;90m", "")
-        .replace("\u{1b}[90m", "")
-        .replace("\u{1b}[0m", "")
-}
-
-fn parse_iwctl_networks(
-    output: &str,
-    saved: &std::collections::HashSet<String>,
-    connected_ssid: Option<&str>,
-) -> Vec<Value> {
-    output
-        .lines()
-        .skip(4)
-        .filter_map(|line| {
-            let tokens = line.split_whitespace().collect::<Vec<_>>();
-            let security_index = tokens
-                .iter()
-                .position(|value| matches!(*value, "open" | "psk" | "8021x" | "wep" | "sae"))?;
-            let ssid = tokens[..security_index]
-                .join(" ")
-                .trim_start_matches('>')
-                .trim()
-                .to_owned();
-            let security = tokens[security_index].to_owned();
-            let signal = tokens
-                .last()
-                .and_then(|value| value.parse::<i32>().ok())
-                .map(|value| ((value / 100 + 100).clamp(0, 100)) as u8)
-                .unwrap_or(0);
-            (!ssid.is_empty()).then(|| {
-                json!({
-                    "ssid": ssid,
-                    "strength": signal,
-                    "security": security,
-                    "secure": security != "open",
-                    "saved": saved.contains(&ssid),
-                    "connected": connected_ssid == Some(ssid.as_str()),
-                })
+            let ssid = string_property(properties, "Name")?;
+            Some(NetworkRecord {
+                path: path.to_string(),
+                ssid: ssid.clone(),
+                kind: string_property(properties, "Type").unwrap_or_else(|| "psk".into()),
+                connected: bool_property(properties, "Connected").unwrap_or(false),
+                saved: saved_names.contains(&ssid),
             })
         })
         .collect()
 }
 
-fn read_snapshot() -> zbus::Result<NetworkState> {
-    let station = iwctl_station().map_err(|error| zbus::Error::Failure(error.to_string()))?;
-    let details = iwctl_output(&["station", &station, "show"])
-        .map_err(|error| zbus::Error::Failure(error.to_string()))?;
-    let connected_ssid = details
-        .lines()
-        .map(str::trim_start)
-        .find_map(|line| line.strip_prefix("Connected network"))
-        .map(|value| value.trim_start_matches(':').trim().to_owned())
-        .filter(|value| !value.is_empty() && value != "--");
-    let signal_strength = details.lines().map(str::trim_start).find_map(|line| {
-        let value = line.strip_prefix("RSSI")?.trim_start_matches(':').trim();
-        let dbm = value.split_whitespace().next()?.parse::<i32>().ok()?;
-        Some((dbm + 100).clamp(0, 100) as u8)
-    });
-    let connected_bssid = details.lines().map(str::trim_start).find_map(|line| {
-        line.strip_prefix("ConnectedBss")
-            .map(|value| value.trim_start_matches(':').trim().to_owned())
-    });
-    let frequency = details.lines().map(str::trim_start).find_map(|line| {
-        line.strip_prefix("Frequency")
-            .and_then(|value| value.trim_start_matches(':').split_whitespace().next())
-            .and_then(|value| value.parse::<u32>().ok())
-    });
-    let channel = details.lines().map(str::trim_start).find_map(|line| {
-        line.strip_prefix("Channel")
-            .and_then(|value| value.trim_start_matches(':').split_whitespace().next())
-            .and_then(|value| value.parse::<u32>().ok())
-    });
-    let online = Command::new("networkctl")
-        .args(["status", &station, "--no-pager"])
-        .output()
-        .map(|output| {
-            let status = String::from_utf8_lossy(&output.stdout);
-            status.contains("Online state: online") || status.contains("State: routable")
+fn known_networks(objects: &ManagedObjects) -> HashMap<String, String> {
+    objects
+        .iter()
+        .filter_map(|(path, interfaces)| {
+            let properties = interfaces.get(IWD_KNOWN)?;
+            let name = string_property(properties, "Name")?;
+            Some((name, path.to_string()))
         })
-        .unwrap_or(false);
-    let ipv4 = Command::new("ip")
-        .args(["-j", "address", "show", "dev", &station])
-        .output()
-        .ok()
-        .and_then(|output| serde_json::from_slice::<Vec<Value>>(&output.stdout).ok())
-        .unwrap_or_default()
-        .into_iter()
-        .flat_map(|item| {
-            item.get("addr_info")
-                .cloned()
-                .unwrap_or(Value::Array(vec![]))
-                .as_array()
-                .cloned()
-                .unwrap_or_default()
-        })
-        .filter(|item| item.get("family").and_then(Value::as_str) == Some("inet"))
-        .filter_map(|item| {
-            Some(format!(
-                "{}/{}",
-                item.get("local")?.as_str()?,
-                item.get("prefixlen")?.as_u64()?
-            ))
-        })
-        .collect();
-    let saved = iwctl_output(&["known-networks", "list"])
-        .unwrap_or_default()
-        .lines()
-        .skip(4)
-        .filter_map(|line| {
-            let tokens = line.split_whitespace().collect::<Vec<_>>();
-            let security_index = tokens
-                .iter()
-                .position(|value| matches!(*value, "open" | "psk" | "8021x" | "wep" | "sae"))?;
-            let ssid = tokens[..security_index]
-                .join(" ")
-                .trim_start_matches('>')
-                .trim()
-                .to_owned();
-            (!ssid.is_empty()).then_some(ssid)
-        })
-        .collect::<std::collections::HashSet<_>>();
-    let available_wifi = parse_iwctl_networks(
-        &iwctl_output(&["station", &station, "get-networks", "rssi-dbms"]).unwrap_or_default(),
-        &saved,
-        connected_ssid.as_deref(),
-    );
-    let active = connected_ssid.clone().map(|ssid| {
-        json!({"id": ssid, "uuid": connected_ssid.clone().unwrap_or_default(), "type": "wifi", "state": if online { "connected" } else { "connecting" }, "vpn": false, "default": online, "interface": station, "ipv4": ipv4, "ipv6": []})
-    });
-    Ok(NetworkState {
-        connectivity: if online { "full" } else { "none" }.into(),
+        .collect()
+}
+
+pub fn strength_from_dbm(raw: i16) -> u8 {
+    let dbm = f64::from(raw) / 100.0;
+    (dbm + 100.0).round().clamp(0.0, 100.0) as u8
+}
+
+fn iwd_summary(connection: &Connection) -> zbus::Result<(NetworkState, Option<String>)> {
+    let objects = iwd_objects(connection)?;
+    let station = station_path(&objects);
+    let mut state = NetworkState {
         connectivity_check_available: true,
         connectivity_check_enabled: true,
-        nm_state: if online { "connected" } else { "disconnected" }.into(),
         networking_enabled: true,
-        wifi_enabled: Some(true),
-        wifi_hardware_enabled: Some(true),
-        active_connection: active,
-        available_wifi,
-        connected_ssid,
-        signal_strength,
-        connected_bssid,
-        frequency,
-        channel,
-        ipv4,
+        metered: "unknown".into(),
         ..Default::default()
+    };
+    let Some(station_path) = station else {
+        return Ok((state, None));
+    };
+    let station_proxy = Proxy::new(
+        connection,
+        IWD_SERVICE,
+        station_path.as_str(),
+        IWD_STATION,
+    )?;
+    let station_state: String = station_proxy.get_property("State").unwrap_or_default();
+    let connected_path = station_proxy
+        .get_property::<OwnedObjectPath>("ConnectedNetwork")
+        .ok()
+        .map(|path| path.to_string())
+        .filter(|path| path != "/");
+    let interface = device_properties(&objects, &station_path)
+        .and_then(|props| string_property(props, "Name"));
+    let device_powered = device_properties(&objects, &station_path)
+        .and_then(|props| bool_property(props, "Powered"));
+    let adapter_powered = device_properties(&objects, &station_path)
+        .and_then(|props| path_property(props, "Adapter"))
+        .and_then(|adapter| {
+            objects
+                .get(&OwnedObjectPath::try_from(adapter).ok()?)
+                .and_then(|interfaces| interfaces.get(IWD_ADAPTER))
+                .and_then(|props| bool_property(props, "Powered"))
+        });
+    state.wifi_enabled = adapter_powered.or(device_powered);
+    state.wifi_hardware_enabled = state.wifi_enabled;
+
+    let known = known_networks(&objects);
+    let saved_names: std::collections::HashSet<String> = known.keys().cloned().collect();
+    let networks = collect_networks(&objects, &station_path, &saved_names);
+    let network_map: HashMap<String, &NetworkRecord> =
+        networks.iter().map(|net| (net.path.clone(), net)).collect();
+
+    let ordered: Vec<(OwnedObjectPath, i16)> = station_proxy
+        .call("GetOrderedNetworks", &())
+        .unwrap_or_default();
+    let mut ordered_paths = std::collections::HashSet::new();
+    let mut available_wifi = Vec::new();
+    for (path, dbm) in &ordered {
+        let key = path.to_string();
+        ordered_paths.insert(key.clone());
+        let Some(network) = network_map.get(&key) else {
+            continue;
+        };
+        let strength = strength_from_dbm(*dbm);
+        available_wifi.push(json!({
+            "ssid": network.ssid,
+            "strength": strength,
+            "security": network.kind,
+            "secure": network.kind != "open",
+            "saved": network.saved,
+            "connected": network.connected || connected_path.as_deref() == Some(network.path.as_str()),
+        }));
+    }
+    for network in &networks {
+        if ordered_paths.contains(&network.path) {
+            continue;
+        }
+        available_wifi.push(json!({
+            "ssid": network.ssid,
+            "strength": 0,
+            "security": network.kind,
+            "secure": network.kind != "open",
+            "saved": network.saved,
+            "connected": network.connected || connected_path.as_deref() == Some(network.path.as_str()),
+        }));
+    }
+    state.available_wifi = available_wifi;
+    let connected_network = connected_path
+        .as_deref()
+        .and_then(|path| network_map.get(path).copied())
+        .or_else(|| networks.iter().find(|network| network.connected));
+    if let Some(network) = connected_network {
+        state.connected_ssid = Some(network.ssid.clone());
+        state.signal_strength = ordered
+            .iter()
+            .find(|(path, _)| path.as_str() == network.path)
+            .map(|(_, dbm)| strength_from_dbm(*dbm))
+            .or(Some(0));
+    }
+
+    let link = interface
+        .as_deref()
+        .and_then(|name| networkd_link_state(connection, name).ok());
+    if let Some(link) = link {
+        state.connectivity = link.connectivity.clone();
+        state.nm_state = if link.online || link.routable {
+            "connected".into()
+        } else {
+            "disconnected".into()
+        };
+        state.ipv4 = link.ipv4.clone();
+        state.ipv6 = link.ipv6.clone();
+    }
+    if state.connected_ssid.is_some() || station_state == "connected" {
+        state.connectivity = if state.connectivity == "none" || state.connectivity.is_empty() {
+            "full".into()
+        } else {
+            state.connectivity.clone()
+        };
+    }
+    if let Some(ssid) = state.connected_ssid.clone() {
+        let online = state.connectivity == "full" || state.nm_state == "connected";
+        state.active_connection = Some(json!({
+            "id": ssid,
+            "uuid": ssid,
+            "type": "wifi",
+            "state": if online { "connected" } else { "connecting" },
+            "vpn": false,
+            "default": online,
+            "interface": interface.clone().unwrap_or_default(),
+            "ipv4": state.ipv4,
+            "ipv6": state.ipv6,
+        }));
+    }
+    if state.ethernet.is_empty() {
+        state.ethernet = ethernet_links(connection).unwrap_or_default();
+    }
+    Ok((state, interface))
+}
+
+#[derive(Default)]
+struct LinkState {
+    connectivity: String,
+    online: bool,
+    routable: bool,
+    ipv4: Vec<String>,
+    ipv6: Vec<String>,
+}
+
+fn networkd_link_state(connection: &Connection, interface: &str) -> zbus::Result<LinkState> {
+    let manager = Proxy::new(
+        connection,
+        NETWORK1_SERVICE,
+        NETWORK1_PATH,
+        NETWORK1_MANAGER,
+    )?;
+    let (_index, path): (i32, OwnedObjectPath) =
+        manager.call("GetLinkByName", &(interface,))?;
+    let link = Proxy::new(
+        connection,
+        NETWORK1_SERVICE,
+        path.as_str(),
+        NETWORK1_LINK,
+    )?;
+    let online_state: String = link.get_property("OnlineState").unwrap_or_default();
+    let operational_state: String = link.get_property("OperationalState").unwrap_or_default();
+    let address_state: String = link.get_property("AddressState").unwrap_or_default();
+    let online = online_state == "online";
+    let routable = operational_state == "routable" || address_state == "routable";
+    let connectivity = if online && routable {
+        "full"
+    } else if routable || online_state == "partial" {
+        "limited"
+    } else {
+        "none"
+    };
+    let (ipv4, ipv6) = interface_addresses(interface).unwrap_or_default();
+    Ok(LinkState {
+        connectivity: connectivity.into(),
+        online,
+        routable,
+        ipv4,
+        ipv6,
     })
 }
 
-fn active_connection(connection: &Connection, path: &str) -> zbus::Result<Value> {
-    let active = proxy(connection, path, ACTIVE_IFACE)?;
-    let vpn: bool = active.get_property("Vpn").unwrap_or(false);
-    let devices: Vec<OwnedObjectPath> = active.get_property("Devices").unwrap_or_default();
-    let interface = devices
-        .first()
-        .and_then(|path| proxy(connection, path.as_str(), DEVICE_IFACE).ok())
-        .and_then(|device| device.get_property::<String>("Interface").ok())
-        .unwrap_or_default();
-    let ipv4 = active
-        .get_property::<OwnedObjectPath>("Ip4Config")
-        .ok()
-        .and_then(|path| {
-            read_addresses(
-                connection,
-                path.as_str(),
-                "org.freedesktop.NetworkManager.IP4Config",
-            )
-            .ok()
-        })
-        .unwrap_or_default();
-    let ipv6 = active
-        .get_property::<OwnedObjectPath>("Ip6Config")
-        .ok()
-        .and_then(|path| {
-            read_addresses(
-                connection,
-                path.as_str(),
-                "org.freedesktop.NetworkManager.IP6Config",
-            )
-            .ok()
-        })
-        .unwrap_or_default();
-    Ok(
-        json!({"id": active.get_property::<String>("Id").unwrap_or_default(), "uuid": active.get_property::<String>("Uuid").unwrap_or_default(), "type": active.get_property::<String>("Type").unwrap_or_default(), "state": active.get_property::<u32>("State").unwrap_or(0), "vpn": vpn, "default": active.get_property::<bool>("Default").unwrap_or(false), "interface": interface, "ipv4": ipv4, "ipv6": ipv6}),
-    )
-}
-
-fn read_addresses(
-    connection: &Connection,
-    path: &str,
-    interface: &str,
-) -> zbus::Result<Vec<String>> {
-    let config = proxy(connection, path, interface)?;
-    let data: Vec<HashMap<String, OwnedValue>> =
-        config.get_property("AddressData").unwrap_or_default();
-    let mut addresses = Vec::new();
-    for item in data {
-        if let Some(address) = item
-            .get("address")
-            .and_then(|value| value.downcast_ref::<String>().ok())
-        {
-            let prefix = item
-                .get("prefix")
-                .and_then(|value| value.downcast_ref::<u32>().ok())
-                .unwrap_or(0);
-            addresses.push(format!("{address}/{prefix}"));
+fn ethernet_links(connection: &Connection) -> zbus::Result<Vec<Value>> {
+    let manager = Proxy::new(
+        connection,
+        NETWORK1_SERVICE,
+        NETWORK1_PATH,
+        NETWORK1_MANAGER,
+    )?;
+    let links: Vec<(i32, String, OwnedObjectPath)> = manager.call("ListLinks", &())?;
+    let mut ethernet = Vec::new();
+    for (_index, name, path) in links {
+        if name.starts_with("wl") || name == "lo" {
+            continue;
+        }
+        if let Ok(link) = Proxy::new(connection, NETWORK1_SERVICE, path.as_str(), NETWORK1_LINK) {
+            let operational: String = link.get_property("OperationalState").unwrap_or_default();
+            let carrier: String = link.get_property("CarrierState").unwrap_or_default();
+            if operational != "routable" && carrier == "no-carrier" {
+                continue;
+            }
+            ethernet.push(json!({
+                "interface": name,
+                "state": operational,
+                "carrier": carrier == "carrier",
+            }));
         }
     }
-    Ok(addresses)
+    Ok(ethernet)
 }
 
-fn execute(command: &CommandRequest) -> io::Result<()> {
+struct IfAddrsGuard(*mut libc::ifaddrs);
+impl Drop for IfAddrsGuard {
+    fn drop(&mut self) {
+        unsafe { libc::freeifaddrs(self.0) };
+    }
+}
+
+fn prefix_bits(bytes: &[u8]) -> u8 {
+    bytes
+        .iter()
+        .map(|byte| byte.count_ones() as u8)
+        .sum::<u8>()
+}
+
+pub fn interface_addresses(interface: &str) -> io::Result<(Vec<String>, Vec<String>)> {
+    let mut raw: *mut libc::ifaddrs = std::ptr::null_mut();
+    if unsafe { libc::getifaddrs(&mut raw) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if raw.is_null() {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    let _guard = IfAddrsGuard(raw);
+    let mut ipv4 = Vec::new();
+    let mut ipv6 = Vec::new();
+    let mut current = raw;
+    while !current.is_null() {
+        let entry = unsafe { &*current };
+        if !entry.ifa_name.is_null() && !entry.ifa_addr.is_null() {
+            let name = unsafe { CStr::from_ptr(entry.ifa_name) }
+                .to_string_lossy();
+            if name == interface {
+                let family = unsafe { (*entry.ifa_addr).sa_family as i32 };
+                if family == libc::AF_INET {
+                    let addr = unsafe { &*(entry.ifa_addr as *const libc::sockaddr_in) };
+                    let host = std::net::Ipv4Addr::from(addr.sin_addr.s_addr.to_ne_bytes());
+                    let prefix = if entry.ifa_netmask.is_null() {
+                        32
+                    } else {
+                        let mask = unsafe { &*(entry.ifa_netmask as *const libc::sockaddr_in) };
+                        prefix_bits(&mask.sin_addr.s_addr.to_ne_bytes())
+                    };
+                    ipv4.push(format!("{host}/{prefix}"));
+                } else if family == libc::AF_INET6 {
+                    let addr = unsafe { &*(entry.ifa_addr as *const libc::sockaddr_in6) };
+                    let host = std::net::Ipv6Addr::from(addr.sin6_addr.s6_addr);
+                    let prefix = if entry.ifa_netmask.is_null() {
+                        128
+                    } else {
+                        let mask = unsafe { &*(entry.ifa_netmask as *const libc::sockaddr_in6) };
+                        prefix_bits(&mask.sin6_addr.s6_addr)
+                    };
+                    ipv6.push(format!("{host}/{prefix}"));
+                }
+            }
+        }
+        current = entry.ifa_next;
+    }
+    Ok((ipv4, ipv6))
+}
+
+fn read_snapshot(connection: Option<&Connection>) -> io::Result<NetworkState> {
+    let fallback;
+    let connection = match connection {
+        Some(connection) => connection,
+        None => {
+            fallback = Connection::system().map_err(io::Error::other)?;
+            &fallback
+        }
+    };
+    let (state, _interface) = iwd_summary(connection).map_err(io::Error::other)?;
+    Ok(state)
+}
+
+fn execute(connection: &Connection, agent: &IwdAgent, command: &CommandRequest) -> io::Result<()> {
     if let CommandRequest::VpnSetEnabled { .. } = command {
         return Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "VPN control is not provided by iwd; use the system VPN manager",
         ));
     }
+    let objects = iwd_objects(connection).map_err(|error| io::Error::other(error.to_string()))?;
+    let station = station_path(&objects).ok_or_else(|| {
+        io::Error::new(io::ErrorKind::NotFound, "no iwd station available")
+    })?;
     match command {
         CommandRequest::WifiSetEnabled(enabled) => {
-            let station = iwctl_station_for_action()?;
-            let value = if *enabled { "on" } else { "off" };
-            iwctl_output(&["device", &station, "set-property", "Powered", value]).map(|_| ())
+            let adapter_path = device_properties(&objects, &station)
+                .and_then(|props| path_property(props, "Adapter"))
+                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no iwd adapter available"))?;
+            let adapter = Proxy::new(connection, IWD_SERVICE, adapter_path.as_str(), IWD_ADAPTER)
+                .map_err(|error| io::Error::other(error.to_string()))?;
+            adapter
+                .set_property("Powered", *enabled)
+                .map_err(|error| io::Error::other(error.to_string()))
         }
         CommandRequest::Refresh => {
-            let station = iwctl_station_for_action()?;
-            iwctl_output(&["station", &station, "scan"]).map(|_| ())
+            let station_proxy = Proxy::new(
+                connection,
+                IWD_SERVICE,
+                station.as_str(),
+                IWD_STATION,
+            )
+            .map_err(|error| io::Error::other(error.to_string()))?;
+            let _: () = station_proxy
+                .call("Scan", &())
+                .map_err(|error| io::Error::other(error.to_string()))?;
+            Ok(())
         }
-        CommandRequest::ConnectSaved(ssid) => {
-            let station = iwctl_station_for_action()?;
-            iwctl_output(&["--dont-ask", "station", &station, "connect", ssid]).map(|_| ())
-        }
+        CommandRequest::ConnectSaved(ssid) => connect_network(connection, &objects, &station, ssid),
         CommandRequest::Connect { ssid, passphrase } => {
-            let station = iwctl_station_for_action()?;
             if passphrase.is_empty() {
-                iwctl_output(&["--dont-ask", "station", &station, "connect", ssid]).map(|_| ())
+                connect_network(connection, &objects, &station, ssid)
             } else {
-                let output = Command::new("iwctl")
-                    .args([
-                        "--passphrase",
-                        passphrase,
-                        "station",
-                        &station,
-                        "connect",
-                        ssid,
-                    ])
-                    .output()?;
-                if output.status.success() {
-                    Ok(())
-                } else {
-                    let detail = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-                    Err(io::Error::other(if detail.is_empty() {
-                        "iwd rejected the Wi-Fi credentials".to_owned()
-                    } else {
-                        format!("iwd rejected the Wi-Fi credentials: {detail}")
-                    }))
-                }
+                agent.set(ssid.clone(), passphrase.clone());
+                let result = connect_network(connection, &objects, &station, ssid);
+                agent.clear();
+                result
             }
         }
         CommandRequest::Forget(ssid) => {
-            iwctl_output(&["known-networks", ssid, "forget"]).map(|_| ())
+            let known = known_networks(&objects);
+            let path = known
+                .get(ssid)
+                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "network is not saved"))?;
+            let proxy = Proxy::new(connection, IWD_SERVICE, path.as_str(), IWD_KNOWN)
+                .map_err(|error| io::Error::other(error.to_string()))?;
+            let _: () = proxy
+                .call("Forget", &())
+                .map_err(|error| io::Error::other(error.to_string()))?;
+            Ok(())
         }
         CommandRequest::DisconnectWifi => {
-            let station = iwctl_station_for_action()?;
-            iwctl_output(&["station", &station, "disconnect"]).map(|_| ())
+            let station_proxy = Proxy::new(
+                connection,
+                IWD_SERVICE,
+                station.as_str(),
+                IWD_STATION,
+            )
+            .map_err(|error| io::Error::other(error.to_string()))?;
+            let _: () = station_proxy
+                .call("Disconnect", &())
+                .map_err(|error| io::Error::other(error.to_string()))?;
+            Ok(())
         }
         CommandRequest::VpnSetEnabled { .. } => unreachable!(),
     }
+}
+
+fn connect_network(
+    connection: &Connection,
+    objects: &ManagedObjects,
+    station: &OwnedObjectPath,
+    ssid: &str,
+) -> io::Result<()> {
+    let network = objects
+        .iter()
+        .find_map(|(path, interfaces)| {
+            let props = interfaces.get(IWD_NETWORK)?;
+            (string_property(props, "Name").as_deref() == Some(ssid)).then(|| path.clone())
+        })
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                "network is not visible; scan and try again",
+            )
+        })?;
+    let _ = station;
+    let proxy = Proxy::new(connection, IWD_SERVICE, network.as_str(), IWD_NETWORK)
+        .map_err(|error| io::Error::other(error.to_string()))?;
+    let _: () = proxy
+        .call("Connect", &())
+        .map_err(|error| io::Error::other(format!("iwd rejected the network connection: {error}")))?;
+    Ok(())
 }
 
 fn action_name(command: &CommandRequest) -> &'static str {
@@ -744,6 +920,7 @@ fn action_error_code(message: &str) -> &'static str {
     if message.contains("credential")
         || message.contains("passphrase")
         || message.contains("password")
+        || message.contains("authentication")
     {
         "credentials_rejected"
     } else if message.contains("no iwd station")
@@ -770,96 +947,10 @@ fn user_action_error(message: &str) -> &'static str {
     }
 }
 
-#[allow(dead_code)]
-fn wifi_device_path(connection: &Connection, manager: &Proxy<'_>) -> io::Result<OwnedObjectPath> {
-    let devices: Vec<OwnedObjectPath> =
-        manager.get_property("Devices").map_err(io::Error::other)?;
-    for path in devices {
-        let device = proxy(connection, path.as_str(), DEVICE_IFACE).map_err(io::Error::other)?;
-        if device.get_property::<u32>("DeviceType").unwrap_or(0) == 2 {
-            drop(device);
-            return Ok(path);
-        }
-    }
-    Err(io::Error::new(
-        io::ErrorKind::NotFound,
-        "no Wi-Fi device available",
-    ))
-}
-
-fn connectivity_name(value: u32) -> &'static str {
-    match value {
-        0 => "unknown",
-        1 => "none",
-        2 => "portal",
-        3 => "limited",
-        4 => "full",
-        _ => "unknown",
-    }
-}
-fn nm_state_name(value: u32) -> &'static str {
-    match value {
-        10 => "asleep",
-        20 => "disconnected",
-        30 => "disconnecting",
-        40 => "connecting",
-        50 => "connected_local",
-        60 => "connected_site",
-        70 => "connected",
-        _ => "unknown",
-    }
-}
-fn device_state_name(value: u32) -> &'static str {
-    match value {
-        30 => "disconnected",
-        50 => "configuring",
-        100 => "activated",
-        120 => "failed",
-        _ => "unknown",
-    }
-}
-fn metered_name(value: u32) -> &'static str {
-    match value {
-        1 => "unknown",
-        2 => "unmetered",
-        3 => "metered",
-        4 => "guess_yes",
-        5 => "guess_no",
-        _ => "unknown",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[derive(Default)]
-    struct MockNetworkManager {
-        wifi_enabled: bool,
-        connected_uuid: Option<String>,
-        vpn_uuids: Vec<String>,
-        scan_requests: usize,
-    }
-
-    impl MockNetworkManager {
-        fn apply(&mut self, command: CommandRequest) {
-            match command {
-                CommandRequest::WifiSetEnabled(enabled) => self.wifi_enabled = enabled,
-                CommandRequest::ConnectSaved(uuid) => self.connected_uuid = Some(uuid),
-                CommandRequest::Connect { ssid, .. } => self.connected_uuid = Some(ssid),
-                CommandRequest::Forget(_) => self.connected_uuid = None,
-                CommandRequest::DisconnectWifi => self.connected_uuid = None,
-                CommandRequest::Refresh => self.scan_requests += 1,
-                CommandRequest::VpnSetEnabled { uuid, enabled } => {
-                    if enabled && !self.vpn_uuids.contains(&uuid) {
-                        self.vpn_uuids.push(uuid);
-                    } else if !enabled {
-                        self.vpn_uuids.retain(|candidate| candidate != &uuid);
-                    }
-                }
-            }
-        }
-    }
     #[test]
     fn snapshot_contains_required_network_fields() {
         let state = NetworkState {
@@ -876,65 +967,11 @@ mod tests {
     }
 
     #[test]
-    fn parses_iwctl_networks_with_spaces_and_ansi_markers() {
-        let output = "Available networks\n---\nNetwork name Security Signal\n---\n  > Home Hotspot psk -5100\n      Cafe open -8200\n";
-        let saved = ["Home Hotspot".to_owned()].into_iter().collect();
-        let networks = parse_iwctl_networks(output, &saved, Some("Home Hotspot"));
-        assert_eq!(networks.len(), 2);
-        assert_eq!(networks[0]["ssid"], json!("Home Hotspot"));
-        assert_eq!(networks[0]["strength"], json!(49));
-        assert_eq!(networks[0]["saved"], json!(true));
-        assert_eq!(networks[0]["connected"], json!(true));
-        assert_eq!(networks[1]["secure"], json!(false));
-    }
-
-    #[test]
-    fn retries_transiently_missing_iwd_station() {
-        let mut calls = 0;
-        let mut sleeps = 0;
-        let station = retry_iwd_station(
-            || {
-                calls += 1;
-                if calls < 3 {
-                    Err(io::Error::new(
-                        io::ErrorKind::NotFound,
-                        "no iwd station found",
-                    ))
-                } else {
-                    Ok("wlan0".to_owned())
-                }
-            },
-            |_| sleeps += 1,
-            6,
-            Duration::from_millis(250),
-        )
-        .expect("station should become available");
-
-        assert_eq!(station, "wlan0");
-        assert_eq!(calls, 3);
-        assert_eq!(sleeps, 2);
-    }
-
-    #[test]
-    fn reports_iwd_station_unavailable_after_bounded_retries() {
-        let mut calls = 0;
-        let error = retry_iwd_station(
-            || {
-                calls += 1;
-                Err(io::Error::new(
-                    io::ErrorKind::NotFound,
-                    "no iwd station found",
-                ))
-            },
-            |_| {},
-            3,
-            Duration::ZERO,
-        )
-        .expect_err("station should remain unavailable");
-
-        assert_eq!(calls, 3);
-        assert_eq!(error.kind(), io::ErrorKind::NotFound);
-        assert_eq!(action_error_code(&error.to_string()), "adapter_unavailable");
+    fn dbm_strength_maps_to_percentage() {
+        assert_eq!(strength_from_dbm(-3700), 63);
+        assert_eq!(strength_from_dbm(-5100), 49);
+        assert_eq!(strength_from_dbm(-9500), 5);
+        assert_eq!(strength_from_dbm(0), 100);
     }
 
     #[test]
@@ -951,26 +988,21 @@ mod tests {
     }
 
     #[test]
-    fn mocked_actions_only_touch_existing_profile_identifiers() {
-        let uuid = "01234567-89ab-cdef-0123-456789abcdef".to_owned();
-        let mut manager = MockNetworkManager::default();
-        manager.apply(CommandRequest::WifiSetEnabled(true));
-        manager.apply(CommandRequest::ConnectSaved(uuid.clone()));
-        manager.apply(CommandRequest::VpnSetEnabled {
-            uuid: uuid.clone(),
-            enabled: true,
-        });
-        manager.apply(CommandRequest::Refresh);
-        assert!(manager.wifi_enabled);
-        assert_eq!(manager.connected_uuid, Some(uuid.clone()));
-        assert_eq!(manager.vpn_uuids, vec![uuid.clone()]);
-        assert_eq!(manager.scan_requests, 1);
-        manager.apply(CommandRequest::DisconnectWifi);
-        manager.apply(CommandRequest::VpnSetEnabled {
-            uuid,
-            enabled: false,
-        });
-        assert!(manager.connected_uuid.is_none());
-        assert!(manager.vpn_uuids.is_empty());
+    fn loopback_interface_has_addresses() {
+        let (ipv4, ipv6) = interface_addresses("lo").unwrap_or_default();
+        assert!(
+            ipv4.iter().any(|addr| addr.starts_with("127.")),
+            "expected 127.0.0.0/8 on lo, got {ipv4:?} / {ipv6:?}"
+        );
+    }
+
+    #[test]
+    fn no_shell_commands_are_used_for_network_state() {
+        // Guardrail: state and actions stay on D-Bus / libc, never a CLI.
+        let source = include_str!("network.rs");
+        let process_spawn = ["Command", "::", "new"].concat();
+        let iwd_cli = ["iw", "ctl"].concat();
+        assert!(!source.contains(&process_spawn));
+        assert!(!source.contains(&iwd_cli));
     }
 }

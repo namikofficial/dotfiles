@@ -7,6 +7,7 @@ mod rollback;
 mod state;
 mod timers;
 mod truth;
+mod verify_sync;
 
 use clap::{Args, Subcommand};
 use serde_json::{json, Value};
@@ -31,6 +32,8 @@ pub(crate) struct StudioArgs {
 enum StudioCommand {
     /// Check studio tooling, Verdaccio, disk usage and user units.
     Doctor,
+    /// Synchronize the canonical scripts/verify* adapters into studio repositories.
+    VerifySync,
     /// Distribute the canonical brand and truth artifacts.
     SyncTruth,
     /// Generate changelogs or publish a tagged GitHub release.
@@ -74,6 +77,7 @@ enum StudioCommand {
 pub(crate) fn run(args: StudioArgs, as_json: bool) -> std::result::Result<(), crate::CliError> {
     let name = match &args.command {
         StudioCommand::Doctor => "doctor",
+        StudioCommand::VerifySync => "verify-sync",
         StudioCommand::SyncTruth => "sync-truth",
         StudioCommand::Changelog { .. } => "changelog",
         StudioCommand::StateSync { .. } => "state-sync",
@@ -89,6 +93,7 @@ pub(crate) fn run(args: StudioArgs, as_json: bool) -> std::result::Result<(), cr
     let mut report = Report::default();
     let result = Context::new(args.dry_run).and_then(|cx| match args.command {
         StudioCommand::Doctor => doctor::run(&cx, &mut report),
+        StudioCommand::VerifySync => verify_sync::run(&cx, &mut report),
         StudioCommand::SyncTruth => truth::run(&cx, &mut report),
         StudioCommand::Changelog { action, repo } => changelog::run(&cx, &mut report, action, repo),
         StudioCommand::StateSync { check } => state::sync(&cx, &mut report, check),
@@ -203,6 +208,17 @@ impl Context {
     }
 
     fn write(&self, report: &mut Report, path: &Path, bytes: &[u8], check: bool) -> Result {
+        self.write_mode(report, path, bytes, check, 0o644)
+    }
+
+    fn write_mode(
+        &self,
+        report: &mut Report,
+        path: &Path,
+        bytes: &[u8],
+        check: bool,
+        mode: u32,
+    ) -> Result {
         let resource = path.display().to_string();
         let previous = match fs::symlink_metadata(path) {
             Ok(metadata) if metadata.is_file() => {
@@ -220,11 +236,9 @@ impl Context {
         } else if self.dry {
             "would-write"
         } else {
-            atomic_write(
-                path,
-                bytes,
-                path.starts_with(&self.state) || path.starts_with(self.config.join("noxctl")),
-            )?;
+            let private =
+                path.starts_with(&self.state) || path.starts_with(self.config.join("noxctl"));
+            atomic_write_mode(path, bytes, if private { mode.min(0o600) } else { mode })?;
             "written"
         };
         report.item(resource, status, Value::Null);
@@ -237,6 +251,10 @@ fn io_error(path: &Path, error: io::Error) -> String {
 }
 
 fn atomic_write(path: &Path, data: &[u8], private: bool) -> Result {
+    atomic_write_mode(path, data, if private { 0o600 } else { 0o644 })
+}
+
+fn atomic_write_mode(path: &Path, data: &[u8], mode: u32) -> Result {
     let parent = path.parent().ok_or("output has no parent directory")?;
     fs::create_dir_all(parent).map_err(|e| io_error(parent, e))?;
     let temp = parent.join(format!(
@@ -247,10 +265,9 @@ fn atomic_write(path: &Path, data: &[u8], private: bool) -> Result {
     let mut file = OpenOptions::new()
         .create_new(true)
         .write(true)
-        .mode(0o600)
+        .mode(mode)
         .open(&temp)
         .map_err(|e| io_error(&temp, e))?;
-    let mode = if private { 0o600 } else { 0o644 };
     let result = file
         .write_all(data)
         .and_then(|_| file.set_permissions(fs::Permissions::from_mode(mode)))

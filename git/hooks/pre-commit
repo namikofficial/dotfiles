@@ -1,2 +1,91 @@
 #!/bin/sh
-exec python3 "$(dirname "$(realpath "$0")")/studio-hook.py" pre-commit "$@"
+set -eu
+dir=$(dirname "$(realpath "$0")")
+
+# Fast staged-diff secret-leak guard for every repository using these hooks.
+python3 - "$@" <<'PY'
+import os
+import re
+import subprocess
+import sys
+
+PATTERNS = [
+    (r"TINYFISH_API_KEY\s*=\s*['\"]?[A-Za-z0-9_-]{8,}", "literal TINYFISH_API_KEY"),
+    (r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----", "private key block"),
+    (r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b", "AWS access key"),
+    (r"\brzp_live_[A-Za-z0-9]{8,}", "Razorpay live key"),
+    (r"\bgh[pousr]_[A-Za-z0-9]{20,}", "GitHub token"),
+    (r"\bgithub_pat_[A-Za-z0-9_]{20,}", "GitHub token"),
+    (r"\bglpat-[A-Za-z0-9_-]{20,}", "GitLab token"),
+    (r"\bsk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}", "OpenAI/Anthropic key"),
+    (r"\bsk_(?:live|test)_[A-Za-z0-9]{16,}", "Stripe secret key"),
+    (r"\bxox[baprs]-[A-Za-z0-9-]{10,}", "Slack token"),
+    (r"\bAIza[A-Za-z0-9_-]{35}\b", "Google API key"),
+    (r"\bAGE-SECRET-KEY-(?:PQ-)?[A-Z0-9]{16,}", "age secret key"),
+    (
+        r"(?i)\b(?:api[_-]?key|secret[_-]?key|access[_-]?token|auth[_-]?token|password)"
+        r"\s*[:=]\s*['\"][A-Za-z0-9_\-+/=]{24,}['\"]",
+        "literal credential",
+    ),
+]
+COMPILED = [(re.compile(pattern), label) for pattern, label in PATTERNS]
+SECRET_SUFFIXES = (".jks", ".keystore", ".p12")
+
+
+def staged_names():
+    result = subprocess.run(
+        ["git", "diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR", "--"],
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return []
+    return [os.fsdecode(raw) for raw in result.stdout.split(b"\0") if raw]
+
+
+issues = []
+for name in staged_names():
+    base = os.path.basename(name).lower()
+    if base.startswith(".env") and not base.endswith((".example", ".sample", ".template")):
+        issues.append(f"{name}: staged environment file")
+    elif base.endswith(SECRET_SUFFIXES):
+        issues.append(f"{name}: staged secret file type")
+
+diff = subprocess.run(
+    [
+        "git",
+        "diff",
+        "--cached",
+        "--no-ext-diff",
+        "--no-color",
+        "--unified=0",
+        "--diff-filter=ACMR",
+        "--",
+    ],
+    capture_output=True,
+    text=True,
+    errors="replace",
+    check=False,
+)
+if diff.returncode == 0:
+    current = ""
+    for line in diff.stdout.splitlines():
+        if line.startswith("+++ b/"):
+            current = line[6:]
+            continue
+        if not line.startswith("+") or line.startswith("+++"):
+            continue
+        added = line[1:]
+        for pattern, label in COMPILED:
+            if pattern.search(added):
+                issues.append(f"{current or '<staged>'}: potential {label}")
+                break
+
+if issues:
+    for issue in dict.fromkeys(issues):
+        print(f"secret guard: {issue}", file=sys.stderr)
+    print("secret guard: remove or redact staged credentials before committing", file=sys.stderr)
+    sys.exit(1)
+PY
+
+exec python3 "$dir/studio-hook.py" pre-commit "$@"

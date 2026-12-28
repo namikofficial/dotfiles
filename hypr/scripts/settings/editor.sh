@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
-ROOT_DIR="$(cd "$(dirname "$SCRIPT_PATH")/../../.." && pwd)"
-SETTINGSCTL="$ROOT_DIR/hypr/scripts/settingsctl"
+NOXCTL="${NOXCTL_BIN:-noxctl}"
 
 prompt_value() {
   local title="$1" current="$2"
@@ -13,58 +11,50 @@ prompt_value() {
 while true; do
   choice="$(
     cat <<MENU | rofi -dmenu -i -p 'Settings Editor' -theme "$HOME/.config/rofi/actions.rasi" || true
-Toggle Notification Sounds|toggle notifications.sounds.enabled|sounds
-Set Notification Timeout|set notifications.timeout|notifications
-Set Action Center Width|set action_center.width|action-center
-Set Action Center Height|set action_center.height|action-center
-Set Lock Blur Passes|set lock_screen.blur_passes|lock-screen
-Set Lock Brightness|set lock_screen.brightness|lock-screen
-Set Wallpaper Interval (minutes)|set wallpaper.rotate_interval_minutes|wallpaper
-Toggle Wallpaper Rotate|toggle wallpaper.rotate_enabled|wallpaper
-Restore Panel|apply panel|panel
-Set Power Profile (power-saver/balanced/performance)|set-string power.default_profile|power
-Set Keyboard Layout|set-string input.kb_layout|input
-Toggle Touchpad Natural Scroll|toggle input.touchpad_natural_scroll|input
-Toggle Workspace Swipe|toggle input.workspace_swipe|input
-Toggle Clipboard History|toggle privacy.clipboard_history_enabled|privacy
-Set Default Browser Desktop ID|set-string default_apps.browser_desktop|default-apps
-Set Default Image Viewer Desktop ID|set-string default_apps.image_viewer_desktop|default-apps
+Toggle Shell Sounds|toggle|shell.sound_enabled
+Toggle Reduced Motion|toggle|shell.reduced_motion
+Toggle Island|toggle|island.enabled
+Toggle Calendar Sync|toggle|calendar.sync_enabled
+Toggle Soundscape|toggle|soundscape.enabled
+Toggle Night Light|toggle|night_light.enabled
+Toggle Battery Conservation|toggle|battery.conservation
+Toggle Locked Palette|toggle|appearance.locked_palette
+Toggle Flow Shader|toggle|flow.shader_enabled
+Set Appearance Radius|set|appearance.radius
+Set Appearance Density|set|appearance.density
+Set Glass Mode|set|appearance.glass_mode
+Set Bar Layout|set|bar.layout
+Set Theme Mode|set|appearance.theme_mode
+Set Theme Variant|set|appearance.theme_variant
+Set AI Endpoint|set|ai.endpoint
 Back|back|none
 MENU
   )"
 
   [[ -n "$choice" ]] || exit 0
-  action="${choice#*|}"
-  action="${action%%|*}"
-  path="${choice#*|}"
-  path="${path#*|}"
-  path="${path%%|*}"
-  section="${choice##*|}"
+  label="${choice%%|*}"
+  rest="${choice#*|}"
+  action="${rest%%|*}"
+  path="${choice##*|}"
 
   if [[ "$action" == "back" ]]; then
     exit 0
   fi
 
   if [[ "$action" == "toggle" ]]; then
-    "$SETTINGSCTL" toggle "$path"
-    "$SETTINGSCTL" apply "$section"
-    continue
-  fi
-
-  if [[ "$action" == "apply" ]]; then
-    "$SETTINGSCTL" apply "$section"
-    continue
-  fi
-
-  if [[ "$action" == "set" || "$action" == "set-string" ]]; then
-    current="$("$SETTINGSCTL" get "$path" || true)"
-    value="$(prompt_value "$path" "$current")"
-    [[ -n "$value" ]] || continue
-    if [[ "$action" == "set" ]]; then
-      "$SETTINGSCTL" set "$path" "$value"
+    current="$("$NOXCTL" settings get "$path" 2>/dev/null || true)"
+    if [[ "$current" == "true" ]]; then
+      "$NOXCTL" settings set "$path" false
     else
-      "$SETTINGSCTL" set-string "$path" "$value"
+      "$NOXCTL" settings set "$path" true
     fi
-    "$SETTINGSCTL" apply "$section"
+    continue
+  fi
+
+  if [[ "$action" == "set" ]]; then
+    current="$("$NOXCTL" settings get "$path" 2>/dev/null || true)"
+    value="$(prompt_value "$label" "$current")"
+    [[ -n "$value" ]] || continue
+    "$NOXCTL" settings set "$path" "$value"
   fi
 done

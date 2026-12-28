@@ -1,34 +1,75 @@
 #!/usr/bin/env bash
+# NoxFlow project cockpit: zoxide-aware project picker with git worktrees and
+# the noxctl work cockpit as the primary action.
 set -Eeuo pipefail
 
 start_dir="${1:-$PWD}"
 script_path="$(readlink -f -- "${BASH_SOURCE[0]}")"
 repo_root="$(cd "$(dirname "$script_path")/.." && pwd)"
-roots=("$HOME/Documents/code" "$HOME/dev")
-choices=()
-for root in "${roots[@]}"; do
-  [[ -d "$root" ]] || continue
-  while IFS= read -r -d '' path; do choices+=("$path"); done < <(find "$root" -maxdepth 3 -type d -name .git -prune -printf '%h\0' 2>/dev/null)
-done
-git_root="$(git -C "$start_dir" rev-parse --show-toplevel 2>/dev/null || true)"
-[[ -n "$git_root" ]] && choices=("$git_root" "${choices[@]}")
-(( ${#choices[@]} > 0 )) || choices=("$start_dir")
 
-selected="$(printf '%s\n' "${choices[@]}" | awk '!seen[$0]++' | fzf --height=55% --layout=reverse --border --prompt=' project › ' --header='Select a project, then choose an action' --preview='git -C {} status -sb 2>/dev/null || true')" || true
+choices=()
+
+add_choice() {
+  local dir="$1"
+  [[ -n "$dir" && -d "$dir" ]] || return 0
+  choices+=("$dir")
+}
+
+# Current directory and repository root first.
+add_choice "$start_dir"
+git_root="$(git -C "$start_dir" rev-parse --show-toplevel 2>/dev/null || true)"
+add_choice "$git_root"
+
+# Every worktree of the current repository, including linked worktrees.
+if [[ -n "$git_root" ]]; then
+  while IFS= read -r worktree; do
+    add_choice "$worktree"
+  done < <(git -C "$git_root" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
+fi
+
+# zoxide frecency list, filtered to project roots.
+if command -v zoxide >/dev/null 2>&1; then
+  while IFS= read -r dir; do
+    [[ -e "$dir/.git" ]] || continue
+    add_choice "$dir"
+  done < <(zoxide query --list 2>/dev/null | head -n 200)
+fi
+
+((${#choices[@]} > 0)) || add_choice "$PWD"
+unique_choices="$(printf '%s\n' "${choices[@]}" | awk 'NF && !seen[$0]++')"
+
+selected="$(printf '%s\n' "$unique_choices" | fzf \
+  --height=60% \
+  --layout=reverse \
+  --border \
+  --prompt=' project › ' \
+  --header='zoxide · git worktrees · Enter to pick an action' \
+  --preview='p={}; if [ -d "$p" ]; then git -C "$p" status -sb 2>/dev/null || ls -la "$p"; fi' \
+  --preview-window='right:50%:wrap')" || true
 [[ -n "$selected" ]] || exit 0
 
 name="$(basename "$selected" | tr -cs '[:alnum:]_-' '-' | sed 's/^-*//;s/-*$//')"
 [[ -n "$name" ]] || name="project"
+
 action="$(printf '%s\n' \
-  'attach  · switch to the project session' \
+  'work    · noxctl work cockpit (nvim/agent/dev/git)' \
+  'attach  · switch to the project tmux session' \
   'editor  · open the project in EDITOR' \
   'git     · open lazygit' \
-  'logs    · inspect project logs or recent commits' \
-  'check   · run the project check/doctor' | \
+  'logs    · inspect recent commits or project logs' \
+  'check   · run the project check/doctor' |
   fzf --height=45% --layout=reverse --border --prompt=' action › ' --header="$selected")" || true
 [[ -n "$action" ]] || exit 0
 
 case "$action" in
+  work*)
+    if command -v noxctl >/dev/null 2>&1 && noxctl work "$selected" 2>/dev/null; then
+      exit 0
+    fi
+    printf '\nnoxctl work unavailable; attaching a tmux session instead.\n' >&2
+    tmux has-session -t "=$name" 2>/dev/null || tmux new-session -d -s "$name" -c "$selected"
+    tmux switch-client -t "=$name"
+    ;;
   attach*)
     tmux has-session -t "=$name" 2>/dev/null || tmux new-session -d -s "$name" -c "$selected"
     tmux switch-client -t "=$name"
@@ -36,12 +77,14 @@ case "$action" in
   editor*) exec "${EDITOR:-nvim}" "$selected" ;;
   git*)
     if command -v lazygit >/dev/null 2>&1; then exec lazygit -p "$selected"; fi
-    git -C "$selected" status -sb; read -r
+    git -C "$selected" status -sb
+    read -r
     ;;
   logs*)
     log_script="$repo_root/hypr/scripts/project-logs.sh"
     if [[ -x "$log_script" ]]; then exec "$log_script" "$selected"; fi
-    git -C "$selected" --no-pager log --oneline -n 40; read -r
+    git -C "$selected" --no-pager log --oneline -n 40
+    read -r
     ;;
   check*)
     if command -v dev-doctor >/dev/null 2>&1; then (cd "$selected" && dev-doctor); else git -C "$selected" status -sb; fi

@@ -46,8 +46,8 @@ case "$choice" in
   Health) exec kitty -e /usr/bin/zsh -lic "'$DOTFILES_ROOT/setup/dev-health.sh'; read -r -p 'Press enter to close'" ;;
   "Health (JSON)") exec kitty -e /usr/bin/zsh -lic "'$DOTFILES_ROOT/setup/dev-health.sh' --json; read -r -p 'Press enter to close'" ;;
   "Settings Hub") exec "$SCRIPT_DIR/settings-hub.sh" ;;
-  "Settings Doctor") exec kitty -e /usr/bin/zsh -lic "'$DOTFILES_ROOT/hypr/scripts/settingsctl' doctor; read -r -p 'Press enter to close'" ;;
-  "Settings Keycheck") exec kitty -e /usr/bin/zsh -lic "'$DOTFILES_ROOT/hypr/scripts/settingsctl' keycheck; read -r -p 'Press enter to close'" ;;
+  "Settings Doctor") exec kitty -e /usr/bin/zsh -lic "noxctl settings validate; read -r -p 'Press enter to close'" ;;
+  "Settings Keycheck") exec kitty -e /usr/bin/zsh -lic "'$DOTFILES_ROOT/setup/check-keybinds.sh'; read -r -p 'Press enter to close'" ;;
   "Project Profiles") exec kitty -e /usr/bin/zsh -lic "'$DOTFILES_ROOT/setup/project-profile.sh' status; read -r -p 'Press enter to close'" ;;
   "Project Resume") exec "$SCRIPT_DIR/project-resume.sh" ;;
   Launcher) exec "$SCRIPT_DIR/launcher.sh" --fast ;;

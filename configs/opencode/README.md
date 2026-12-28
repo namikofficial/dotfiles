@@ -68,13 +68,13 @@ catalog. Restart or run `opencode reload` after configuration changes, then
 inspect resolved role names with
 `opencode debug config | jq -r '.[0].info.agents | keys[]'`.
 
-`quality_contract.md` and `verification_policy.md` are loaded as global
+`ai/system/GLOBAL.md` and `ai/system/VERIFICATION.md` are loaded as global
 instructions, so every task inherits the same conduct and result vocabulary.
-`worker_contract.md` is deliberately *not* global: each explorer and worker
-prompt points at it and reads it on spawn, which keeps the contract in one file
-without paying for it on every coordinator request. When a child returns, treat
-its report as evidence — it is required to separate observed checks from
-assumptions.
+`configs/opencode/instructions/worker_contract.md` is deliberately *not* global:
+each explorer and worker prompt points at it and reads it on spawn, which keeps
+the contract in one file without paying for it on every coordinator request.
+When a child returns, treat its report as evidence — it is required to separate
+observed checks from assumptions.
 
 `Super+Tab` is owned by Hyprland workspace overview and is unrelated to OpenCode task execution. Use `/fix` inside OpenCode for end-to-end coding work; use `Super+Space` for the NoxFlow AI launcher.
 
@@ -88,10 +88,12 @@ native V2 `mcp.servers` layout. The browser attaches to the active Chrome
 profile using auto-connect; enable remote debugging and approve the connection
 when Chrome prompts. Run `opencode mcp list` to check connections.
 
-The shared skill inventory contains only six official Expo skills: overview,
-native UI, routing, data fetching, dev client, and SDK upgrades. The source is
-`~/.agents/skills`; managed OpenCode skill links point there. No Expo MCP or
-additional design libraries are installed.
+The canonical skill catalog is the flat `ai/skills/<name>/SKILL.md` tree,
+including the six official Expo skills (overview, native UI, routing, data
+fetching, dev client, SDK upgrades). `setup/sync-skills.sh` links every catalog
+entry into `~/.agents/skills`, `~/.config/opencode/skills`, `~/.claude/skills`,
+and `~/.omp/agent/skills` without writing into the repository; use `--check` to
+detect drift. No Expo MCP or additional design libraries are installed.
 
 The development resource profile is separate from MCP profiles. Review and
 apply it with:

@@ -33,13 +33,50 @@ return {
         end, 1000)
       end
 
+      -- Neovim maps *.qml to the `qml` filetype while the parser is named
+      -- `qmljs`; register the alias so FileType callbacks find the parser.
+      pcall(vim.treesitter.language.register, "qmljs", "qml")
+
+      local filetypes = {
+        "bash",
+        "sh",
+        "css",
+        "diff",
+        "dockerfile",
+        "gitcommit",
+        "html",
+        "javascript",
+        "json",
+        "jsonc",
+        "lua",
+        "markdown",
+        "markdown.mdx",
+        "qml",
+        "qmljs",
+        "regex",
+        "rust",
+        "toml",
+        "tsx",
+        "typescript",
+        "typescriptreact",
+        "yaml",
+        "yaml.docker-compose",
+        "yaml.gitlab",
+        "yaml.helm-values",
+      }
+
       vim.api.nvim_create_autocmd("FileType", {
         group = vim.api.nvim_create_augroup("noxflow_treesitter", { clear = true }),
-        pattern = { "bash", "sh", "css", "dockerfile", "html", "javascript", "json", "jsonc", "lua", "markdown", "markdown.mdx", "rust", "toml", "tsx", "typescript", "typescriptreact", "yaml", "yaml.docker-compose", "yaml.gitlab", "yaml.helm-values" },
+        pattern = filetypes,
         callback = function(args)
-          local language = vim.treesitter.language.get_lang(vim.bo[args.buf].filetype)
-          if language and vim.treesitter.language.add(language) then
-            vim.treesitter.start(args.buf, language)
+          local ft = vim.bo[args.buf].filetype
+          local language = vim.treesitter.language.get_lang(ft) or ft
+          if ft == "qml" then
+            language = "qmljs"
+          end
+          local ok, added = pcall(vim.treesitter.language.add, language)
+          if ok and added then
+            pcall(vim.treesitter.start, args.buf, language)
           end
         end,
       })

@@ -1,7 +1,11 @@
+pub mod activity;
 pub mod audio;
 pub mod bluetooth;
 pub mod brightness;
+pub mod dev_resources;
 pub mod hyprland;
 pub mod media;
 pub mod network;
+pub mod pipewire;
 pub mod power;
+pub mod session_lock;

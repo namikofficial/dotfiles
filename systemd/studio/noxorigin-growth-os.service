@@ -1,14 +1,22 @@
 [Unit]
-Description=NoxOrigin Growth OS
-After=network.target
+Description=NoxOrigin Growth OS (Social Studio + Sales CRM on 127.0.0.1:4311)
+Wants=network-online.target
+After=network-online.target
 
 [Service]
+Type=simple
 WorkingDirectory=%h/Documents/code/noxorigin/seo-marketing-automation
-Environment=NOX_STUDIO_PORT=4311 NOX_STUDIO_HOST=127.0.0.1
+Environment=TZ=Asia/Kolkata
+Environment=NOX_STUDIO_HOST=127.0.0.1
+Environment=NOX_STUDIO_PORT=4311
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-%h/Documents/code/noxorigin/seo-marketing-automation/.env
 EnvironmentFile=-%h/.config/noxctl/growth-os.env
-ExecStart=/usr/bin/zsh -lc 'exec pnpm run studio'
+ExecStartPre=-/usr/bin/docker start noxorigin-postgres-1
+ExecStart=/usr/bin/zsh -lc 'exec pnpm studio'
 Restart=on-failure
 RestartSec=5
+KillMode=mixed
 
 [Install]
 WantedBy=default.target

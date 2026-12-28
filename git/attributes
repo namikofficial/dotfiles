@@ -1,0 +1,12 @@
+# Syntax-aware AST merge driver for languages mergiraf understands.
+*.rs merge=mergiraf
+*.ts merge=mergiraf
+*.tsx merge=mergiraf
+*.js merge=mergiraf
+*.jsx merge=mergiraf
+*.mjs merge=mergiraf
+*.cjs merge=mergiraf
+*.json merge=mergiraf
+*.yaml merge=mergiraf
+*.yml merge=mergiraf
+*.toml merge=mergiraf

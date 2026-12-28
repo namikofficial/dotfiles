@@ -126,6 +126,23 @@ Sensitive fields (ending in `_key`, `_token`, `_secret`, `_password`,
 or named `api_key`) are replaced with `"__REDACTED__"` in `noxctl config`
 output. The actual values are never written to stdout.
 
+## Runtime settings
+
+Runtime settings are separate from the TOML configuration: `noxd` stores them
+at `$XDG_STATE_HOME/noxflow/settings.json` and exposes the typed schema through
+`noxctl settings`.
+
+```sh
+noxctl settings list
+noxctl settings get appearance.glass_mode
+noxctl settings set appearance.glass_mode frosted
+noxctl settings validate
+noxctl settings schema
+```
+
+Use `noxctl settings reset [KEY]` to restore schema defaults. See
+`docs/SETTINGS_SYSTEM.md` for the complete command reference.
+
 ## Config display
 
 ```sh

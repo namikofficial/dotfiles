@@ -1,8 +1,401 @@
 #!/usr/bin/env bash
+# NoxFlow global push-to-talk local voice dictation (Whisper 2.0).
+#
+# Bound to Super+Alt+V (Super+V stays the clipboard manager). The first press
+# starts a PipeWire capture child whose command line contains nox-whisper,
+# which the Dynamic Island polls to show the live dictation waveform pill.
+# The next press stops the recorder, transcribes locally with whisper.cpp or
+# faster-whisper/openai-whisper, and injects the text with wtype.
+#
+# Environment:
+#   NOX_WHISPER_CPP        path to whisper.cpp CLI (whisper-cli)
+#   NOX_WHISPER_MODEL      path to a ggml-*.bin model
+#   NOX_WHISPER_MODEL_SIZE faster-whisper / whisper model name (default base)
+#   NOX_WHISPER_LANG       spoken language (default en)
+#   NOX_AI_DEVICE          auto | cpu | cuda
+#   NOX_AI_PYTHON          Python with faster-whisper or whisper installed
+#
+# Usage: nox-whisper [toggle|--start|--stop|--status|--check]
 set -euo pipefail
 
-MANAGER="$(cd "$(dirname "$0")" && pwd)/nox-gpu-manager.sh"
-if [ "${NOX_AI_DEVICE:-auto}" = cuda ] || { [ "${NOX_AI_DEVICE:-auto}" = auto ] && command -v nvidia-smi >/dev/null 2>&1; }; then
-  exec "$MANAGER" with "${NOX_AI_PYTHON:-$HOME/.local/share/nox-ai/bin/python}" -m whisper "$@" --device cuda
+self="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/$(basename -- "${BASH_SOURCE[0]}")"
+state_dir="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/nox-whisper"
+wav="$state_dir/recording.wav"
+raw="$state_dir/recording.raw"
+child_pidfile="$state_dir/recorder.pid"
+input_pidfile="$state_dir/input.pid"
+stamp_file="$state_dir/last-action"
+log_file="$state_dir/last.log"
+
+usage() {
+  cat <<'USAGE'
+Usage: nox-whisper [toggle|--toggle] [--start] [--stop] [--status] [--check]
+
+  toggle (default)  Start recording when idle, stop and dictate when recording.
+  --start           Start recording.
+  --stop            Stop recording, transcribe and inject.
+  --status          Print recording or idle.
+  --check           Report capture, transcription and injection tools.
+USAGE
+}
+
+notify() {
+  local urgency="$1" title="$2" body="$3"
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send -a "NoxFlow Dictation" -u "$urgency" "$title" "$body" >/dev/null 2>&1 || true
+  fi
+}
+
+is_recording() {
+  [[ -f "$child_pidfile" ]] || return 1
+  local pid
+  pid="$(cat "$child_pidfile" 2>/dev/null || true)"
+  [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null
+}
+
+debounce() {
+  local now last
+  now="$(date +%s%N 2>/dev/null || printf '%s000000000' "$(date +%s)")"
+  if [[ -f "$stamp_file" ]]; then
+    last="$(cat "$stamp_file" 2>/dev/null || printf '0')"
+    if ((now - last < 300000000)); then
+      return 0
+    fi
+  fi
+  printf '%s' "$now" >"$stamp_file"
+  return 1
+}
+
+find_whisper_cpp() {
+  local cli="${NOX_WHISPER_CPP:-}"
+  if [[ -n "$cli" && -x "$cli" ]]; then
+    printf '%s\n' "$cli"
+    return 0
+  fi
+  local candidate
+  for candidate in whisper-cli whisper-cpp whisper; do
+    if candidate="$(command -v "$candidate" 2>/dev/null)"; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+find_whisper_model() {
+  local model="${NOX_WHISPER_MODEL:-}"
+  if [[ -n "$model" && -f "$model" ]]; then
+    printf '%s\n' "$model"
+    return 0
+  fi
+  local -a roots=(
+    "${XDG_DATA_HOME:-$HOME/.local/share}/nox-ai/models"
+    "$HOME/.local/share/nox-ai/models/whisper"
+    "$HOME/.local/share/whisper.cpp/models"
+    "$HOME/.cache/whisper.cpp"
+    "$HOME/ai-models/whisper"
+    "$HOME/llama-models/whisper"
+    "/usr/share/whisper.cpp/models"
+  )
+  local root file
+  for root in "${roots[@]}"; do
+    [[ -d "$root" ]] || continue
+    for file in "$root"/ggml-*.bin; do
+      if [[ -f "$file" ]]; then
+        printf '%s\n' "$file"
+        return 0
+      fi
+    done
+  done
+  return 1
+}
+
+find_python() {
+  local python="${NOX_AI_PYTHON:-$HOME/.local/share/nox-ai/bin/python}"
+  if [[ -x "$python" ]]; then
+    printf '%s\n' "$python"
+    return 0
+  fi
+  if command -v python3 >/dev/null 2>&1; then
+    command -v python3
+    return 0
+  fi
+  return 1
+}
+
+record_child() {
+  local out="$1"
+  local rec
+  if command -v pw-record >/dev/null 2>&1; then
+    pw-record --format s16 --rate 16000 --channels 1 "$out" &
+    rec=$!
+  elif command -v parec >/dev/null 2>&1; then
+    parec --format=s16le --rate=16000 --channels=1 --device=@DEFAULT_SOURCE@ >"$out.raw" &
+    rec=$!
+  else
+    printf 'nox-whisper: neither pw-record nor parec is installed\n' >&2
+    exit 1
+  fi
+  printf '%s\n' "$rec" >"$input_pidfile"
+  trap 'kill "$rec" 2>/dev/null || true; wait "$rec" 2>/dev/null || true; rm -f "$input_pidfile" "$child_pidfile"; exit 0' TERM INT
+  wait "$rec" || true
+}
+
+start_recording() {
+  mkdir -p "$state_dir"
+  chmod 700 "$state_dir"
+  rm -f "$wav" "$raw" "$wav.txt" "$child_pidfile" "$input_pidfile"
+  if ! command -v pw-record >/dev/null 2>&1 && ! command -v parec >/dev/null 2>&1; then
+    notify critical "Dictation unavailable" "Install pipewire (pw-record) or pulseaudio-utils (parec)."
+    return 1
+  fi
+  setsid "$self" --record-child "$wav" </dev/null >/dev/null 2>&1 &
+  printf '%s\n' "$!" >"$child_pidfile"
+  return 0
+}
+
+stop_recording() {
+  local wrapper="" input=""
+  if [[ -f "$child_pidfile" ]]; then
+    wrapper="$(cat "$child_pidfile" 2>/dev/null || true)"
+  fi
+  if [[ -f "$input_pidfile" ]]; then
+    input="$(cat "$input_pidfile" 2>/dev/null || true)"
+  fi
+  if [[ -n "$input" ]]; then
+    kill -TERM "$input" 2>/dev/null || true
+  fi
+  if [[ -n "$wrapper" ]]; then
+    kill -TERM "$wrapper" 2>/dev/null || true
+  fi
+  sleep 0.2
+  if [[ -n "$input" ]]; then
+    kill -KILL "$input" 2>/dev/null || true
+  fi
+  if [[ -n "$wrapper" ]]; then
+    kill -KILL "$wrapper" 2>/dev/null || true
+  fi
+  rm -f "$child_pidfile" "$input_pidfile"
+}
+
+prepare_audio() {
+  if [[ -f "$raw" && -s "$raw" ]]; then
+    if command -v ffmpeg >/dev/null 2>&1; then
+      ffmpeg -loglevel error -y -f s16le -ar 16000 -ac 1 -i "$raw" "$wav" || return 1
+      rm -f "$raw"
+    else
+      rm -f "$raw"
+      return 1
+    fi
+  fi
+  [[ -f "$wav" && -s "$wav" ]]
+}
+
+transcribe_cpp() {
+  local cli="$1" model="$2" audio="$3"
+  local out_prefix="$state_dir/whisper-out"
+  rm -f "$out_prefix.txt"
+  "$cli" -m "$model" -f "$audio" -l "${NOX_WHISPER_LANG:-en}" -nt -otxt -of "$out_prefix" >"$log_file" 2>&1 || return 1
+  [[ -s "$out_prefix.txt" ]] || return 1
+  tr '\n' ' ' <"$out_prefix.txt"
+}
+
+transcribe_python() {
+  local audio="$1"
+  local python
+  python="$(find_python)" || return 1
+  "$python" - "$audio" <<'PY'
+import os
+import sys
+
+audio = sys.argv[1]
+model_size = os.environ.get("NOX_WHISPER_MODEL_SIZE", "base")
+language = os.environ.get("NOX_WHISPER_LANG", "en") or None
+
+
+def pick_device():
+    wanted = os.environ.get("NOX_AI_DEVICE", "auto")
+    if wanted in ("cpu", "cuda"):
+        return wanted
+    try:
+        import torch
+
+        return "cuda" if torch.cuda.is_available() else "cpu"
+    except Exception:
+        return "cpu"
+
+
+device = pick_device()
+text = ""
+try:
+    from faster_whisper import WhisperModel
+
+    compute = "float16" if device == "cuda" else "int8"
+    model = WhisperModel(model_size, device=device, compute_type=compute)
+    segments, _info = model.transcribe(audio, language=language, vad_filter=False)
+    text = " ".join(segment.text.strip() for segment in segments if segment.text.strip())
+except Exception as faster_error:
+    try:
+        import whisper as openai_whisper
+
+        model = openai_whisper.load_model(model_size, device=device)
+        try:
+            result = model.transcribe(audio, language=language, fp16=(device == "cuda"))
+        except Exception:
+            if device == "cpu":
+                raise
+            model = openai_whisper.load_model(model_size, device="cpu")
+            result = model.transcribe(audio, language=language, fp16=False)
+        text = str(result.get("text", "")).strip()
+    except Exception as whisper_error:
+        print(f"faster-whisper: {faster_error}; whisper: {whisper_error}", file=sys.stderr)
+        raise SystemExit(1)
+
+print(" ".join(text.split()))
+PY
+}
+
+transcribe() {
+  local audio="$1"
+  local cli model
+  if cli="$(find_whisper_cpp)" && model="$(find_whisper_model)"; then
+    transcribe_cpp "$cli" "$model" "$audio" && return 0
+  fi
+  transcribe_python "$audio"
+}
+
+inject_text() {
+  local text="$1"
+  if command -v wtype >/dev/null 2>&1; then
+    wtype -- "$text"
+    return 0
+  fi
+  if command -v wl-copy >/dev/null 2>&1; then
+    printf '%s' "$text" | wl-copy
+    notify normal "Dictation copied" "wtype is missing; text is on the clipboard."
+    return 0
+  fi
+  notify critical "Dictation failed" "Neither wtype nor wl-copy is installed."
+  printf '%s\n' "$text"
+  return 1
+}
+
+run_check() {
+  local missing=0 tool cli model python
+  printf 'audio capture: '
+  if command -v pw-record >/dev/null 2>&1; then
+    printf 'pw-record (%s)\n' "$(command -v pw-record)"
+  elif command -v parec >/dev/null 2>&1; then
+    printf 'parec (%s)\n' "$(command -v parec)"
+  else
+    printf 'MISSING (pw-record or parec)\n'
+    missing=1
+  fi
+  printf 'whisper.cpp: '
+  if cli="$(find_whisper_cpp)"; then
+    printf '%s\n' "$cli"
+  else
+    printf 'not installed\n'
+  fi
+  printf 'whisper.cpp model: '
+  if model="$(find_whisper_model)"; then
+    printf '%s\n' "$model"
+  else
+    printf 'not found (set NOX_WHISPER_MODEL)\n'
+  fi
+  printf 'python: '
+  if python="$(find_python)"; then
+    printf '%s\n' "$python"
+  else
+    printf 'MISSING\n'
+    missing=1
+  fi
+  printf 'text injection: '
+  if command -v wtype >/dev/null 2>&1; then
+    printf 'wtype (%s)\n' "$(command -v wtype)"
+  elif command -v wl-copy >/dev/null 2>&1; then
+    printf 'wl-copy fallback (%s)\n' "$(command -v wl-copy)"
+  else
+    printf 'MISSING (wtype)\n'
+    missing=1
+  fi
+  for tool in ffmpeg notify-send; do
+    if command -v "$tool" >/dev/null 2>&1; then
+      printf '%s: %s\n' "$tool" "$(command -v "$tool")"
+    else
+      printf '%s: not installed (optional)\n' "$tool"
+    fi
+  done
+  return "$missing"
+}
+
+if [[ "${1:-}" == "--record-child" ]]; then
+  record_child "${2:?missing output path}"
+  exit 0
 fi
-exec "${NOX_AI_PYTHON:-$HOME/.local/share/nox-ai/bin/python}" -m whisper "$@" --device cpu
+
+if (($# > 1)); then
+  usage >&2
+  exit 2
+fi
+
+action="${1:-toggle}"
+
+case "$action" in
+  -h | --help | help)
+    usage
+    exit 0
+    ;;
+  --status | status)
+    if is_recording; then
+      printf 'recording\n'
+    else
+      printf 'idle\n'
+    fi
+    exit 0
+    ;;
+  --check | check)
+    run_check
+    exit $?
+    ;;
+  --start | start)
+    if is_recording; then
+      exit 0
+    fi
+    if debounce; then
+      exit 0
+    fi
+    start_recording
+    exit 0
+    ;;
+  --stop | stop)
+    stop_recording
+    if ! prepare_audio; then
+      notify normal "Dictation" "No audio was captured."
+      exit 0
+    fi
+    text="$(transcribe 2>"$log_file" || true)"
+    text="$(printf '%s' "$text" | tr '\n' ' ' | tr -s ' ' | awk '{ gsub(/^ +| +$/, ""); print }')"
+    if [[ -z "$text" ]]; then
+      notify normal "Dictation" "Nothing transcribed. See $log_file."
+      exit 0
+    fi
+    inject_text "$text"
+    exit $?
+    ;;
+  toggle | --toggle)
+    if debounce; then
+      exit 0
+    fi
+    if is_recording; then
+      "$self" --stop
+    else
+      start_recording
+    fi
+    exit 0
+    ;;
+  *)
+    usage >&2
+    exit 2
+    ;;
+esac

@@ -2,7 +2,7 @@
 
 warn_missing_tools_once() {
   emulate -L zsh
-  [[ -o interactive ]] || return 0
+  [[ -o interactive && -t 1 ]] || return 0
 
   local cache_dir="$HOME/.cache/zsh"
   local stamp_file="${cache_dir}/.missing-tools-warned-$(date +%Y%m%d)"
@@ -26,7 +26,7 @@ warn_missing_tools_once() {
 
 run_weekly_dev_doctor_check() {
   emulate -L zsh
-  [[ -o interactive ]] || return 0
+  [[ -o interactive && -t 1 ]] || return 0
 
   local doctor_bin=""
   if [ -x "${SCRIPTS_BIN:-}/dev-doctor" ]; then
@@ -41,16 +41,24 @@ run_weekly_dev_doctor_check() {
   local stamp_file="${cache_dir}/.dev-doctor-weekly-$(date +%G%V)"
   mkdir -p "$cache_dir"
   [ -f "$stamp_file" ] && return 0
-
-  if command -v timeout >/dev/null 2>&1; then
-    timeout 12s "$doctor_bin" >/dev/null 2>&1 || print -P "%F{yellow}zsh:%f weekly dev-doctor found issues (run: dev-doctor)"
-  else
-    "$doctor_bin" >/dev/null 2>&1 || print -P "%F{yellow}zsh:%f weekly dev-doctor found issues (run: dev-doctor)"
-  fi
-
   : >| "$stamp_file"
+
+  # Run asynchronously; never block shell startup. Result surfaces as a
+  # low-priority NoxFlow notification when issues are found.
+  (
+    local status=0
+    if command -v timeout >/dev/null 2>&1; then
+      timeout 12s "$doctor_bin" >/dev/null 2>&1 || status=$?
+    else
+      "$doctor_bin" >/dev/null 2>&1 || status=$?
+    fi
+    if (( status != 0 )); then
+      if command -v notify-send >/dev/null 2>&1; then
+        notify-send -a "dev-doctor" "Weekly dev-doctor" "Issues found — run: dev-doctor" >/dev/null 2>&1 || true
+      fi
+    fi
+  ) >/dev/null 2>&1 &!
 }
 
 warn_missing_tools_once
 run_weekly_dev_doctor_check
-

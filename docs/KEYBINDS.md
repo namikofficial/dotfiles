@@ -31,10 +31,14 @@ flowchart LR
 | `Super + Alt + R` | Execute command | `node ~/Documents/code/nox-browser-bridge/dist/server/ctl.js resume` |
 | `Super + Alt + O` | Execute command | `~/.local/bin/noxctl panel toggle ai-bridge` |
 | `Super + C` | Execute command | `~/.local/bin/noxctl panel toggle control` |
-| `Super + N` | Execute command | `~/.local/bin/noxctl panel toggle notifications` |
+| `Super + N` | Execute command | `sh -lc 'if ! "~/.local/bin/noxctl" panel toggle scratchpad >/dev/null 2>&1; then exec "~/.config/hypr/scripts/scratchpad-manager.sh" launch notes; fi'` |
+| `Super + Ctrl + N` | Execute command | `~/.local/bin/noxctl panel toggle notifications` |
 | `Super + M` | Execute command | `~/.local/bin/noxctl panel toggle media` |
 | `Super + V` | Execute command | `~/.config/hypr/scripts/cliphist-rofi.sh` |
 | `Super + W` | Execute command | `~/.local/bin/noxctl panel toggle wallpaper` |
+| `Super + X` | Execute command | `sh -lc 'if ! "~/.local/bin/noxctl" panel toggle power >/dev/null 2>&1; then exec "~/.config/hypr/scripts/power-menu.sh"; fi'` |
+| `Super + Shift + slash` | Execute command | `~/.local/bin/noxctl panel toggle atlas` |
+| `Super + Shift + D` | Execute command | `hyprctl eval '_G.NOX_HYPR_DEMO()'` |
 | `Super + Shift + S` | Execute command | `~/.local/bin/noxctl panel toggle capture` |
 | `Super + ,` | Execute command | `~/.local/bin/noxctl panel toggle settings` |
 | `Super + D` | Execute command | `~/.local/bin/noxctl panel toggle dashboard` |
@@ -78,12 +82,15 @@ flowchart LR
 | `Super + Alt + N` | Execute command | `~/.local/bin/noxctl panel toggle dnd` |
 | `Super + Shift + N` | Execute command | `~/.config/hypr/scripts/open-notes.sh` |
 | `Super + Alt + E` | Execute command | `~/.config/hypr/scripts/open-notes.sh` |
+| `Super + Alt + V` | Execute command | `sh -lc 'p="$HOME/.local/bin/nox-whisper"; if [ ! -x "$p" ]; then p="$HOME/Documents/code/dotfiles/system/ai/nox-whisper"; fi; if [ -x "$p" ]; then exec "$p"; fi'` |
 | `Super + Shift + Q` | Close active window | `—` |
 | `Super + Shift + M` | Execute command | `~/.config/hypr/scripts/minimize-window.sh minimize` |
 | `Super + F` | Execute command | `~/.config/hypr/scripts/float-toggle-smart.sh` |
-| `Super + Shift + F` | Toggle fullscreen/maximized | `mode=maximized` |
+| `Super + Shift + F` | Execute command | `sh -lc 'if ! "~/.local/bin/noxctl" panel toggle flow >/dev/null 2>&1; then hyprctl eval "_G.NOX_HYPR_FLOW()" >/dev/null 2>&1; fi'` |
+| `Super + Ctrl + Shift + F` | Toggle fullscreen/maximized | `mode=maximized` |
 | `Super + Ctrl + F` | Toggle fullscreen/maximized | `mode=fullscreen` |
-| `Super + Shift + P` | Toggle pseudo-tile | `—` |
+| `Super + Shift + P` | Execute command | `hyprctl eval '_G.NOX_HYPR_TOGGLE_PIP()'` |
+| `Super + Shift + U` | Toggle pseudo-tile | `—` |
 | `Super + Ctrl + C` | Center active window | `—` |
 
 ## Window / Layout
@@ -97,12 +104,21 @@ flowchart LR
 | `Super + Shift + G` | Execute command | `~/.config/hypr/scripts/layout-switcher.sh allfloat` |
 | `Super + Ctrl + G` | Execute command | `~/.config/hypr/scripts/layout-switcher.sh master` |
 | `Super + Ctrl + Shift + G` | Execute command | `~/.config/hypr/scripts/layout-switcher.sh dwindle` |
-| `Super + Ctrl + Alt + G` | Execute command | `~/.config/hypr/scripts/layout-switcher.sh scroll` |
+| `Super + Ctrl + Alt + G` | Execute command | `hyprctl eval 'hl.config({ general = { layout = "scrolling" } })'` |
 | `Super + Ctrl + Alt + Shift + G` | Execute command | `~/.config/hypr/scripts/layout-switcher.sh monocle` |
 | `Super + Alt + F` | Execute command | `~/.config/hypr/scripts/layout-switcher.sh allfloat` |
 | `Super + Ctrl + Alt + P` | Execute command | `~/.config/hypr/scripts/layout-switcher.sh allpseudo` |
 | `Super + Ctrl + Alt + left` | Layout action | `mfact -0.04` |
 | `Super + Ctrl + Alt + right` | Layout action | `mfact +0.04` |
+| `Super + Alt + left` | Layout action | `move -col` |
+| `Super + Alt + right` | Layout action | `move +col` |
+| `Super + Alt + up` | Layout action | `focus u` |
+| `Super + Alt + down` | Layout action | `focus d` |
+| `Super + Alt + Return` | Layout action | `fit_into_view` |
+| `Super + Alt + [` | Layout action | `expel` |
+| `Super + Alt + ]` | Layout action | `consume` |
+| `Super + Alt + minus` | Layout action | `colresize -conf` |
+| `Super + Alt + equal` | Layout action | `colresize +conf` |
 | `Alt + tab` | Execute command | `hyprctl dispatch cyclenext && hyprctl dispatch bringactivetotop` |
 | `Alt + Shift + tab` | Execute command | `hyprctl dispatch cyclenext prev && hyprctl dispatch bringactivetotop` |
 | `Super + Ctrl + 0` | Execute command | `~/.config/hypr/scripts/telemetry-workspace.sh open` |
@@ -210,29 +226,258 @@ flowchart LR
 |---|---|
 | `Ctrl + R` | Atuin history picker |
 | `Alt + C` | Fuzzy zoxide jump |
+| `Alt + P` | Fuzzy project jump |
 | `Alt + Left` / `Alt + Right` | Move by word in Kitty/zsh |
 | `Ctrl + Left` / `Ctrl + Right` | Move by word in Kitty/zsh |
 | `Alt + Backspace` | Delete previous word in Kitty/zsh |
-| `Esc` | Enter `zsh-vi-mode` normal mode |
+| `Tab` | Accept autosuggestion or complete |
+| `Shift + Tab` | Reverse completion menu |
 
-## Tmux Keymaps
+## Shell Aliases (from aliases.zsh)
 
-| Keybind | Action |
+<!-- BEGIN GENERATED SHELL ALIASES -->
+
+<!-- Generated by setup/generate-keybind-docs.py; do not edit this section manually. -->
+
+### Aliases
+
+| Alias | Expands to |
 |---|---|
-| `Ctrl + Space` | Tmux prefix |
-| `Prefix + c` | New window (current directory) |
-| `Prefix + -` / `Prefix + \|` | Split horizontal / vertical |
-| `Prefix + h/j/k/l` | Focus pane left/down/up/right |
-| `Prefix + H/J/K/L` | Resize pane |
-| `Prefix + p` | Project cockpit (session, editor, Git, logs, checks) |
-| `Prefix + a` | Searchable tmux action palette |
-| `Prefix + D` | Project/system diagnostics popup |
-| `Prefix + s` | Session picker |
-| `Prefix + t` | Scratch terminal popup |
-| `Prefix + g` | Lazygit popup |
-| `Prefix + [` | Enter copy mode (vi) |
-| `copy-mode: v` then `y` | Select and copy to clipboard (`wl-copy`) |
-| `Prefix + r` | Reload `~/.tmux.conf` |
+| `..` | `cd ..` |
+| `...` | `cd ../..` |
+| `....` | `cd ../../..` |
+| `ai-route` | `ai-session.sh --explain` |
+| `bat` | `batcat` |
+| `bench` | `hyperfine --warmup 3` |
+| `c` | `clear && printf "\\033[3J"` |
+| `cat` | `bat --paging=never --style=plain` |
+| `cdev` | `cd ~/Documents/code` |
+| `cheat` | `${EDITOR:-nvim} $DOTFILES_HOME/SHELL_CHEATSHEET.md` |
+| `client-backup` | `$DOTFILES_HOME/setup/client-backup.sh` |
+| `cwd` | `pwd -P` |
+| `dc` | `docker compose` |
+| `dcb` | `docker compose build` |
+| `dcd` | `docker compose down` |
+| `dcdownv` | `docker compose down -v --remove-orphans` |
+| `dcl` | `docker compose logs -f --tail=200` |
+| `dclast` | `docker compose logs --tail=100` |
+| `dcleanctr` | `docker_clean_containers` |
+| `dcleanimg` | `docker_clean_images` |
+| `dcleanvol` | `docker_clean_volumes` |
+| `dclg` | `docker compose logs -f --tail=200` |
+| `dcps` | `docker compose ps` |
+| `dcrestart` | `docker compose restart` |
+| `dcreup` | `docker compose up -d --force-recreate` |
+| `dcu` | `docker compose up` |
+| `dcub` | `docker compose up -d --build` |
+| `dcup` | `docker compose up -d` |
+| `ddf` | `docker system df` |
+| `dev` | `cd ~/dev` |
+| `dev-health` | `$DOTFILES_HOME/setup/dev-health.sh` |
+| `dev-health-json` | `$DOTFILES_HOME/setup/dev-health.sh --json` |
+| `dexec` | `docker exec -it` |
+| `dfh` | `df -h` |
+| `dimages` | `docker images` |
+| `dimg` | `docker images --format "table {{.Repository}}\\t{{.Tag}}\\t{{.Size}}\\t{{.CreatedSince}}"` |
+| `dinspect` | `docker inspect --format "Name={{.Name}} \| Image={{.Config.Image}} \| IP={{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}} \| State={{.State.Status}}"` |
+| `disks` | `duf` |
+| `dive` | `docker run --rm -it -v /var/run/docker.sock:/var/run/docker.sock wagoodman/dive` |
+| `dld` | `devlink dev show` |
+| `dlh` | `devlink health show` |
+| `dlm` | `devlink monitor` |
+| `dlp` | `devlink port show` |
+| `dnet` | `docker network ls --format "table {{.Name}}\\t{{.Driver}}\\t{{.Scope}}"` |
+| `dotfiles-center` | `$DOTFILES_HOME/hypr/scripts/control-center.sh` |
+| `dprune` | `docker system prune -f` |
+| `dpruneall` | `docker_prune_all` |
+| `dps` | `docker ps --format "table {{.ID}}\\t{{.Names}}\\t{{.Status}}\\t{{.Ports}}"` |
+| `dpsa` | `docker ps -a --format "table {{.ID}}\\t{{.Names}}\\t{{.Status}}\\t{{.Image}}"` |
+| `drestart` | `docker restart` |
+| `drmstopped` | `docker rm $(docker ps -aq -f status=exited)` |
+| `dstopall` | `docker_stop_all` |
+| `dsz` | `dust` |
+| `dsz2` | `dust -d 2` |
+| `dtop` | `docker stats --no-stream --format "table {{.Name}}\\t{{.CPUPerc}}\\t{{.MemUsage}}\\t{{.NetIO}}\\t{{.BlockIO}}"` |
+| `duh` | `du -sh ./* 2>/dev/null \| sort -h` |
+| `dvol` | `docker volume ls --format "table {{.Name}}\\t{{.Driver}}"` |
+| `fd` | `fdfind` |
+| `gca` | `git commit --amend --no-edit` |
+| `gcam` | `git commit -am` |
+| `gco-` | `git checkout -` |
+| `ghpr` | `gh pr status` |
+| `ghpv` | `gh pr view --web` |
+| `ghs` | `gh status` |
+| `glg` | `git log --graph --oneline --decorate --all` |
+| `gpr` | `git pull --rebase` |
+| `greflog` | `git reflog -n 30 --date=relative` |
+| `gss` | `git status -sb` |
+| `gsta` | `git stash push -u -m` |
+| `gstp` | `git stash pop` |
+| `gsw` | `git switch` |
+| `gswc` | `git switch -c` |
+| `gundo` | `git reset --soft HEAD~1` |
+| `gwtl` | `gwt list` |
+| `gwtn` | `gwt new` |
+| `h` | `history` |
+| `helpcmd` | `tldr` |
+| `hlogin` | `atuin login` |
+| `hmonth` | `atuin stats 30d --count 20` |
+| `hreload` | `~/.config/hypr/scripts/hypr-reload-safe.sh` |
+| `hrestart` | `~/.config/hypr/scripts/panel-switch.sh show; ~/.config/hypr/scripts/hypr-reload-safe.sh` |
+| `hs` | `atuin search` |
+| `hstats` | `atuin stats --count 20` |
+| `hstatus` | `atuin status` |
+| `hsync` | `atuin sync` |
+| `hweek` | `atuin stats 7d --count 20` |
+| `hyprkeys` | `$HOME/.config/hypr/scripts/hypr-binds.sh` |
+| `icat` | `kitty +kitten icat` |
+| `k` | `kubectl` |
+| `kctx` | `kubectl config current-context` |
+| `kdesc` | `kubectl describe` |
+| `kdiff` | `kitty +kitten diff` |
+| `kg` | `kubectl get` |
+| `kga` | `kubectl get all` |
+| `kgp` | `kubectl get pods` |
+| `khints` | `kitty +kitten hints` |
+| `klogs` | `kubectl logs` |
+| `kns` | `kubectl config set-context --current --namespace` |
+| `kssh` | `kitty +kitten ssh` |
+| `kthemes` | `kitty +kitten themes` |
+| `lg` | `lazygit` |
+| `llama-code` | `llama-start code` |
+| `llama-gemma` | `llama-start gemma` |
+| `llama-status` | `curl -s http://127.0.0.1:8000/v1/models \| jq '.data[0].id' 2>/dev/null \|\| echo 'Server not running'` |
+| `lli` | `eza --tree --level=3 -lh --icons=auto --group-directories-first --git --git-ignore --ignore-glob=.git --time-style=long-iso` |
+| `myip` | `curl -s ifconfig.me && echo` |
+| `nb` | `npm run build` |
+| `ni` | `npm install` |
+| `now` | `date +"%Y-%m-%d %H:%M:%S"` |
+| `nr` | `npm run` |
+| `nt` | `npm test` |
+| `panel` | `$HOME/.config/hypr/scripts/panel-switch.sh` |
+| `path` | `echo -e ${PATH//:/\\\\n}` |
+| `ppb` | `pp power-saver` |
+| `ppd` | `pp balanced` |
+| `ppp` | `pp performance` |
+| `pps` | `procs` |
+| `ppsc` | `procs --sortd cpu` |
+| `ppsm` | `procs --sortd memory` |
+| `pr` | `pnpm run` |
+| `project-resume` | `$DOTFILES_HOME/hypr/scripts/project-resume.sh` |
+| `projects` | `cd ~/projects` |
+| `pxi` | `pipx install` |
+| `pxl` | `pipx list` |
+| `python` | `python3` |
+| `qpw` | `qpwgraph` |
+| `reload` | `exec zsh` |
+| `sc` | `scrcpy --video-codec=h265 --video-bit-rate=12M --max-fps=60 --stay-awake --turn-screen-off` |
+| `sc-dev` | `scrcpy --video-codec=h265 --max-size=1440 --max-fps=60 --window-title="Pixel 8 — Development"` |
+| `sc-force` | `scrcpy --ignore-video-encoder-constraints --video-codec=h265` |
+| `sc-vp9` | `scrcpy --video-codec=vp9 --video-bit-rate=12M --max-fps=60` |
+| `starc` | `${EDITOR:-nvim} ~/.config/starship.toml` |
+| `sysmon` | `btop` |
+| `tls` | `tmux list-sessions` |
+| `tnew` | `tmux new-session -A -s main` |
+| `tns` | `tn` |
+| `treload` | `tmux source-file ~/.tmux.conf` |
+| `upgrade-verify` | `bash $DOTFILES_HOME/setup/verify-workstation-upgrade.sh` |
+| `v` | `nvim` |
+| `vim` | `nvim` |
+| `y` | `yazi` |
+| `yi` | `yarn install` |
+| `yr` | `yarn run` |
+| `zalias` | `${EDITOR:-nvim} $DOTFILES_HOME/aliases.zsh` |
+| `zrc` | `${EDITOR:-nvim} ~/.zshrc` |
+| `zshc` | `${EDITOR:-nvim} $DOTFILES_HOME/zshrc` |
+
+### Functions
+
+`_gwt_add`, `_gwt_default_branch`, `_gwt_main_root`, `_gwt_normalize_ticket`, `_gwt_repo_root`, `_gwt_resolve_path`, `_gwt_setup_worktree`, `_gwt_slugify`, `_gwt_usage`, `_gwt_worktree_for_branch`, `_nox_script_alias`, `ai-codex`, `ai-opencode`, `batt`, `cdf`, `clipcopy`, `clippaste`, `confirm_dangerous_action`, `docker_clean_containers`, `docker_clean_images`, `docker_clean_volumes`, `docker_prune_all`, `docker_stop_all`, `dsh`, `extract`, `ff`, `fkill`, `frg`, `ga`, `gb`, `gc`, `gcm`, `gco`, `gd`, `gds`, `gl`, `gp`, `gpl`, `greset`, `gresetfull`, `groot`, `gs`, `gwt`, `gwtc`, `gwtnc`, `gwtp`, `jclip`, `mkcd`, `pkillport`, `pp`, `ppr`, `project-profile`, `pstatus`, `scrcpy-wifi`, `snpx`, `ta`, `take`, `tk`, `tka`, `tms`, `tn`, `tnotes`, `zshbenchcmp`
+
+<!-- END GENERATED SHELL ALIASES -->
+
+## Tmux Keymaps (from tmux/tmux.conf)
+
+<!-- BEGIN GENERATED TMUX KEYBINDS -->
+
+<!-- Generated by setup/generate-keybind-docs.py; do not edit this section manually. -->
+
+| Keybind | Action | Command |
+|---|---|---|
+| `Prefix + Ctrl + Space` | Send prefix to active pane | `send-prefix` |
+| `Prefix + -` | Split pane vertically | `split-window -v -c #{pane_current_path}` |
+| `Prefix + |` | Split pane horizontally | `split-window -h -c #{pane_current_path}` |
+| `Prefix + c` | New window (current directory) | `new-window -c #{pane_current_path}` |
+| `Prefix + h` | Focus pane left | `select-pane -L` |
+| `Prefix + j` | Focus pane down | `select-pane -D` |
+| `Prefix + k` | Focus pane up | `select-pane -U` |
+| `Prefix + l` | Focus pane right | `select-pane -R` |
+| `Prefix + Shift + h` | Resize pane left | `resize-pane -L 5` |
+| `Prefix + Shift + j` | Resize pane down | `resize-pane -D 5` |
+| `Prefix + Shift + k` | Resize pane up | `resize-pane -U 5` |
+| `Prefix + Shift + l` | Resize pane right | `resize-pane -R 5` |
+| `Ctrl + h` | Mouse/wheel handling | `if-shell ps -o state= -o comm= -t '#{pane_tty}' \| grep -iqE '^[^TXZ ]+ +([^ ]*/)?g?(view\|n?vim?x?)(diff)?$' send-keys C-h select-pane -L` |
+| `Ctrl + j` | Mouse/wheel handling | `if-shell ps -o state= -o comm= -t '#{pane_tty}' \| grep -iqE '^[^TXZ ]+ +([^ ]*/)?g?(view\|n?vim?x?)(diff)?$' send-keys C-j select-pane -D` |
+| `Ctrl + k` | Mouse/wheel handling | `if-shell ps -o state= -o comm= -t '#{pane_tty}' \| grep -iqE '^[^TXZ ]+ +([^ ]*/)?g?(view\|n?vim?x?)(diff)?$' send-keys C-k select-pane -U` |
+| `Ctrl + l` | Mouse/wheel handling | `if-shell ps -o state= -o comm= -t '#{pane_tty}' \| grep -iqE '^[^TXZ ]+ +([^ ]*/)?g?(view\|n?vim?x?)(diff)?$' send-keys C-l select-pane -R` |
+| `Prefix + r` | Reload tmux config | `source-file ~/.tmux.conf ; display-message  NoxFlow tmux reloaded` |
+| `Prefix + Ctrl + l` | Refresh client | `refresh-client` |
+| `Prefix + Space` | Next layout | `next-layout` |
+| `Prefix + z` | Zoom/unzoom pane | `resize-pane -Z` |
+| `Prefix + x` | Kill pane (confirm) | `confirm-before -p Kill pane? (y/n) kill-pane` |
+| `Prefix + Shift + x` | Kill window (confirm) | `confirm-before -p Kill window? (y/n) kill-window` |
+| `Prefix + q` | Show pane numbers | `display-panes` |
+| `Prefix + Tab` | Next window | `next-window` |
+| `Prefix + t` | Scratch terminal popup | `display-popup -E -w 82% -h 82% -d #{pane_current_path} zsh -l` |
+| `Prefix + g` | Lazygit popup | `display-popup -E -w 92% -h 92% -d #{pane_current_path} command -v lazygit >/dev/null && exec lazygit \|\| { printf '\\n  lazygit is not installed.\\n'; printf '  Install: sudo pacman -S lazygit\\n'; read -r; }` |
+| `Prefix + p` | Project cockpit popup | `display-popup -E -w 94% -h 88% -d #{pane_current_path} ~/.local/bin/tmux-project-cockpit '#{pane_current_path}'` |
+| `Prefix + a` | Action palette popup | `display-popup -E -w 78% -h 82% -d #{pane_current_path} ~/.local/bin/tmux-actions '#{pane_current_path}'` |
+| `Prefix + Shift + d` | Diagnostics popup | `display-popup -E -w 92% -h 88% -d #{pane_current_path} ~/.local/bin/tmux-diagnostics '#{pane_current_path}'` |
+| `Prefix + ?` | Help popup | `display-popup -E -w 72% -h 92% ~/.local/bin/tmux-help` |
+| `Prefix + s` | Session picker popup | `display-popup -E -w 64% -h 84% ~/.local/bin/tmux-sessions` |
+| `Mouse wheel up` | Mouse/wheel handling | `if -F #{mouse_any_flag} send-keys -M if -Ft= '#{pane_in_mode}' 'send-keys -M' 'copy-mode -e'` |
+| `copy-mode-vi + v` | Begin selection | `send-keys -X begin-selection` |
+| `copy-mode-vi + Ctrl + v` | Toggle rectangle selection | `send-keys -X rectangle-toggle` |
+| `copy-mode-vi + y` | send-keys -X copy-selection-and-cancel | `send-keys -X copy-selection-and-cancel` |
+| `copy-mode-vi + Enter` | send-keys -X copy-selection-and-cancel | `send-keys -X copy-selection-and-cancel` |
+| `copy-mode-vi + MouseDragEnd1Pane` | send-keys -X copy-selection-and-cancel | `send-keys -X copy-selection-and-cancel` |
+| `copy-mode-vi + DoubleClick1Pane` | Select word | `send-keys -X select-word` |
+| `copy-mode-vi + TripleClick1Pane` | Select line | `send-keys -X select-line` |
+| `copy-mode + y` | send-keys -X copy-selection-and-cancel | `send-keys -X copy-selection-and-cancel` |
+| `copy-mode + Enter` | send-keys -X copy-selection-and-cancel | `send-keys -X copy-selection-and-cancel` |
+| `copy-mode + MouseDragEnd1Pane` | send-keys -X copy-selection-and-cancel | `send-keys -X copy-selection-and-cancel` |
+| `copy-mode-vi + Mouse wheel up` | Scroll up | `send-keys -X scroll-up` |
+| `copy-mode-vi + Mouse wheel down` | Scroll down | `send-keys -X scroll-down` |
+| `copy-mode + Mouse wheel up` | Scroll up | `send-keys -X scroll-up` |
+| `copy-mode + Mouse wheel down` | Scroll down | `send-keys -X scroll-down` |
+
+<!-- END GENERATED TMUX KEYBINDS -->
+
+## Neovim Keymaps (from nvim/lua/noxflow/core/keymaps.lua)
+
+<!-- BEGIN GENERATED NEOVIM KEYMAPS -->
+
+<!-- Generated by setup/generate-keybind-docs.py; do not edit this section manually. -->
+
+| Keybind | Modes | Action |
+|---|---|---|
+| `Ctrl + s` | `n/i/v` | Save buffer |
+| `Space + q` | `n` | Quit window |
+| `Space + Q` | `n` | Quit all |
+| `Esc` | `n` | Clear search highlight |
+| `Ctrl + /` | `n` | Toggle comment |
+| `Ctrl + /` | `v` | Toggle comment |
+| `Ctrl + _` | `n` | Toggle comment |
+| `Ctrl + _` | `v` | Toggle comment |
+| `Alt + Down` | `n` | Move line down |
+| `Alt + Up` | `n` | Move line up |
+| `Alt + Down` | `v` | Move selection down |
+| `Alt + Up` | `v` | Move selection up |
+| `<` | `v` | Indent left (keep selection) |
+| `>` | `v` | Indent right (keep selection) |
+| `Space + H` | `n` | NoxFlow nvim guide |
+
+<!-- END GENERATED NEOVIM KEYMAPS -->
 
 ## Kitty Terminal Keymaps
 

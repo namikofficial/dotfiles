@@ -6,8 +6,8 @@ map("n", "<leader>Q", "<cmd>qa!<cr>", { desc = "Quit all" })
 map("n", "<Esc>", "<cmd>nohlsearch<cr>", { desc = "Clear search highlight" })
 
 -- ── VS Code muscle memory ───────────────────────────────────────────────────
--- Ctrl-p quick open, Ctrl-/ toggle comment, Alt-Up/Down move lines.
-map("n", "<C-p>", function() Snacks.picker.files() end, { desc = "Quick open file" })
+-- Ctrl-/ toggle comment, Alt-Up/Down move lines. Ctrl-p quick open and
+-- <leader>? live on the snacks.nvim spec so they always trigger plugin load.
 map("n", "<C-/>", "gcc", { remap = true, desc = "Toggle comment" })
 map("v", "<C-/>", "gc", { remap = true, desc = "Toggle comment" })
 -- Terminals without the kitty keyboard protocol send Ctrl-/ as Ctrl-_.
@@ -21,11 +21,7 @@ map("v", "<", "<gv", { desc = "Indent left (keep selection)" })
 map("v", ">", ">gv", { desc = "Indent right (keep selection)" })
 
 -- ── Learning aids ───────────────────────────────────────────────────────────
--- <leader>? lists every key that works in this buffer; <leader>sk searches
--- all keymaps by description; <leader>H opens the NoxFlow nvim guide.
-map("n", "<leader>?", function() require("which-key").show({ global = false }) end, { desc = "Keys for this buffer" })
-map("n", "<leader>sk", function() Snacks.picker.keymaps() end, { desc = "Search keymaps" })
-map("n", "<leader>sc", function() Snacks.picker.commands() end, { desc = "Search commands" })
+-- <leader>H opens the NoxFlow nvim guide.
 map("n", "<leader>H", function()
   vim.cmd.edit(vim.fn.stdpath("config") .. "/GUIDE.md")
 end, { desc = "NoxFlow nvim guide" })

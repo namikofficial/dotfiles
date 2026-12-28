@@ -1,0 +1,13 @@
+[Unit]
+Description=NoxOrigin Social Autopilot (generate drafts and publish due approved items)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/Documents/code/noxorigin/seo-marketing-automation
+Environment=TZ=Asia/Kolkata
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/bin/pnpm autopilot tick
+StandardOutput=journal
+StandardError=journal

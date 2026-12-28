@@ -1,7 +1,9 @@
 add_newline = true
 command_timeout = 1200
-palette = "cosmic_emerald"
+palette = "noxflow_runtime"
 
+# Starship owns the full prompt; the zsh-side RPROMPT is intentionally empty.
+# Local user@host is hidden (username only on root/SSH, hostname on SSH).
 format = """
 [](fg:accent)[ ⚡ ](bg:accent fg:bg bold)[](fg:accent)\
 $username\
@@ -10,34 +12,34 @@ $directory\
 $git_branch\
 $git_status\
 $fill\
+$rust\
 $nodejs\
 $python\
-$golang\
-$rust\
-$java\
-$docker_context\
 $cmd_duration\
 $line_break\
 $character"""
 
-[palettes.cosmic_emerald]
-accent = "#7fbf9f"
-bg = "#0f1318"
-surface = "#1a212b"
-text = "#d7dde5"
-muted = "#87919d"
+# Default palette mirrors the Matugen/NoxFlow runtime palette. theme-sync
+# rewrites this block into ~/.cache/hypr/theme-starship.toml on wallpaper changes.
+[palettes.noxflow_runtime]
+accent = "#528851"
+bg = "#010200"
+surface = "#020804"
+text = "#f2f2f2"
+muted = "#959595"
+error = "#ec192d"
 
 [os]
 disabled = true
 
 [username]
-show_always = true
+show_always = false
 style_user = "fg:text bold"
 style_root = "fg:accent bold"
 format = "[ $user ]($style)"
 
 [hostname]
-ssh_only = false
+ssh_only = true
 style = "fg:muted"
 format = "[@$hostname ]($style)"
 
@@ -80,25 +82,10 @@ symbol = ""
 style = "fg:muted"
 format = "[ $symbol $version ]($style)"
 
-[golang]
-symbol = ""
-style = "fg:muted"
-format = "[ $symbol $version ]($style)"
-
 [rust]
 symbol = ""
 style = "fg:muted"
 format = "[ $symbol $version ]($style)"
-
-[java]
-symbol = ""
-style = "fg:muted"
-format = "[ $symbol $version ]($style)"
-
-[docker_context]
-symbol = ""
-style = "fg:muted"
-format = "[ $symbol $context ]($style)"
 
 [cmd_duration]
 min_time = 400
@@ -107,5 +94,5 @@ format = "[took $duration ]($style)"
 
 [character]
 success_symbol = "[❯](bold fg:accent)"
-error_symbol = "[❯](bold fg:accent)"
+error_symbol = "[✗](bold fg:error)"
 vimcmd_symbol = "[❮](bold fg:accent)"

@@ -25,7 +25,8 @@ return {
       explorer = { enabled = true, replace_netrw = true, trash = true },
       indent = { enabled = true, animate = { enabled = false } },
       input = { enabled = true },
-      notifier = { enabled = true, timeout = 3000 },
+      -- Notifications are rendered by noice.nvim (glass overlay).
+      notifier = { enabled = false },
       -- Show files the way VS Code does: dotfiles (.env, .sops.yaml,
       -- .github/) and gitignored files are visible; .git itself stays hidden.
       -- In the explorer, gitignored entries are dimmed. Toggle inside any
@@ -55,10 +56,20 @@ return {
       words = { enabled = false },
       styles = {
         notification = { wo = { winblend = 5 } },
-        terminal = { wo = { winhighlight = "Normal:NormalFloat,FloatBorder:FloatBorder" } },
+        terminal = { wo = { winhighlight = "Normal:Normal,NormalNC:NormalNC" } },
       },
     },
     keys = {
+      -- Quick open and keymap search live here so pressing them always
+      -- triggers the plugin before the callback runs.
+      { "<C-p>", function() Snacks.picker.smart() end, desc = "Quick open file" },
+      { "<leader>?", function() Snacks.picker.keymaps() end, desc = "Keys for this buffer" },
+      { "<leader>sk", function() Snacks.picker.keymaps() end, desc = "Search keymaps" },
+      { "<leader>sc", function() Snacks.picker.commands() end, desc = "Search commands" },
+      -- AI / OMP side pane.
+      { "<leader>aa", function() require("noxflow.agents").omp() end, desc = "Toggle OMP side pane" },
+      { "<leader>ao", function() require("noxflow.agents").opencode() end, desc = "OpenCode side pane" },
+      { "<leader>ac", function() require("noxflow.agents").codex() end, desc = "Codex side pane" },
       { "<leader>e", function() Snacks.explorer() end, desc = "File explorer" },
       { "<leader><space>", function() Snacks.picker.smart() end, desc = "Smart files" },
       { "<leader>ff", function() Snacks.picker.files({ cwd = require("noxflow.utils").buf_root(0) }) end, desc = "Find files" },
@@ -80,6 +91,10 @@ return {
       { "<leader>wv", "<cmd>vsplit<cr>", desc = "Vertical split" },
       { "<leader>ws", "<cmd>split<cr>", desc = "Horizontal split" },
       { "<leader>wq", "<cmd>close<cr>", desc = "Close window" },
+      -- Session restore keyed by repository branch and worktree.
+      { "<leader>rs", "<cmd>AutoSession restore<cr>", desc = "Restore session" },
+      { "<leader>rt", "<cmd>AutoSession toggle<cr>", desc = "Toggle session recording" },
+      { "<leader>rd", "<cmd>AutoSession delete<cr>", desc = "Delete session" },
     },
   },
   {
@@ -99,28 +114,54 @@ return {
         { "<leader>w", group = "windows" },
         { "<leader>T", group = "test" },
         { "<leader>d", group = "debug" },
-        { "<leader>?", desc = "Keys for this buffer" },
+        { "<leader>r", group = "session" },
         { "<leader>H", desc = "Guide (how to use this setup)" },
       },
     },
   },
   {
-    "christoomey/vim-tmux-navigator",
-    cmd = {
-      "TmuxNavigateLeft",
-      "TmuxNavigateDown",
-      "TmuxNavigateUp",
-      "TmuxNavigateRight",
-      "TmuxNavigatePrevious",
+    "smart-splits-nvim/smart-splits.nvim",
+    lazy = false,
+    dependencies = {
+      { "smart-splits-nvim/backend-tmux", main = "smart-splits-backend-tmux", lazy = false },
+    },
+    opts = {
+      resize = { amount = 3 },
+      move = { at_edge = "wrap", same_row = false },
+      mux = { backend = "smart-splits-backend-tmux" },
+      log = { level = "warn", file = false },
     },
     keys = {
-      { "<C-h>", "<cmd><C-U>TmuxNavigateLeft<cr>", desc = "Navigate left" },
-      { "<C-j>", "<cmd><C-U>TmuxNavigateDown<cr>", desc = "Navigate down" },
-      { "<C-k>", "<cmd><C-U>TmuxNavigateUp<cr>", desc = "Navigate up" },
-      { "<C-l>", "<cmd><C-U>TmuxNavigateRight<cr>", desc = "Navigate right" },
-      -- No terminal-mode copies: inside :terminal the shell needs Ctrl-h/j/k/l
-      -- (backspace, accept-line, kill-line, clear). Leave with Ctrl-\ Ctrl-n
-      -- first, then navigate.
+      { "<C-h>", function() require("smart-splits").move_cursor_left() end, desc = "Navigate left" },
+      { "<C-j>", function() require("smart-splits").move_cursor_down() end, desc = "Navigate down" },
+      { "<C-k>", function() require("smart-splits").move_cursor_up() end, desc = "Navigate up" },
+      { "<C-l>", function() require("smart-splits").move_cursor_right() end, desc = "Navigate right" },
+      { "<M-h>", function() require("smart-splits").resize_left() end, desc = "Resize left" },
+      { "<M-j>", function() require("smart-splits").resize_down() end, desc = "Resize down" },
+      { "<M-k>", function() require("smart-splits").resize_up() end, desc = "Resize up" },
+      { "<M-l>", function() require("smart-splits").resize_right() end, desc = "Resize right" },
+      -- No terminal-mode copies: inside :terminal the shell needs Ctrl-h/j/k/l.
+      -- Leave with Ctrl-\ Ctrl-n first, then navigate.
+    },
+  },
+  {
+    "rmagatti/auto-session",
+    lazy = false,
+    priority = 900,
+    opts = {
+      enabled = true,
+      auto_restore_last_session = false,
+      root_dir = vim.fn.stdpath("state") .. "/sessions/",
+      git_use_branch_name = true,
+      git_auto_restore_on_branch_change = true,
+      suppressed_dirs = { "~/", "~/Downloads", "~/Documents", "/" },
+      bypass_save_filetypes = {
+        "alpha",
+        "dashboard",
+        "snacks_dashboard",
+        "snacks_picker_list",
+      },
+      session_lens = { load_on_setup = false },
     },
   },
   {

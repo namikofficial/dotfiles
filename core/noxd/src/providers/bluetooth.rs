@@ -95,6 +95,7 @@ pub enum CommandRequest {
         device_id: String,
         trusted: bool,
     },
+    Refresh,
 }
 
 #[derive(Clone)]
@@ -138,6 +139,7 @@ fn run(
     let mut signals: Option<mpsc::Receiver<()>> = None;
     let mut discovery_deadline: Option<Instant> = None;
     let mut unavailable = false;
+    let mut force_refresh = false;
     while !stop.load(Ordering::Relaxed) {
         while let Ok((command, reply)) = receiver.try_recv() {
             // Device1.Pair() blocks while BlueZ waits for Agent1 callbacks.
@@ -177,6 +179,9 @@ fn run(
                     let _ = reply.send(result);
                 });
                 continue;
+            }
+            if matches!(command, CommandRequest::Refresh) {
+                force_refresh = true;
             }
             let result = execute(&command, agent_connection, &agent);
             if let Err(error) = &result {
@@ -218,10 +223,12 @@ fn run(
             discovery_deadline = None;
         }
 
-        let refresh = signals
-            .as_ref()
-            .map(|rx| rx.try_recv().is_ok())
-            .unwrap_or(true);
+        let refresh = force_refresh
+            || signals
+                .as_ref()
+                .map(|rx| rx.try_recv().is_ok())
+                .unwrap_or(true);
+        force_refresh = false;
         if refresh {
             match read_snapshot() {
                 Ok(state) => {
@@ -300,6 +307,7 @@ fn command_name(command: &CommandRequest) -> &'static str {
         CommandRequest::PairingResponse { .. } => "pairing_response",
         CommandRequest::CancelPairing(_) => "cancel_pairing",
         CommandRequest::SetTrusted { .. } => "set_trusted",
+        CommandRequest::Refresh => "refresh",
     }
 }
 
@@ -723,6 +731,7 @@ fn execute(
         CommandRequest::SetTrusted { device_id, trusted } => {
             device_call(&connection, &objects, device_id, "", Some(*trusted), true)
         }
+        CommandRequest::Refresh => Ok(()),
         CommandRequest::PairingResponse { .. } | CommandRequest::CancelPairing(_) => unreachable!(),
     }
 }

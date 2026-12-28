@@ -5,9 +5,10 @@
 -- Keys live under <leader>T; results show inline next to each test.
 --
 -- Debugging (nvim-dap + dap-ui): VS Code's F-keys. Rust and C/C++ use the
--- installed lldb-dap (rustaceanvim wires Rust automatically). JavaScript
--- debugging needs vscode-js-debug, which is not installed, so it is not
--- configured rather than configured broken.
+-- installed lldb-dap (rustaceanvim wires Rust automatically). JavaScript and
+-- TypeScript use js-debug-adapter (vscode-js-debug's dapDebugServer) when it is
+-- installed on PATH, in ~/.local/share/nvim/js-debug, or via
+-- NOX_JS_DEBUG_ADAPTER.
 return {
   {
     "nvim-neotest/neotest",
@@ -81,6 +82,62 @@ return {
       vim.fn.sign_define("DapBreakpoint", { text = "●", texthl = "DiagnosticError" })
       vim.fn.sign_define("DapBreakpointCondition", { text = "◆", texthl = "DiagnosticWarn" })
       vim.fn.sign_define("DapStopped", { text = "▶", texthl = "DiagnosticOk", linehl = "Visual" })
+
+      local function find_js_debug()
+        local candidates = {
+          vim.env.NOX_JS_DEBUG_ADAPTER,
+          vim.fn.exepath("dapDebugServer"),
+          vim.fn.exepath("js-debug-adapter"),
+          vim.fn.stdpath("data") .. "/js-debug/dapDebugServer.js",
+          vim.fn.stdpath("data") .. "/js-debug/src/dapDebugServer.js",
+        }
+        for _, candidate in ipairs(candidates) do
+          if candidate and candidate ~= "" then
+            if vim.fn.executable(candidate) == 1 or vim.fn.filereadable(candidate) == 1 then
+              return candidate
+            end
+          end
+        end
+        return nil
+      end
+
+      local js_debug = find_js_debug()
+      if js_debug then
+        local command = js_debug
+        local args = { "${port}" }
+        if vim.fn.executable(js_debug) ~= 1 then
+          command = "node"
+          args = { js_debug, "${port}" }
+        end
+        dap.adapters["pwa-node"] = {
+          type = "server",
+          host = "127.0.0.1",
+          port = "${port}",
+          executable = { command = command, args = args },
+        }
+        dap.adapters["pwa-chrome"] = dap.adapters["pwa-node"]
+        local launch = {
+          type = "pwa-node",
+          request = "launch",
+          name = "Launch file",
+          program = "${file}",
+          cwd = "${workspaceFolder}",
+          sourceMaps = true,
+          skipFiles = { "<node_internals>/**" },
+        }
+        local attach = {
+          type = "pwa-node",
+          request = "attach",
+          name = "Attach to process",
+          processId = require("dap.utils").pick_process,
+          cwd = "${workspaceFolder}",
+          sourceMaps = true,
+        }
+        dap.configurations.javascript = { launch, attach }
+        dap.configurations.javascriptreact = { launch, attach }
+        dap.configurations.typescript = { launch, attach }
+        dap.configurations.typescriptreact = { launch, attach }
+      end
 
       -- C / C++ through lldb-dap (Rust is configured by rustaceanvim).
       if vim.fn.executable("lldb-dap") == 1 then

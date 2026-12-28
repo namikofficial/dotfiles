@@ -1,2 +1,7 @@
 #!/bin/sh
-exec python3 "$(dirname "$(realpath "$0")")/studio-hook.py" post-checkout "$@"
+set -eu
+dir=$(dirname "$(realpath "$0")")
+if command -v git-lfs >/dev/null 2>&1; then
+  git lfs post-checkout "$@"
+fi
+exec python3 "$dir/studio-hook.py" post-checkout "$@"

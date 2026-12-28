@@ -10,20 +10,28 @@ alias ls='ls --color=auto'
 alias grep='grep --color=auto'
 PS1='[\u@\h \W]\$ '
 
-export NVM_DIR="$HOME/.config/nvm"
-[ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"                   # This loads nvm
-[ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion" # This loads nvm bash_completion
+# Editors follow the same managed default as zsh.
+export EDITOR="${EDITOR:-nvim}"
+export VISUAL="${VISUAL:-$EDITOR}"
+if command -v nvim >/dev/null 2>&1; then
+	alias vim='nvim'
+fi
+
+# mise replaces nvm and per-project version managers; guarded for fresh hosts.
+if command -v mise >/dev/null 2>&1; then
+	eval "$(mise activate bash)"
+fi
 
 if [ -r "$HOME/.cargo/env" ]; then
 	. "$HOME/.cargo/env"
 fi
 
-if [ -f "$HOME/.config/trackme/android-env.sh" ]; then
-	. "$HOME/.config/trackme/android-env.sh"
+if [ -f "$HOME/.config/dotfiles/android-env.sh" ]; then
+	. "$HOME/.config/dotfiles/android-env.sh"
 fi
 
 # pnpm
-export PNPM_HOME="$HOME/.local/share/pnpm"
+export PNPM_HOME="${PNPM_HOME:-$HOME/.local/share/pnpm}"
 case ":$PATH:" in
 *":$PNPM_HOME/bin:"*) ;;
 *) export PATH="$PNPM_HOME/bin:$PATH" ;;
@@ -51,4 +59,6 @@ export PATH="$HOME/.minimax-code/bin:$PATH"
 # Added by MiniMax Code
 export PATH="$HOME/.minimax/bin:$PATH"
 
-. "$HOME/.local/share/../bin/env"
+if [ -r "$HOME/.local/bin/env" ]; then
+	. "$HOME/.local/bin/env"
+fi

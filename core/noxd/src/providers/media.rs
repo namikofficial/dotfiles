@@ -4,7 +4,7 @@ use crate::{EventBus, ProviderEvent};
 use noxflow_ipc::{ProviderState, ProviderStatus};
 use serde_json::{json, Value};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     fs, io,
     io::Read,
     path::{Path, PathBuf},
@@ -160,6 +160,7 @@ pub enum CommandRequest {
     Next,
     Seek { offset_us: i64 },
     SelectPlayer { player: String },
+    Refresh,
 }
 
 pub type ControlSender = mpsc::Sender<CommandRequest>;
@@ -211,9 +212,20 @@ fn run(
         }
     };
     let signal_rx = subscribe_signals(&connection);
+    let (artwork_tx, artwork_rx) = if cache.enabled {
+        let (tx, rx) = spawn_artwork_worker(cache.clone());
+        (Some(tx), Some(rx))
+    } else {
+        (None, None)
+    };
+    let mut pending_artwork: HashSet<String> = HashSet::new();
     let mut refresh = true;
     while !stop.load(Ordering::Relaxed) {
         while let Ok(command) = receiver.try_recv() {
+            if matches!(command, CommandRequest::Refresh) {
+                refresh = true;
+                continue;
+            }
             if let Err(error) = execute(&connection, &mut state, command) {
                 eprintln!(
                     "{{\"provider\":\"media\",\"event\":\"action_failed\",\"error\":{}}}",
@@ -221,6 +233,21 @@ fn run(
                 );
             }
             refresh = true;
+        }
+        if let Some(artwork_rx) = artwork_rx.as_ref() {
+            while let Ok(done) = artwork_rx.try_recv() {
+                pending_artwork.remove(&done.url);
+                let mut changed = false;
+                for player in state.players.values_mut() {
+                    if player.artwork_url.as_deref() == Some(done.url.as_str()) {
+                        player.artwork_cache = done.path.clone();
+                        changed = true;
+                    }
+                }
+                if changed {
+                    publish(&bus, &state, "artwork_changed");
+                }
+            }
         }
         if signal_rx
             .as_ref()
@@ -230,7 +257,13 @@ fn run(
             refresh = true;
         }
         if refresh {
-            match read_players(&connection, &mut state, &cache) {
+            match read_players(
+                &connection,
+                &mut state,
+                &cache,
+                artwork_tx.as_ref(),
+                &mut pending_artwork,
+            ) {
                 Ok(()) => {
                     publish(&bus, &state, "state_changed");
                 }
@@ -280,20 +313,58 @@ impl ProviderEvent for MediaEvent {
     }
 }
 
+/// Match rules for MPRIS activity. NameOwnerChanged is sender-filtered to the
+/// bus daemon and namespace-filtered to MPRIS; property changes are filtered
+/// by interface and path namespace so unrelated session-bus traffic never
+/// wakes the media provider.
+fn mpris_match_rules() -> Vec<MatchRule<'static>> {
+    let mut rules = Vec::new();
+    if let Ok(rule) = MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface(DBUS_INTERFACE)
+        .and_then(|builder| builder.member("NameOwnerChanged"))
+        .and_then(|builder| builder.sender(DBUS_SERVICE))
+        .and_then(|builder| builder.arg0ns("org.mpris.MediaPlayer2"))
+    {
+        rules.push(rule.build());
+    }
+    if let Ok(rule) = MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface("org.freedesktop.DBus.Properties")
+        .and_then(|builder| builder.path_namespace(PLAYER_PATH))
+    {
+        rules.push(rule.build());
+    }
+    rules
+}
+
 fn subscribe_signals(connection: &Connection) -> Option<mpsc::Receiver<()>> {
     let (tx, rx) = mpsc::channel();
-    let rule = MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .build();
+    let rules = mpris_match_rules();
+    if rules.is_empty() {
+        return None;
+    }
     let connection = connection.clone();
     thread::spawn(move || {
-        let Ok(mut messages) = MessageIterator::for_match_rule(rule, &connection, Some(128)) else {
-            return;
-        };
-        while messages.next().is_some() {
-            if tx.send(()).is_err() {
-                break;
-            }
+        let mut threads = Vec::new();
+        for rule in rules {
+            let tx = tx.clone();
+            let connection = connection.clone();
+            threads.push(thread::spawn(move || {
+                let Ok(mut messages) =
+                    MessageIterator::for_match_rule(rule, &connection, Some(128))
+                else {
+                    return;
+                };
+                while messages.next().is_some() {
+                    if tx.send(()).is_err() {
+                        break;
+                    }
+                }
+            }));
+        }
+        for thread in threads {
+            let _ = thread.join();
         }
     });
     Some(rx)
@@ -311,6 +382,8 @@ fn read_players(
     connection: &Connection,
     state: &mut MediaState,
     cache: &ArtworkCacheConfig,
+    artwork_tx: Option<&mpsc::Sender<ArtworkFetch>>,
+    pending_artwork: &mut HashSet<String>,
 ) -> zbus::Result<()> {
     let names: Vec<String> = dbus_proxy(connection)?.call("ListNames", &())?;
     let names: Vec<_> = names
@@ -326,6 +399,8 @@ fn read_players(
             &player_name,
             state.players.get(&player_name),
             cache,
+            artwork_tx,
+            pending_artwork,
         ) {
             players.insert(player_name, player);
         }
@@ -342,6 +417,8 @@ fn read_player(
     name: &str,
     previous: Option<&PlayerState>,
     cache: &ArtworkCacheConfig,
+    artwork_tx: Option<&mpsc::Sender<ArtworkFetch>>,
+    pending_artwork: &mut HashSet<String>,
 ) -> zbus::Result<PlayerState> {
     let player = player_proxy(connection, dbus_name)?;
     let metadata: HashMap<String, OwnedValue> = player.get_property("Metadata").unwrap_or_default();
@@ -349,9 +426,25 @@ fn read_player(
         .get_property("PlaybackStatus")
         .unwrap_or_else(|_| "Stopped".into());
     let artwork_url = string_value(metadata.get("mpris:artUrl"));
-    let artwork_cache = artwork_url
-        .as_deref()
-        .and_then(|url| cache_artwork(url, cache).ok().flatten());
+    let artwork_cache = artwork_url.as_deref().and_then(|url| {
+        let cached = cached_artwork_path(url, cache).ok().flatten();
+        if cached.is_some() {
+            pending_artwork.remove(url);
+            return cached;
+        }
+        // Keep showing the previous cached cover while a new one downloads.
+        let previous_cache = previous.and_then(|player| player.artwork_cache.clone());
+        if cache.enabled {
+            if let Some(tx) = artwork_tx {
+                if pending_artwork.insert(url.to_owned()) {
+                    let _ = tx.send(ArtworkFetch {
+                        url: url.to_owned(),
+                    });
+                }
+            }
+        }
+        previous_cache
+    });
     let now = unix_now();
     let position_us = player
         .get_property::<i64>("Position")
@@ -420,7 +513,7 @@ fn execute(
                 .map_err(io::Error::other)?;
             return Ok(());
         }
-        CommandRequest::SelectPlayer { .. } => return Ok(()),
+        CommandRequest::SelectPlayer { .. } | CommandRequest::Refresh => return Ok(()),
     };
     proxy.call_method(method, &()).map_err(io::Error::other)?;
     if let Some(player) = state.players.get_mut(&player_name) {
@@ -460,13 +553,53 @@ fn short_name(name: &str) -> String {
         .to_owned()
 }
 
-fn cache_artwork(url: &str, config: &ArtworkCacheConfig) -> io::Result<Option<String>> {
+#[derive(Debug, Clone)]
+struct ArtworkFetch {
+    url: String,
+}
+
+#[derive(Debug, Clone)]
+struct ArtworkDone {
+    url: String,
+    path: Option<String>,
+}
+
+/// Remote artwork downloads happen on a dedicated worker; the provider loop
+/// never blocks on network I/O.
+fn spawn_artwork_worker(
+    config: ArtworkCacheConfig,
+) -> (mpsc::Sender<ArtworkFetch>, mpsc::Receiver<ArtworkDone>) {
+    let (request_tx, request_rx) = mpsc::channel::<ArtworkFetch>();
+    let (done_tx, done_rx) = mpsc::channel::<ArtworkDone>();
+    thread::spawn(move || {
+        while let Ok(job) = request_rx.recv() {
+            let path = fetch_and_store_artwork(&job.url, &config).ok().flatten();
+            if done_tx
+                .send(ArtworkDone {
+                    url: job.url,
+                    path,
+                })
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
+    (request_tx, done_rx)
+}
+
+fn artwork_target(url: &str, config: &ArtworkCacheConfig) -> Option<PathBuf> {
     if !config.enabled || !(url.starts_with("http://") || url.starts_with("https://")) {
-        return Ok(None);
+        return None;
     }
-    fs::create_dir_all(&config.directory)?;
     let key = format!("{:x}", md5::compute(url.as_bytes()));
-    let target = config.directory.join(key);
+    Some(config.directory.join(key))
+}
+
+fn cached_artwork_path(url: &str, config: &ArtworkCacheConfig) -> io::Result<Option<String>> {
+    let Some(target) = artwork_target(url, config) else {
+        return Ok(None);
+    };
     if let Ok(metadata) = fs::metadata(&target) {
         if metadata
             .modified()
@@ -478,6 +611,17 @@ fn cache_artwork(url: &str, config: &ArtworkCacheConfig) -> io::Result<Option<St
             return Ok(Some(target.display().to_string()));
         }
     }
+    Ok(None)
+}
+
+fn fetch_and_store_artwork(url: &str, config: &ArtworkCacheConfig) -> io::Result<Option<String>> {
+    let Some(target) = artwork_target(url, config) else {
+        return Ok(None);
+    };
+    if let Some(cached) = cached_artwork_path(url, config)? {
+        return Ok(Some(cached));
+    }
+    fs::create_dir_all(&config.directory)?;
     let response = ureq::get(url)
         .timeout(Duration::from_secs(10))
         .call()

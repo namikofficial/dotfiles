@@ -3,6 +3,7 @@
 	untrackedCache = true
 	preloadIndex = true
 	hooksPath = ~/.config/git/hooks
+	attributesFile = ~/.config/dotfiles/repo/git/attributes
 	sshCommand = ssh -i ~/.ssh/id_ed25519
 
 [interactive]
@@ -16,6 +17,12 @@
 
 [merge]
 	conflictstyle = zdiff3
+
+# Syntax-aware AST merge driver (Rust/TS/JS/JSON/YAML/TOML). Falls back to
+# git merge-file cleanly when mergiraf is not installed yet.
+[merge "mergiraf"]
+	name = mergiraf syntax-aware merge driver
+	driver = "sh -c 'if command -v mergiraf >/dev/null 2>&1; then exec mergiraf merge --git %O %A %B %L \"%P\"; else exec git merge-file %A %O %B; fi'"
 
 [diff]
 	colorMoved = default

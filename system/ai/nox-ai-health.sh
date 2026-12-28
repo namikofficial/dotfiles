@@ -13,6 +13,11 @@ if command -v nvidia-smi >/dev/null 2>&1; then
   nvidia-smi --query-gpu=name,memory.total,memory.used --format=csv,noheader
 fi
 
+if [[ ! -x "$AI_PYTHON" ]]; then
+  printf 'NOT_CONFIGURED: AI Python is not executable: %s (set NOX_AI_PYTHON)\n' "$AI_PYTHON" >&2
+  exit 0
+fi
+
 "$AI_PYTHON" - <<'PY'
 import torch
 import transformers

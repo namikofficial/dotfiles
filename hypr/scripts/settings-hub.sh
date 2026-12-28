@@ -3,30 +3,18 @@ set -euo pipefail
 
 SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
 ROOT_DIR="$(cd "$(dirname "$SCRIPT_PATH")/../.." && pwd)"
-SETTINGSCTL="$ROOT_DIR/hypr/scripts/settingsctl"
-STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/noxflow"
-LAST_FILE="$STATE_DIR/last-settings-section"
-mkdir -p "$STATE_DIR"
+NOXCTL="${NOXCTL_BIN:-noxctl}"
+KEYCHECK="$ROOT_DIR/hypr/scripts/settings/keybind-check.sh"
 
 menu_items() {
   cat <<MENU
-Apply All Settings|apply|all
+Validate Settings|validate|none
+Show Settings|list|none
+Reset Settings|reset|none
+Theme Preview|preview|none
 Open Quick Editor (Rofi)|editor|none
 Open App Routing Editor|routing|none
-Pick Machine Profile|profile|none
-Displays|display|none
-Notifications|apply|notifications
-Action Center|apply|action-center
-Notification Sounds|apply|sounds
-Lock Screen|apply|lock-screen
-Wallpaper|apply|wallpaper
-Panel|apply|panel
-Power|apply|power
-Input|apply|input
-Startup|apply|startup
-Per-App Routing|apply|app-routing
-Privacy|apply|privacy
-Default Apps|apply|default-apps
+Pick Appearance Density|density|none
 Doctor Report|doctor|none
 Keybind Conflict Check|keycheck|none
 MENU
@@ -35,18 +23,17 @@ MENU
 mode="${1:-menu}"
 
 if [[ "$mode" == "last" ]]; then
-  if [[ -f "$LAST_FILE" ]]; then
-    section="$(cat "$LAST_FILE")"
-    "$SETTINGSCTL" apply "$section"
-  else
-    "$SETTINGSCTL" apply all
-  fi
+  "$NOXCTL" settings validate
   exit 0
 fi
 
 if [[ "$mode" == "quick" ]]; then
-  "$SETTINGSCTL" toggle notifications.sounds.enabled
-  "$SETTINGSCTL" apply sounds
+  current="$("$NOXCTL" settings get shell.sound_enabled 2>/dev/null || printf 'false')"
+  if [[ "$current" == "true" ]]; then
+    "$NOXCTL" settings set shell.sound_enabled false
+  else
+    "$NOXCTL" settings set shell.sound_enabled true
+  fi
   exit 0
 fi
 
@@ -56,12 +43,19 @@ choice="$(menu_items | rofi -dmenu -i -p 'Settings Hub' -theme "$HOME/.config/ro
 label="${choice%%|*}"
 rest="${choice#*|}"
 action="${rest%%|*}"
-section="${choice##*|}"
-printf '%s\n' "$section" >"$LAST_FILE"
 
 case "$action" in
-  apply)
-    "$SETTINGSCTL" apply "$section"
+  validate)
+    "$NOXCTL" settings validate
+    ;;
+  list)
+    "$NOXCTL" settings list
+    ;;
+  reset)
+    "$NOXCTL" settings reset
+    ;;
+  preview)
+    "$NOXCTL" theme preview
     ;;
   editor)
     "$ROOT_DIR/hypr/scripts/settings/editor.sh"
@@ -69,17 +63,14 @@ case "$action" in
   routing)
     "$ROOT_DIR/hypr/scripts/settings/app-routing-editor.sh"
     ;;
-  profile)
+  density)
     "$ROOT_DIR/hypr/scripts/settings/profile-picker.sh"
     ;;
-  display)
-    "$ROOT_DIR/hypr/scripts/monitor-control.sh" menu
-    ;;
   doctor)
-    kitty -e sh -lc "$SETTINGSCTL doctor; read -r -p 'Press enter to close'"
+    kitty -e sh -lc "$NOXCTL doctor --full; read -r -p 'Press enter to close'"
     ;;
   keycheck)
-    kitty -e sh -lc "$SETTINGSCTL keycheck; read -r -p 'Press enter to close'"
+    kitty -e sh -lc "'$KEYCHECK'; read -r -p 'Press enter to close'"
     ;;
   *)
     echo "Unknown action: $label" >&2

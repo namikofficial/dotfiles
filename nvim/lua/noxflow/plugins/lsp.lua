@@ -7,6 +7,25 @@ end
 
 local node_tools = vim.fn.stdpath("config") .. "/tools/node_modules/.bin/"
 
+local function resolve_qmlls()
+  local found = vim.fn.exepath("qmlls")
+  if found ~= "" then
+    return found
+  end
+  local fallback = "/usr/lib/qt6/bin/qmlls"
+  if vim.fn.executable(fallback) == 1 then
+    return fallback
+  end
+  return nil
+end
+
+local qmlls_bin = resolve_qmlls()
+local pyright_bin = vim.fn.exepath("pyright-langserver")
+if pyright_bin == "" then
+  pyright_bin = vim.fn.exepath("basedpyright-langserver")
+end
+local ruff_bin = vim.fn.exepath("ruff")
+
 return {
   {
     "neovim/nvim-lspconfig",
@@ -67,6 +86,29 @@ return {
           },
         },
         marksman = {},
+        pyright = {
+          cmd = { pyright_bin ~= "" and pyright_bin or "pyright-langserver", "--stdio" },
+          settings = {
+            python = {
+              analysis = {
+                autoSearchPaths = true,
+                useLibraryCodeForTypes = true,
+                diagnosticMode = "openFilesOnly",
+              },
+            },
+          },
+        },
+        ruff = {
+          cmd = { ruff_bin ~= "" and ruff_bin or "ruff", "server" },
+        },
+        gopls = {
+          settings = {
+            gopls = {
+              analyses = { unusedparams = true },
+              staticcheck = true,
+            },
+          },
+        },
         ts_ls = {
           cmd = { node_tools .. "typescript-language-server", "--stdio" },
           settings = {
@@ -139,25 +181,31 @@ return {
           return vim.lsp.rpc.start({ bin, "lsp-proxy" }, dispatchers, { cwd = config.root_dir })
         end,
       }
-      servers.qmlls = { cmd = { "/usr/lib/qt6/bin/qmlls", "-E" } }
+      if qmlls_bin then
+        servers.qmlls = { cmd = { qmlls_bin, "-E" } }
+      end
 
       local binaries = {
         biome = "node", -- resolved per project in root_dir above
-        qmlls = "/usr/lib/qt6/bin/qmlls",
+        qmlls = qmlls_bin or "",
         bashls = "bash-language-server",
         cssls = node_tools .. "vscode-css-language-server",
         dockerls = "docker-langserver",
         eslint = node_tools .. "vscode-eslint-language-server",
+        gopls = "gopls",
         html = node_tools .. "vscode-html-language-server",
         jsonls = node_tools .. "vscode-json-language-server",
         lua_ls = "lua-language-server",
         marksman = "marksman",
+        pyright = pyright_bin ~= "" and pyright_bin or "pyright-langserver",
+        ruff = ruff_bin ~= "" and ruff_bin or "ruff",
         ts_ls = node_tools .. "typescript-language-server",
         yamlls = "yaml-language-server",
       }
 
       for name, config in pairs(servers) do
-        if vim.fn.executable(binaries[name]) == 1 then
+        local binary = binaries[name]
+        if binary and binary ~= "" and vim.fn.executable(binary) == 1 then
           vim.lsp.config(name, config)
           vim.lsp.enable(name)
         end
@@ -326,12 +374,12 @@ return {
           if not safe then
             return
           end
-          return { timeout_ms = 1000, lsp_format = "never" }
+          return { timeout_ms = 3000, lsp_format = "never" }
         end,
       }
     end,
     keys = {
-      { "<leader>cf", function() require("conform").format({ async = true, lsp_format = "never" }) end, mode = { "n", "v" }, desc = "Format buffer" },
+      { "<leader>cf", function() require("conform").format({ async = true, lsp_format = "never", timeout_ms = 3000 }) end, mode = { "n", "v" }, desc = "Format buffer" },
     },
   },
   {

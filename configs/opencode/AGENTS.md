@@ -24,13 +24,14 @@ Keep the harness direct:
 - build has all configured tools; build, plan, and workers see all installed
   skills;
 - depth one; workers cannot launch children;
-- `quality_contract.md` and `verification_policy.md` are global instructions;
-  `worker_contract.md` is read by each explorer and worker on spawn and is
-  never added to `instructions`;
+- `ai/system/GLOBAL.md` and `ai/system/VERIFICATION.md` are the global
+  instructions referenced by `instructions`; `worker_contract.md` is read by
+  each explorer and worker on spawn and is never added to `instructions`;
 - `tmux-tools` uses the system `nox` socket and shares the `nox` session;
   killing that shared session is refused;
 - MCP integrations are Nox Browser Bridge and Maestro.
-- Native Expo tasks can use the six official Expo skills in the shared skill directory.
+- Native Expo tasks can use the six official Expo skills in the canonical
+  `ai/skills/` catalog linked by `setup/sync-skills.sh`.
 
 
 Prompts are task contracts, not personality prose. A worker needs a goal,
@@ -41,9 +42,10 @@ leaving the session; use one only when its model/cost tradeoff is intentional.
 Validate changes with:
 
 ```sh
-jq empty configs/opencode/opencode.local-llamacpp.json
-./setup/test-ai-config.sh
-opencode debug config | jq -r '.[].path'
+ jq empty configs/opencode/opencode.local-llamacpp.json
+ ./setup/test-ai-config.sh
+ ./setup/sync-skills.sh --check
+ opencode debug config | jq -r '.[].path'
 opencode debug config | jq -r '.[0].info.agents | keys[]'
 opencode debug config | jq '.[0].info.mcp.servers | map_values(.timeout)'
 git diff --check

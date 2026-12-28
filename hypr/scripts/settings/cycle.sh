@@ -1,21 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
-ROOT_DIR="$(cd "$(dirname "$SCRIPT_PATH")/../../.." && pwd)"
-SETTINGSCTL="$ROOT_DIR/hypr/scripts/settingsctl"
+NOXCTL="${NOXCTL_BIN:-noxctl}"
 
 path="${1:-}"
 opts_csv="${2:-}"
-section="${3:-all}"
 
 [[ -n "$path" && -n "$opts_csv" ]] || {
-  echo "Usage: cycle.sh <path> <opt1,opt2,...> [section]" >&2
+  echo "Usage: cycle.sh <path> <opt1,opt2,...>" >&2
   exit 1
 }
 
 IFS=',' read -r -a opts <<<"$opts_csv"
-current="$($SETTINGSCTL get "$path")"
+current="$("$NOXCTL" settings get "$path")"
 idx=-1
 for i in "${!opts[@]}"; do
   if [[ "${opts[$i]}" == "$current" ]]; then
@@ -31,5 +28,4 @@ else
   next="${opts[$next_idx]}"
 fi
 
-$SETTINGSCTL set-string "$path" "$next"
-$SETTINGSCTL apply "$section"
+"$NOXCTL" settings set "$path" "$next"
