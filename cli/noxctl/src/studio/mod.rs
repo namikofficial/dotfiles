@@ -5,6 +5,7 @@ mod doctor;
 mod hooks;
 mod rollback;
 mod state;
+mod tag;
 mod timers;
 mod truth;
 mod verify_sync;
@@ -43,6 +44,15 @@ enum StudioCommand {
         #[arg(long, value_name = "PATH")]
         repo: Option<PathBuf>,
     },
+    /// Create and push an annotated release tag for the repository version.
+    Tag {
+        #[arg(long, value_name = "PATH")]
+        repo: Option<PathBuf>,
+        #[arg(long, value_enum, default_value = "prod")]
+        channel: tag::Channel,
+        #[arg(long)]
+        no_push: bool,
+    },
     /// Refresh tracked STATE.md metadata.
     StateSync {
         /// Report drift and exit nonzero if generated metadata differs.
@@ -80,6 +90,7 @@ pub(crate) fn run(args: StudioArgs, as_json: bool) -> std::result::Result<(), cr
         StudioCommand::VerifySync => "verify-sync",
         StudioCommand::SyncTruth => "sync-truth",
         StudioCommand::Changelog { .. } => "changelog",
+        StudioCommand::Tag { .. } => "tag",
         StudioCommand::StateSync { .. } => "state-sync",
         StudioCommand::RepoMap { .. } => "repo-map",
         StudioCommand::Brief => "brief",
@@ -96,6 +107,11 @@ pub(crate) fn run(args: StudioArgs, as_json: bool) -> std::result::Result<(), cr
         StudioCommand::VerifySync => verify_sync::run(&cx, &mut report),
         StudioCommand::SyncTruth => truth::run(&cx, &mut report),
         StudioCommand::Changelog { action, repo } => changelog::run(&cx, &mut report, action, repo),
+        StudioCommand::Tag {
+            repo,
+            channel,
+            no_push,
+        } => tag::run(&cx, &mut report, repo, channel, no_push),
         StudioCommand::StateSync { check } => state::sync(&cx, &mut report, check),
         StudioCommand::RepoMap { check } => state::map(&cx, &mut report, check),
         StudioCommand::Brief => brief::run(&cx, &mut report),

@@ -17,8 +17,8 @@ SECRET = re.compile(
     rb"|sk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}|sk_(?:live|test)_[A-Za-z0-9]{16,}"
     rb"|xox[baprs]-[A-Za-z0-9-]{10,}"
     rb"|(?:aws_secret_access_key|aws_session_token|gemini_api_key|google_api_key|openai_api_key)"
-    rb"\s*[:=]\s*[\"']?[A-Za-z0-9_+/=-]{20,}"
-    rb"|TINYFISH_API_KEY\s*=\s*['\"]?[A-Za-z0-9_-]{16,}"
+    rb"[ \t]*[:=][ \t]*[\"']?[A-Za-z0-9_+/=-]{20,}"
+    rb"|TINYFISH_API_KEY[ \t]*=[ \t]*['\"]?[A-Za-z0-9_-]{16,}"
     rb"|AGE-SECRET-KEY-(?:PQ-)?[A-Z0-9]{16,})"
     rb"|-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----"
     rb'|"type"\s*:\s*"service_account".{0,1500}"private_key_id"\s*:', re.I | re.S

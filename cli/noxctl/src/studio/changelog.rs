@@ -8,6 +8,9 @@ pub(super) enum Action {
 }
 
 pub(super) fn release_tag(tag: &str) -> bool {
+    if tag.contains("-dev.") {
+        return false;
+    }
     let Some(version) = tag.strip_prefix('v') else {
         return false;
     };
@@ -206,11 +209,11 @@ pub(super) fn run(
             "productId": repo.name, "version": first["version"], "tag": first["tag"],
             "releasedAt": first["releasedAt"], "summary": first["locales"]["en"]["summary"],
         }));
-        cx.write(
+        super::truth::generated(
+            cx,
             report,
             &root.join("changelogs").join(format!("{}.json", repo.name)),
             pretty(&data).as_bytes(),
-            false,
         )?;
     }
     if matches!(action, Action::Generate) && selected.is_none() && report.errors.is_empty() {
@@ -241,7 +244,7 @@ pub(super) fn run(
         } else {
             let index = json!({"schemaVersion": "1.0.0", "generatedAt": generated_at,
                 "supportedLocales": LOCALES, "products": products, "latestReleases": latest});
-            cx.write(report, &path, pretty(&index).as_bytes(), false)?;
+            super::truth::generated(cx, report, &path, pretty(&index).as_bytes())?;
         }
     }
     Ok(())
@@ -302,6 +305,7 @@ mod tests {
     #[test]
     fn filters_release_tags_and_private_subjects() {
         assert!(release_tag("v1.0.0-rc.1"));
+        assert!(!release_tag("v1.0.0-dev.abc1234"));
         assert!(!release_tag("pkg/core@1.0.0"));
         assert_eq!(
             entry("fix(ui): repair keyboard navigation"),
