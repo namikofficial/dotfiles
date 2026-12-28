@@ -86,23 +86,106 @@ check() {
 check_paths() {
   # The pattern is written with a character class so that this file, which
   # holds the pattern itself, does not match its own search. It matches any
-  # account's home directory, not just one.
-  ! rg -n '/home/[a-zA-Z0-9_-]+/' \
-    cli/noxctl core/noxd core/noxflow-config core/noxflow-ipc core/noxflow-state \
-    shell/noxflow systemd/user hypr/scripts/panel-switch.sh config/default.toml \
-    setup/bootstrap.sh \
-    setup/install-llama-router.sh setup/download-local-models.sh setup/test-local-models.sh \
-    setup/lib/install-manifest.sh setup/rollback.sh setup/release-gate.sh \
-    system/llama-router AGENTS.md git/gitconfig bashrc zshrc aliases.local.zsh \
-    android/android-env.conf android/android-env.sh \
-    configs/opencode/chrome-devtools-mcp.sh \
-    ai/mcp \
-    docs/IPC_PROTOCOL.md docs/NOXCTL.md
+  # account's home directory, not just one. Exceptions and non-account
+  # segments mirror setup/test-installed-defaults.sh.
+  local exceptions=(
+    'docs/archive/'
+    'docs/audits/'
+    'configs/opencode/agent-lab/results/'
+  )
+  local allowed_segments=(user apps)
+  local matches line file segment skip allowed exception bad=0
+  matches="$(git grep -nE '/home/[a-zA-Z0-9_-]+/' -- . 2>/dev/null || true)"
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    file="${line%%:*}"
+    segment="${line#*/home/}"
+    segment="${segment%%/*}"
+    skip=0
+    for allowed in "${allowed_segments[@]}"; do
+      if [ "$segment" = "$allowed" ]; then
+        skip=1
+        break
+      fi
+    done
+    if [ "$skip" -eq 0 ]; then
+      for exception in "${exceptions[@]}"; do
+        case "$file" in
+          "$exception"*)
+            skip=1
+            break
+            ;;
+        esac
+      done
+    fi
+    if [ "$skip" -eq 0 ]; then
+      printf '%s\n' "$line" >&2
+      bad=1
+    fi
+  done <<<"$matches"
+  return "$bad"
+}
+
+check_tracked_artifacts() {
+  local bad=0
+  local path target backups omp_locks
+
+  while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    target="$(git cat-file -p ":$path" 2>/dev/null || true)"
+    case "$target" in
+      /*)
+        printf 'absolute symlink: %s -> %s\n' "$path" "$target" >&2
+        bad=1
+        ;;
+    esac
+  done < <(git ls-files -s | awk '$1 == 120000 { sub(/^[^\t]*\t/, ""); print }')
+
+  backups="$(git ls-files -- '*.bak.*')"
+  if [ -n "$backups" ]; then
+    printf 'tracked backup file(s):\n%s\n' "$backups" >&2
+    bad=1
+  fi
+
+  omp_locks="$(git ls-files -- 'configs/omp/*.lock')"
+  if [ -n "$omp_locks" ]; then
+    printf 'tracked omp lock file(s):\n%s\n' "$omp_locks" >&2
+    bad=1
+  fi
+
+  return "$bad"
+}
+
+check_secrets() {
+  local patterns=(
+    '(^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}'
+    '(^|[^A-Za-z0-9])gh[pousr]_[A-Za-z0-9]{20,}'
+    'github_pat_[A-Za-z0-9_]{20,}'
+    'xox[baprs]-[A-Za-z0-9-]{10,}'
+    'AKIA[0-9A-Z]{16}'
+    'AIza[0-9A-Za-z_-]{35}'
+    'glpat-[A-Za-z0-9_-]{20,}'
+    'AGE-SECRET-KEY-1[A-Z0-9]{20,}'
+    "TINYFISH_API_KEY[[:space:]]*=[[:space:]]*['\"]?[A-Za-z0-9_-]{16,}"
+    '-----BEGIN ([A-Z]+ )?PRIVATE KEY-----'
+  )
+  local args=()
+  local pattern hits
+  for pattern in "${patterns[@]}"; do
+    args+=(-e "$pattern")
+  done
+  hits="$(git grep -nEI "${args[@]}" -- . 2>/dev/null || true)"
+  if [ -n "$hits" ]; then
+    printf 'literal secret pattern(s):\n%s\n' "$hits" >&2
+    return 1
+  fi
 }
 
 run_static() {
   check "shell script lint and format" bash setup/check-shell.sh --all
   check "no hard-coded home paths" check_paths
+  check "tracked symlink and artifact hygiene" check_tracked_artifacts
+  check "no literal secrets in tracked files" check_secrets
   check "installed defaults" bash setup/test-installed-defaults.sh
   check "systemd user units" bash setup/test-systemd-units.sh
 }

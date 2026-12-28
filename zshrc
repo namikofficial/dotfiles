@@ -427,15 +427,18 @@ fi
 _fzf_integration_loaded=0
 load_fzf_integration() {
   (( _fzf_integration_loaded )) && return 0
-  if fzf --zsh >/dev/null 2>&1; then
-    eval "$(fzf --zsh)"
-  else
-    [ -f /usr/share/doc/fzf/examples/key-bindings.zsh ] && source /usr/share/doc/fzf/examples/key-bindings.zsh
-    [ -f /usr/share/doc/fzf/examples/completion.zsh ] && source /usr/share/doc/fzf/examples/completion.zsh
-  fi
   _fzf_integration_loaded=1
+  if (( $+commands[fzf] )); then
+    local fzf_init
+    if fzf_init="$(command fzf --zsh 2>/dev/null)" && [[ -n "$fzf_init" ]]; then
+      eval "$fzf_init"
+      return 0
+    fi
+  fi
+  [ -f /usr/share/doc/fzf/examples/key-bindings.zsh ] && source /usr/share/doc/fzf/examples/key-bindings.zsh
+  [ -f /usr/share/doc/fzf/examples/completion.zsh ] && source /usr/share/doc/fzf/examples/completion.zsh
 }
-if command -v fzf >/dev/null 2>&1; then
+if (( $+commands[fzf] )); then
   if command -v fd >/dev/null 2>&1; then
     export FZF_DEFAULT_COMMAND='fd --type f --hidden --follow --exclude .git'
     export FZF_CTRL_T_COMMAND="$FZF_DEFAULT_COMMAND"
@@ -909,7 +912,22 @@ export PATH="$BUN_INSTALL/bin:$PATH"
 
 # kimi-code
 export PATH="$HOME/.kimi-code/bin:$PATH"
-export TINYFISH_API_KEY='sk-tinyfish-_P3-iDg6XM9GhRyyAokFu_0sKPvvasO-'
+
+# Local secrets are never tracked in this repository. They are materialized
+# into ~/.config/dotfiles/secrets.env (0600) from the optional private/scripts
+# SOPS/age templates; see docs/RUNBOOK.md for rotation and direnv templates.
+if [[ -r "$HOME/.config/dotfiles/secrets.env" ]]; then
+  if (( $+commands[stat] )); then
+    _secrets_perm="$(stat -c '%a' "$HOME/.config/dotfiles/secrets.env" 2>/dev/null)"
+    if [[ -n "$_secrets_perm" && "$_secrets_perm" != "600" && "$_secrets_perm" != "400" ]]; then
+      print -u2 -r -- "zsh: warning: ~/.config/dotfiles/secrets.env has mode $_secrets_perm (recommended 600)"
+    fi
+    unset _secrets_perm
+  fi
+  set -a
+  source "$HOME/.config/dotfiles/secrets.env"
+  set +a
+fi
 
 # opencode
 export PATH="$HOME/.opencode/bin:$PATH"

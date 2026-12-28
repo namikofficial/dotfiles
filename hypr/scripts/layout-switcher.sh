@@ -131,7 +131,7 @@ apply_current_window_mode() {
     floating) toggle_current_float ;;
     pseudo) toggle_current_pseudo ;;
     *) false ;;
-  esac then
+  esac; then
     remember_mode "$target"
     emit_event info "Layout toggled" "$label"
     notify "Layout" "$label"

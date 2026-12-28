@@ -5,8 +5,8 @@
 # makes ~/.ssh/config a symlink to ssh/config, after backing up whatever was
 # there. It is safe to run repeatedly: an already-correct install is a no-op.
 #
-# Restoring the previous file:
-#   ~/.config/dotfiles/install-ssh-config.sh --restore
+# Restoring the previous file (run from the repository root):
+#   setup/install-ssh-config.sh --restore
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -34,6 +34,10 @@ INSTALL_SSH_CONFIG=1
 INSTALL_NOXFLOW=0
 START_NOXFLOW=0
 NOXFLOW_ONLY=0
+SNAPSHOT=0
+if [ "${DOTFILES_SNAPSHOT:-0}" = "1" ]; then
+  SNAPSHOT=1
+fi
 STAMP="$(date +%Y%m%d-%H%M%S)"
 
 # The manifest records every path this run touches so 'setup/rollback.sh'
@@ -65,6 +69,7 @@ Usage: $0 [options]
   --dry-run            Print the plan without writing anything
   --no-backup          Replace paths this repository already owns without keeping a backup copy
   --set-default-shell  Set the account login shell to /usr/bin/zsh
+  --snapshot           Run the optional snapshot hook (noxctl snapshot or DOTFILES_SNAPSHOT_HOOK)
 USAGE
 }
 
@@ -104,6 +109,7 @@ while (($#)); do
     --dry-run) DRY_RUN=1 ;;
     --no-backup) NO_BACKUP=1 ;;
     --set-default-shell) SET_DEFAULT_SHELL=1 ;;
+    --snapshot) SNAPSHOT=1 ;;
     -h | --help)
       usage
       exit 0
@@ -338,6 +344,47 @@ apply_copy() {
   fi
 }
 
+run_optional_step() {
+  local label="$1" script="$2"
+  [ -f "$script" ] || return 0
+  if ((DRY_RUN)); then
+    echo "[dry-run] $script"
+    return 0
+  fi
+  if ! bash "$script"; then
+    echo "warning: $label step failed (non-fatal): $script" >&2
+  fi
+}
+
+run_snapshot_hook() {
+  if ((! SNAPSHOT)); then
+    return 0
+  fi
+  if ((DRY_RUN)); then
+    echo "[dry-run] snapshot hook"
+    return 0
+  fi
+  if [ -n "${DOTFILES_SNAPSHOT_HOOK:-}" ]; then
+    if ! bash -c "$DOTFILES_SNAPSHOT_HOOK"; then
+      echo "warning: snapshot hook failed (non-fatal)" >&2
+    fi
+    return 0
+  fi
+  local noxctl_bin=""
+  if [ -x "$HOME/.local/bin/noxctl" ]; then
+    noxctl_bin="$HOME/.local/bin/noxctl"
+  elif command -v noxctl >/dev/null 2>&1; then
+    noxctl_bin="$(command -v noxctl)"
+  fi
+  if [ -z "$noxctl_bin" ]; then
+    echo "warning: snapshot requested but noxctl is not installed; skipping" >&2
+    return 0
+  fi
+  if ! "$noxctl_bin" snapshot; then
+    echo "warning: 'noxctl snapshot' failed (non-fatal)" >&2
+  fi
+}
+
 apply_runtime_link() {
   local source="$1" target="$2"
 
@@ -427,6 +474,7 @@ fi
 link_path "$REPO_DIR/xdg-desktop-portal/hyprland-portals.conf" "$HOME/.config/xdg-desktop-portal/hyprland-portals.conf"
 link_path "$REPO_DIR/xdg/autostart/nm-applet.desktop" "$HOME/.config/autostart/nm-applet.desktop"
 link_path "$REPO_DIR/xdg/autostart/blueman.desktop" "$HOME/.config/autostart/blueman.desktop"
+link_path "$REPO_DIR/systemd/user/noxd.service" "$HOME/.config/systemd/user/noxd.service"
 link_path "$REPO_DIR/systemd/user/noxflow-session-optional.service" "$HOME/.config/systemd/user/noxflow-session-optional.service"
 link_path "$REPO_DIR/systemd/user/noxflow-shell.service" "$HOME/.config/systemd/user/noxflow-shell.service"
 
@@ -448,9 +496,6 @@ link_path "$REPO_DIR/configs/noxflow/config.toml" "$HOME/.config/noxflow/config.
 # ~/.config/noxflow/profiles/<name>.toml; without them the daemon refuses to
 # load ("ProfileNotFound").
 link_path "$REPO_DIR/config/profiles" "$HOME/.config/noxflow/profiles"
-link_path "$REPO_DIR/hypr/rofi" "$HOME/.config/rofi"
-link_path "$REPO_DIR/hypr/wlogout" "$HOME/.config/wlogout"
-link_runtime_path "$HOME/.cache/hypr/theme-colors-rofi.rasi" "$HOME/.config/rofi/theme-colors-rofi.rasi"
 link_path "$REPO_DIR/kitty/kitty.conf" "$HOME/.config/kitty/kitty.conf"
 link_path "$REPO_DIR/chrome/chrome-flags.conf" "$HOME/.config/chrome-flags.conf"
 link_path "$REPO_DIR/cursor/cursor-flags.conf" "$HOME/.config/cursor-flags.conf"
@@ -519,6 +564,13 @@ if ((! NOXFLOW_ONLY)) && [ -L "$legacy_gpu_override" ]; then
     echo "removed obsolete $legacy_gpu_override"
   fi
 fi
+
+if ((! NOXFLOW_ONLY)); then
+  run_optional_step "link normalization" "$SCRIPT_DIR/normalize-links.sh"
+  run_optional_step "skill sync" "$SCRIPT_DIR/sync-skills.sh"
+  run_optional_step "completion refresh" "$SCRIPT_DIR/refresh-completions.sh"
+fi
+run_snapshot_hook
 
 if ((! NOXFLOW_ONLY && ! DRY_RUN)) && command -v luac >/dev/null 2>&1; then
   "$REPO_DIR/hypr/scripts/hypr-validate.sh" "$REPO_DIR/hypr/hyprland.lua"

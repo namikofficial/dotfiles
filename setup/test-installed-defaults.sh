@@ -5,11 +5,15 @@
 # that hard-codes one account's home path breaks the install for everyone
 # else: the symlink resolves, the path inside it does not exist.
 #
-# Two things are checked:
+# The checks are:
 #
 #   1. No tracked file carries an absolute home path, except the documented
 #      exceptions below.
-#   2. The managed git and ssh settings still resolve after the home path
+#   2. No tracked symlink targets an absolute path.
+#   3. No tracked backup (*.bak.*) or machine-local omp lock
+#      (configs/omp/*.lock) artifact is committed.
+#   4. No tracked file carries a common literal secret pattern.
+#   5. The managed git and ssh settings still resolve after the home path
 #      was replaced by '~'. A portable value that the tool does not expand
 #      is worse than the hard-coded path it replaced.
 set -uo pipefail
@@ -28,13 +32,10 @@ fail() {
 # Files that are allowed to keep an absolute home path, each with a reason.
 #
 #   historical records  a transcript of what the machine actually did
-#   vscode settings     points into the optional private submodule, whose
-#                       location the installer resolves at run time
 exceptions=(
   'docs/archive/'
   'docs/audits/'
   'configs/opencode/agent-lab/results/'
-  'code/vscode-user-settings.json'
 )
 
 # Home directories that are not an account: a test fixture uses '/home/user',
@@ -75,6 +76,69 @@ if [ -z "$remaining" ]; then
 else
   fail "tracked files still carry an absolute home path"
   printf '%s' "$remaining" | head -20 >&2
+fi
+
+printf '== no tracked symlink targets an absolute path ==\n'
+
+bad_symlinks=""
+while IFS= read -r path; do
+  [ -n "$path" ] || continue
+  target="$(git cat-file -p ":$path" 2>/dev/null || true)"
+  case "$target" in
+    /*) bad_symlinks="${bad_symlinks}${path} -> ${target}"$'\n' ;;
+  esac
+done < <(git ls-files -s | awk '$1 == 120000 { sub(/^[^\t]*\t/, ""); print }')
+
+if [ -z "$bad_symlinks" ]; then
+  ok "no tracked symlink targets an absolute path"
+else
+  fail "tracked symlinks target an absolute path"
+  printf '%s' "$bad_symlinks" | head -20 >&2
+fi
+
+printf '== no tracked backup or omp lock artifacts ==\n'
+
+backups="$(git ls-files -- '*.bak.*')"
+if [ -z "$backups" ]; then
+  ok "no tracked *.bak.* backup file"
+else
+  fail "tracked *.bak.* backup file(s) present"
+  printf '%s\n' "$backups" | head -20 >&2
+fi
+
+omp_locks="$(git ls-files -- 'configs/omp/*.lock')"
+if [ -z "$omp_locks" ]; then
+  ok "no tracked configs/omp/*.lock file"
+else
+  fail "tracked configs/omp/*.lock file(s) present"
+  printf '%s\n' "$omp_locks" | head -20 >&2
+fi
+
+printf '== no literal secrets in tracked files ==\n'
+
+secret_patterns=(
+  '(^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}'
+  '(^|[^A-Za-z0-9])gh[pousr]_[A-Za-z0-9]{20,}'
+  'github_pat_[A-Za-z0-9_]{20,}'
+  'xox[baprs]-[A-Za-z0-9-]{10,}'
+  'AKIA[0-9A-Z]{16}'
+  'AIza[0-9A-Za-z_-]{35}'
+  'glpat-[A-Za-z0-9_-]{20,}'
+  'AGE-SECRET-KEY-1[A-Z0-9]{20,}'
+  "TINYFISH_API_KEY[[:space:]]*=[[:space:]]*['\"]?[A-Za-z0-9_-]{16,}"
+  '-----BEGIN ([A-Z]+ )?PRIVATE KEY-----'
+)
+secret_args=()
+for pattern in "${secret_patterns[@]}"; do
+  secret_args+=(-e "$pattern")
+done
+secret_hits="$(git grep -nEI "${secret_args[@]}" -- . 2>/dev/null || true)"
+
+if [ -z "$secret_hits" ]; then
+  ok "no tracked file carries a literal secret pattern"
+else
+  fail "tracked files carry a literal secret pattern"
+  printf '%s\n' "$secret_hits" | head -20 >&2
 fi
 
 printf '== the managed git settings still resolve ==\n'

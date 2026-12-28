@@ -2,8 +2,8 @@
 # Builds noxd daemon and noxctl CLI from source.
 
 CARGO ?= cargo
-INSTALL_ROOT ?= $(HOME)/.local
-BIN_DIR ?= $(INSTALL_ROOT)/bin
+BOOTSTRAP ?= ./setup/bootstrap.sh
+SCOPED_FLAGS := --noxflow-only --no-ssh-config --no-zsh-plugins --no-tmux-plugins --no-local-ai
 
 .PHONY: all build test clippy install clean install-bin install-systemd install-shell
 
@@ -18,28 +18,19 @@ test:
 clippy:
 	$(CARGO) clippy --workspace --all-targets -- -D warnings
 
-install-bin: build
-	$(CARGO) install --path core/noxd --root $(INSTALL_ROOT) --force
-	$(CARGO) install --path cli/noxctl --root $(INSTALL_ROOT) --force
-	install -d $(BIN_DIR)
-	install -m 755 setup/noxflow-shell-launcher.sh $(BIN_DIR)/noxflow-shell
+# setup/bootstrap.sh owns every link, unit install, and rollback manifest;
+# the install targets delegate to it instead of duplicating its logic.
+install-bin:
+	$(BOOTSTRAP) $(SCOPED_FLAGS) --install-noxflow
 
 install-systemd:
-	install -d $(HOME)/.config/systemd/user
-	ln -sfn $(CURDIR)/systemd/user/noxd.service \
-		$(HOME)/.config/systemd/user/noxd.service
-	ln -sfn $(CURDIR)/systemd/user/noxflow-shell.service \
-		$(HOME)/.config/systemd/user/noxflow-shell.service
-	ln -sfn $(CURDIR)/systemd/user/noxflow-session-optional.service \
-		$(HOME)/.config/systemd/user/noxflow-session-optional.service
+	$(BOOTSTRAP) $(SCOPED_FLAGS)
 
 install-shell:
-	install -d $(HOME)/.config/noxflow
-	ln -sfn $(CURDIR)/shell/noxflow $(HOME)/.config/noxflow/shell
+	$(BOOTSTRAP) $(SCOPED_FLAGS)
 
 install:
-	./setup/bootstrap.sh --noxflow-only --install-noxflow --start-noxflow --no-ssh-config \
-		--no-zsh-plugins --no-tmux-plugins --no-local-ai
+	$(BOOTSTRAP) $(SCOPED_FLAGS) --install-noxflow --start-noxflow
 
 clean:
 	$(CARGO) clean --workspace

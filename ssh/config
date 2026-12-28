@@ -1,6 +1,5 @@
-# Managed by the dotfiles repository. Installed by
-# ~/.config/dotfiles/install-ssh-config.sh, which backs up the previous file
-# before linking this one.
+# Managed by the dotfiles repository. Installed by setup/install-ssh-config.sh,
+# which backs up the previous file before linking this one.
 #
 # Edit this file, not ~/.ssh/config.
 

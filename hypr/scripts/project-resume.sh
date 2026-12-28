@@ -152,9 +152,9 @@ resume_shared_session() {
   response="$(curl --silent --show-error --fail-with-body --max-time 3 \
     -H 'accept: application/json' -H 'content-type: application/json' \
     --data-binary '{}' "${AI_WORKBENCH_API_URL%/}/sessions/$encoded/resume" 2>&1)" || {
-    warn "Workbench session $session_id could not be resumed; desktop launch will continue"
-    return 0
-  }
+      warn "Workbench session $session_id could not be resumed; desktop launch will continue"
+      return 0
+    }
   jq -e '.status == "ok"' <<<"$response" >/dev/null 2>&1 ||
     warn "Workbench rejected session resume for $session_id; desktop launch will continue"
 }

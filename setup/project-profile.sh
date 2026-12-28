@@ -182,10 +182,10 @@ select_project() {
   response="$(curl --silent --show-error --fail-with-body --max-time 3 \
     -H 'accept: application/json' -H 'content-type: application/json' \
     --data-binary "$payload" "$api_url/context/selection" 2>&1)" || {
-    echo "Workbench is unavailable; canonical project selection was not changed" >&2
-    [ -n "$response" ] && printf '%s\n' "$response" >&2
-    return 1
-  }
+      echo "Workbench is unavailable; canonical project selection was not changed" >&2
+      [ -n "$response" ] && printf '%s\n' "$response" >&2
+      return 1
+    }
   jq -e '.status == "ok"' <<<"$response" >/dev/null 2>&1 || {
     echo "Workbench rejected project selection" >&2
     return 1
@@ -245,10 +245,10 @@ run_action() {
     -H 'accept: application/json' -H 'content-type: application/json' \
     --data-binary "$payload" \
     "$api_url/actions/$(jq -rn --arg value "$workflow_id" '$value|@uri')/run" 2>&1)" || {
-    echo "Workbench workflow failed: $workflow_id" >&2
-    [ -n "$response" ] && printf '%s\n' "$response" >&2
-    return 1
-  }
+      echo "Workbench workflow failed: $workflow_id" >&2
+      [ -n "$response" ] && printf '%s\n' "$response" >&2
+      return 1
+    }
   state="$(jq -r '.data.execution.state // "unknown"' <<<"$response")"
   execution_id="$(jq -r '.data.launch.executionId // ""' <<<"$response")"
   deep_link="$(jq -r '.data.deepLink // ""' <<<"$response")"

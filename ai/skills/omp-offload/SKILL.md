@@ -57,9 +57,13 @@ Restrict tools so `omp` cannot modify files:
 
 ```bash
 omp -p --no-session --cwd "<dir>" \
-  --tools "read,grep,glob,find,lsp,bash" \
+  --no-lsp --tools "read,grep,glob,bash" \
   "<exploration or review prompt>"
 ```
+
+Note: `--tools` accepts built-in tool names only; `find` is not a valid built-in
+name, and on omp v19.8.14 pass `--no-lsp` alongside the restricted tool list for
+compatibility (LSP stays disabled on offloaded runs).
 
 For pure text/code generation with zero workspace access, pass `--no-tools`.
 

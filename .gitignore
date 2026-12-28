@@ -63,3 +63,14 @@ nvim/tools/node_modules/
 
 # Personal shell aliases
 aliases.local.zsh
+
+# Local secrets: never commit materialized env files. Templates live in the
+# optional private/scripts submodule; see docs/RUNBOOK.md.
+secrets.env
+*.secrets.env
+.env
+.env.local
+.env.*.local
+
+# Machine-local omp lock artifacts; never commit.
+configs/omp/*.lock

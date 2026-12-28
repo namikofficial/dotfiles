@@ -1,6 +1,6 @@
 # NoxOrigin Studio — Collision-Free Local Port Map
 
-> **Canonical Reference:** Locked by `/home/namik/Documents/code/FOUNDER_PLAN_2026-12-12.md` (Section 2, rev `2026-12-26`).
+> **Canonical Reference:** Locked by `~/Documents/code/FOUNDER_PLAN_2026-12-12.md` (Section 2, rev `2026-12-26`).
 > All local services bind to `127.0.0.1` only. Do not allocate overlapping ports across studio repositories or `.env.example` files.
 
 ## Reserved Local Ports
