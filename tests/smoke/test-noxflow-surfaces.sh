@@ -150,13 +150,13 @@ echo ""
 if command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
   "$NOXCTL" close 2>/dev/null || true
   sleep 0.4
-  baseline_layers=$(hyprctl layers -j | jq '[.[] .levels[][] | select(.namespace == "quickshell" and .h > 100)] | length')
+  baseline_layers=$(hyprctl layers -j | jq '[.[] .levels[][] | select((.namespace == "quickshell" or .namespace == "noxflow-morph") and .h > 100)] | length')
   toggle_surface notifications
   sleep 0.4
   toggle_surface notifications
   toggle_surface notifications
   sleep 0.6
-  reopened_layers=$(hyprctl layers -j | jq '[.[] .levels[][] | select(.namespace == "quickshell" and .h > 100)] | length')
+  reopened_layers=$(hyprctl layers -j | jq '[.[] .levels[][] | select((.namespace == "quickshell" or .namespace == "noxflow-morph") and .h > 100)] | length')
   if (( reopened_layers > baseline_layers )); then
     log_pass "Notifications layer survives close and immediate reopen"
   else
