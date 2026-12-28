@@ -2,6 +2,7 @@ import QtQml
 import QtQuick
 import Quickshell
 import Quickshell.Services.Notifications as Notify
+import "../surfaces/notifications" as NotificationSurfaces
 
 // NotificationBridge.qml — the shell's org.freedesktop.Notifications owner.
 //
@@ -74,21 +75,48 @@ Item {
         // Re-evaluate presentation: a notification already on screen when DND
         // turns on is pulled back to history rather than left visible.
         if (root.model) root.model.applyDnd(root.dnd);
+        // Toast deadlines that no longer have a visible toast must not keep
+        // the sweep running.
+        root.refreshSweep();
+    }
+
+    // A screen-share that starts while a toast is on screen hides it at once
+    // so redaction cannot leak through an already-visible popup.
+    Connections {
+        target: root.model
+        function onPrivacyRedactedChanged() {
+            if (root.model && root.model.privacyRedacted
+                    && typeof root.model.clearToasts === "function")
+                root.model.clearToasts();
+            root.refreshSweep();
+        }
     }
 
     // ── Live set ──
     // Keyed by the server's own notification id so a replacement of the same
     // id updates in place instead of duplicating.
     //
-    // `live`, `deadline` and `order` are deliberately plain JS structures. They
-    // are only ever read imperatively — never from a binding — because QML
-    // cannot observe a key being written into a JS object. Anything that needs
-    // to react goes through `order`, which *is* a property assignment.
+    // These are deliberately plain JS structures. They are only ever read
+    // imperatively — never from a binding — because QML cannot observe a key
+    // being written into a JS object. Anything that needs to react goes
+    // through `order`, which *is* a property assignment.
     property var live: ({})          // id -> Notification object
     property var notes: ({})         // id -> translated note snapshot
-    property var deadline: ({})      // id -> epoch ms at which it expires
+    // Every id the server has ever announced here. A replacement (same id
+    // arrives again) must not fire a second arrival event, toast, or sound.
+    property var seen: ({})          // id -> true
     property var arrivedAt: ({})     // id -> { ms, label } recorded on arrival
     property var order: []            // ids, oldest first
+
+    // Toast deadlines live only for the popup: expireTimeout === 0 keeps both
+    // the toast and the notification alive; every other timeout hides the
+    // toast after defaultTimeoutMs while the notification stays in the centre
+    // until explicitly dismissed or closed by its sender.
+    property var toastDeadline: ({}) // id -> epoch ms when the toast hides
+    property var toastRemaining: ({})// id -> ms left while the toast is hovered
+    property var toastHovered: ({})  // id -> true while hovering the toast
+    // Sweep only runs while at least one toast has a pending deadline.
+    property bool sweepArmed: false
 
     readonly property int count: root.order.length
 
@@ -96,50 +124,125 @@ Item {
     // notifications it hands to QML (trackedNotifications.rowCount() stays 0),
     // and consequently never expires them or emits `closed` — measured, not
     // assumed: a 2-second expire_timeout notification was still on the bus
-    // ten seconds later. One sweep a second is enough for a badge and costs
-    // nothing measurable; the alternative, a per-notification delegate holding a
+    // ten seconds later. One sweep a second is enough for a toast and costs
+    // nothing measurable; the alternative, a per-toast delegate holding a
     // Connections to `closed`, is both slower and provably dead on this build.
+    // The timer is armed only while a toast deadline is pending, so an empty
+    // notification set keeps a fully idle timer.
     readonly property int sweepIntervalMs: 1000
     readonly property int defaultTimeoutMs: 5000
 
     Timer {
         interval: root.sweepIntervalMs
-        running: true
+        running: root.sweepArmed
         repeat: true
         onTriggered: root.sweep()
     }
 
-    function timeoutOf(entry) {
-        // The spec's expire_timeout: -1 means "never", 0 means "server picks".
-        var ms = entry && entry.expireTimeout !== undefined ? Number(entry.expireTimeout) : 0;
-        if (!(ms > 0)) return root.defaultTimeoutMs;
-        return ms;
+    function toastTimeoutOf(entry) {
+        var ms = entry && entry.expireTimeout !== undefined && entry.expireTimeout !== null
+            ? Number(entry.expireTimeout) : -1;
+        if (!isFinite(ms)) ms = -1;
+        // The spec: 0 means persistent (never auto-dismiss), -1 means the
+        // server picks. Toast popups never outlive defaultTimeoutMs.
+        if (ms === 0) return 0;
+        if (ms > 0) return Math.min(ms, root.defaultTimeoutMs);
+        return root.defaultTimeoutMs;
+    }
+
+    /// Arm/clear the toast deadline and keep the sweep timer in sync with the
+    /// set of live toast deadlines.
+    function armToastDeadline(key, entry) {
+        var timeout = root.toastTimeoutOf(entry);
+        if (timeout > 0) {
+            root.toastDeadline[key] = Date.now() + timeout;
+            root.toastRemaining[key] = undefined;
+            root.toastHovered[key] = false;
+        } else {
+            delete root.toastDeadline[key];
+            delete root.toastRemaining[key];
+            delete root.toastHovered[key];
+        }
+        root.refreshSweep();
+    }
+
+    function refreshSweep() {
+        var armed = false;
+        for (var key in root.toastDeadline) {
+            if (root.toastDeadline[key] === undefined) continue;
+            if (root.model && typeof root.model.hasToast === "function"
+                    && !root.model.hasToast(key)) {
+                // The queue trimmed this toast; a deadline on a hidden popup
+                // would only keep the timer spinning.
+                delete root.toastDeadline[key];
+                delete root.toastRemaining[key];
+                delete root.toastHovered[key];
+                continue;
+            }
+            armed = true;
+        }
+        root.sweepArmed = armed;
+    }
+
+    function forgetToastState(key) {
+        delete root.toastDeadline[key];
+        delete root.toastRemaining[key];
+        delete root.toastHovered[key];
     }
 
     function sweep() {
         var now = Date.now();
         var expired = [];
-        for (var i = 0; i < root.order.length; i++) {
-            var key = root.order[i];
-            var due = root.deadline[key];
-            if (due !== undefined && now >= due) expired.push(key);
+        for (var key in root.toastDeadline) {
+            if (root.toastDeadline[key] !== undefined && now >= root.toastDeadline[key])
+                expired.push(key);
         }
-        for (var j = 0; j < expired.length; j++) {
-            var expKey = expired[j];
-            var gone = root.live[expKey];
-            var goneNote = root.notes[expKey] || (gone ? root.toNote(gone) : null);
-            if (goneNote && root.model && typeof root.model.pushHistory === "function")
-                root.model.pushHistory(goneNote);
-            // Tell the sender its notification went away before dropping it.
-            if (gone && typeof gone.dismiss === "function") gone.dismiss();
-            root.remove(expKey);
+        for (var i = 0; i < expired.length; i++)
+            root.expire(expired[i]);
+        root.refreshSweep();
+    }
+
+    /// Expiry hides only the toast popup. The notification and its action
+    /// buttons stay live in the centre until the user dismisses them or the
+    /// sender closes them; this deliberately does NOT call entry.dismiss().
+    function expire(id) {
+        var key = String(id);
+        if (root.model && typeof root.model.removeToast === "function")
+            root.model.removeToast(key);
+        root.forgetToastState(key);
+        root.refreshSweep();
+    }
+
+    /// Hovering a toast pauses its auto-hide deadline; leaving resumes it from
+    /// the remaining time.
+    function setToastHovered(id, hovered) {
+        var key = String(id);
+        if (hovered) {
+            var due = root.toastDeadline[key];
+            if (due !== undefined) {
+                root.toastRemaining[key] = Math.max(0, due - Date.now());
+                delete root.toastDeadline[key];
+            }
+            root.toastHovered[key] = true;
+        } else {
+            if (root.toastHovered[key]) {
+                var remaining = root.toastRemaining[key];
+                if (remaining !== undefined)
+                    root.toastDeadline[key] = Date.now() + Math.max(100, remaining);
+                delete root.toastRemaining[key];
+            }
+            delete root.toastHovered[key];
         }
+        root.refreshSweep();
     }
 
     function upsert(entry) {
         if (!entry) return;
         var key = String(entry.id);
-        var isNew = root.live[key] === undefined;
+        // A replacement (same id arrives again) updates in place and must not
+        // be presented as a new notification.
+        var isNew = root.seen[key] === undefined;
+        root.seen[key] = true;
         root.live[key] = entry;
         if (!root.arrivedAt[key]) {
             var arrival = new Date();
@@ -149,20 +252,39 @@ Item {
             };
         }
         root.notes[key] = root.toNote(entry);
-        // A replacement restarts the clock; the sender is still showing it.
-        root.deadline[key] = Date.now() + root.timeoutOf(entry);
         if (isNew) root.order = root.order.concat([key]);
         root.publish();
+
+        var note = root.notes[key];
+        if (isNew) {
+            // Presentation (sound + bounded toast) is gated on DND and privacy
+            // inside NotificationModel.notifyArrival().
+            var shown = root.model && typeof root.model.notifyArrival === "function"
+                ? root.model.notifyArrival(note) : false;
+            if (shown) root.armToastDeadline(key, entry);
+        } else {
+            var toastActive = root.model && typeof root.model.updateToast === "function"
+                ? root.model.updateToast(note) : false;
+            if (toastActive) root.armToastDeadline(key, entry);
+        }
+        root.refreshSweep();
     }
 
     function remove(id) {
         var key = String(id);
-        if (root.live[key] === undefined && root.notes[key] === undefined) return;
+        var had = root.live[key] !== undefined || root.notes[key] !== undefined;
+        if (root.model && typeof root.model.removeToast === "function")
+            root.model.removeToast(key);
+        root.forgetToastState(key);
+        if (!had) {
+            root.refreshSweep();
+            return;
+        }
         delete root.live[key];
         delete root.notes[key];
-        delete root.deadline[key];
         delete root.arrivedAt[key];
         root.order = root.order.filter(function (k) { return k !== key; });
+        root.refreshSweep();
         root.publish();
     }
 
@@ -174,10 +296,21 @@ Item {
     function clearAll() {
         root.live = {};
         root.notes = {};
-        root.deadline = {};
         root.arrivedAt = {};
         root.order = [];
+        root.toastDeadline = {};
+        root.toastRemaining = {};
+        root.toastHovered = {};
+        if (root.model && typeof root.model.clearToasts === "function")
+            root.model.clearToasts();
+        root.refreshSweep();
         root.publish();
+    }
+
+    NotificationSurfaces.NotificationToastOverlay {
+        id: toastOverlay
+        model: root.model
+        bridge: root
     }
 
     // ── Arrivals ──
@@ -240,7 +373,7 @@ Item {
             timestamp: stamp ? stamp.label : new Date().toLocaleTimeString(Qt.locale(), Locale.ShortFormat),
             actions: actions,
             dismissable: true,
-            timeout: entry.expireTimeout === undefined ? 5000 : Number(entry.expireTimeout)
+            timeout: root.toastTimeoutOf(entry)
         };
     }
 
@@ -270,6 +403,12 @@ Item {
             }
         }
         return false;
+    }
+
+    /// The spec's default action is always the identifier "default". Used by
+    /// toast clicks and centre card clicks.
+    function invokeDefault(id) {
+        return root.invoke(id, "default");
     }
 
     function closeAll() {

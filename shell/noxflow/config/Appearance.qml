@@ -23,12 +23,43 @@ QtObject {
         return stateHome + "/noxflow/shell-appearance.json"
     }
     property var prefs: ({})
+    // Per-write identity for local preference persistence: asynchronous
+    // FileView replies are matched to the write that produced them so a stale
+    // reply can never clear or revert a newer edit.
+    property int prefsWriteSequence: 0
+    property var pendingPrefsWrites: []
+    property string lastSaveError: ""
+    signal preferenceSaved(string key, int sequence)
+    signal preferenceSaveFailed(string key, string message, int sequence)
     property FileView prefsFile: FileView {
         path: root.prefsPath
         watchChanges: false
         printErrors: false
         onLoaded: root.loadPrefs()
         onLoadFailed: function(error) { /* first run: no prefs file yet */ }
+        onSaved: root.handlePrefsSaved()
+        onSaveFailed: function(error) { root.handlePrefsSaveFailed(error); }
+    }
+
+    function handlePrefsSaved() {
+        root.lastSaveError = "";
+        if (root.pendingPrefsWrites.length === 0) return;
+        var entry = root.pendingPrefsWrites[0];
+        root.pendingPrefsWrites = root.pendingPrefsWrites.slice(1);
+        root.preferenceSaved(entry.key, entry.sequence);
+    }
+
+    function handlePrefsSaveFailed(error) {
+        var detail = error !== undefined && error !== null && String(error) !== ""
+            ? " (" + String(error) + ")" : "";
+        var message = "Could not write appearance preferences" + detail;
+        root.lastSaveError = message;
+        var entry = root.pendingPrefsWrites.length > 0
+            ? root.pendingPrefsWrites[0]
+            : { key: "", sequence: root.prefsWriteSequence };
+        if (root.pendingPrefsWrites.length > 0)
+            root.pendingPrefsWrites = root.pendingPrefsWrites.slice(1);
+        root.preferenceSaveFailed(String(entry.key || ""), message, entry.sequence);
     }
 
     /// Shell-local appearance keys live in the prefs file written by
@@ -60,7 +91,8 @@ QtObject {
         }
     }
 
-    /// Persist a local preference and apply it immediately.
+    /// Persist a local preference and apply it immediately. Returns the write
+    /// sequence so callers can match asynchronous save/failure signals.
     function savePreference(key, value) {
         var next = {};
         for (var k in root.prefs) next[k] = root.prefs[k];
@@ -69,7 +101,19 @@ QtObject {
         var map = {};
         map[key] = value;
         root.applyFromMap(map);
-        root.prefsFile.setText(JSON.stringify(next, null, 2));
+        var sequence = root.prefsWriteSequence + 1;
+        root.prefsWriteSequence = sequence;
+        var pending = root.pendingPrefsWrites.slice();
+        pending.push({ key: String(key), sequence: sequence });
+        root.pendingPrefsWrites = pending;
+        try {
+            root.prefsFile.setText(JSON.stringify(next, null, 2));
+        } catch (error) {
+            // Defer so the caller can record the returned sequence first.
+            var failure = error;
+            Qt.callLater(function() { root.handlePrefsSaveFailed(failure); });
+        }
+        return sequence;
     }
 
     /// Apply every appearance key present in `map` to the live tokens.

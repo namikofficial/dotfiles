@@ -238,12 +238,23 @@ Item {
                     root.searchText = text
                     root.modeNotice = ""
                     var parsed = root.parsePrefix(text)
+                    var wasAiMode = root.activeMode === 5
                     if (parsed.mode === 5) {
                         root.activeMode = 5
                         root.aiQuery = parsed.query
-                        root.triggerAiQuery()
+                        if (!wasAiMode && root.aiClient
+                                && typeof root.aiClient.checkHealth === "function")
+                            root.aiClient.checkHealth(true)
+                        else root.ensureAiHealth()
+                        if (root.aiQuery === "") {
+                            root.resetAi()
+                        } else if (!root.aiLoading && root.aiClient
+                                && root.aiStatus !== 0
+                                && root.aiQuery !== String(root.aiClient.lastQuery || "")) {
+                            root.aiClient.reset()
+                        }
                     } else {
-                        if (root.activeMode === 5) root.resetAi()
+                        if (wasAiMode) root.resetAi()
                         root.activeMode = 0
                     }
                     root.filterResults()
@@ -298,6 +309,14 @@ Item {
                             Components.LoadingIndicator {}
                             Text { text: "Thinking\u2026"; color: Theme.Tokens.textMuted; font.pixelSize: Theme.Tokens.typographyBodySmall }
                         }
+                        Text { Layout.fillWidth: true
+                            text: (root.aiEndpoint !== "" ? root.aiEndpoint : "AI endpoint not configured")
+                                + " · " + root.aiHealthLabel
+                                + (root.aiModel !== "" ? " · " + root.aiModel : "")
+                            color: root.aiHealthy ? Theme.Tokens.stateSuccess
+                                : root.aiHealthKnown ? Theme.Tokens.stateDanger : Theme.Tokens.textMuted
+                            font.pixelSize: Theme.Tokens.typographyLabelSmall
+                            elide: Text.ElideMiddle }
                         Text { Layout.fillWidth: true; visible: root.aiStatus === 3 && root.aiErrorDetail !== ""; text: root.aiErrorDetail; color: Theme.Tokens.stateDanger; font.pixelSize: Theme.Tokens.typographyLabelSmall; wrapMode: Text.WordWrap }
                         Flickable { Layout.fillWidth: true; Layout.fillHeight: true; clip: true; contentHeight: aiText.height; visible: !root.aiLoading && root.aiResponse !== ""
                             Text { id: aiText; width: parent.width; text: root.aiResponse
@@ -308,7 +327,7 @@ Item {
                 }
                 // Empty
                 Text { anchors.centerIn: parent
-                    text: root.activeMode === 5 ? "Ask anything\u2026"
+                    text: root.activeMode === 5 ? "Ask AI — press Enter to send"
                         : root.activePrefix === "projects" && root.projectScanStarted && !root.projectScanBusy
                             && root.projectScanError === "" && root.projectCache.length === 0
                             ? "No project contexts are registered in Workbench"
@@ -471,11 +490,16 @@ Item {
 
     // ── AI ──
     // Thin adapter over the shared services/AiClient.qml. The client owns the
-    // endpoint, model, debounce, generation guard and timeout; this surface
-    // only mirrors its state into the UI bindings that already exist.
+    // endpoint, model, generation guard, timeout and endpoint health; this
+    // surface only mirrors its state into the UI bindings that already exist.
+    // Typing after `??` never sends a request: Enter submits explicitly.
     readonly property bool aiAvailable: !!aiClient && String(aiClient.endpoint || "") !== ""
     readonly property string aiEndpoint: aiClient ? aiClient.endpoint : ""
     readonly property string aiModel: aiClient ? aiClient.model : ""
+    readonly property string aiHealthLabel: aiClient ? String(aiClient.healthLabel || "health unknown") : "AI client unavailable"
+    readonly property bool aiHealthKnown: aiClient ? aiClient.healthKnown === true : false
+    readonly property bool aiHealthy: aiClient ? aiClient.endpointHealthy === true : false
+    readonly property bool aiHealthChecking: aiClient ? aiClient.healthChecking === true : false
 
     property string aiQuery: ""
     readonly property string aiResponse: aiClient ? aiClient.response : ""
@@ -483,15 +507,25 @@ Item {
     readonly property int aiStatus: aiClient ? aiClient.status : 0
     readonly property string aiErrorDetail: aiClient ? aiClient.errorDetail : ""
 
+    function ensureAiHealth() {
+        if (!aiClient || typeof aiClient.checkHealth !== "function") return;
+        if (!aiClient.healthKnown && !aiClient.healthChecking) aiClient.checkHealth();
+    }
     function triggerAiQuery() {
         aiQuery = searchText.trim().replace(/^\?\?\s*/, "");
         if (!aiClient) return
-        if (aiQuery === "") aiClient.reset()
-        else aiClient.query(aiQuery)
+        if (aiQuery === "") { aiClient.reset(); return; }
+        aiClient.ask(aiQuery);
     }
     function resetAi() {
         aiQuery = "";
         if (aiClient) aiClient.reset();
+    }
+    function toggleAiBridgePanel() {
+        if (typeof shellRoot === "undefined" || !shellRoot) return false;
+        if (typeof shellRoot.toggleAiBridge === "function") return shellRoot.toggleAiBridge();
+        if (typeof shellRoot.toggleAiBridgePanel === "function") return shellRoot.toggleAiBridgePanel();
+        return false;
     }
 
     // ── App scanning ──
@@ -569,7 +603,7 @@ Item {
 
     function placeholderFor(prefix) {
         switch (prefix) {
-        case "ai": return "Ask anything\u2026";
+        case "ai": return "Ask AI — press Enter to send";
         case "commands": return "> command · power · monitor · theme · flow · shader · demo · noxctl";
         case "projects": return "@ project name";
         case "tmux": return "# tmux session";
@@ -583,8 +617,21 @@ Item {
     }
 
     function modeHintText() {
-        if (root.activeMode === 5)
-            return root.aiAvailable ? "Ask NoxFlow · type a question" : "AI is not configured";
+        if (root.activeMode === 5) {
+            if (!root.aiClient) return "AI client unavailable";
+            if (!root.aiAvailable)
+                return "AI is not configured — set ai.endpoint in noxd settings";
+            if (root.aiLoading)
+                return "Asking " + root.aiModel + "… · " + root.aiHealthLabel;
+            if (root.aiStatus === 3)
+                return "AI error · " + root.aiHealthLabel
+                    + (root.aiErrorDetail !== "" ? " · " + root.aiErrorDetail : "");
+            if (root.aiStatus === 2)
+                return "Ask AI — press Enter to send · " + root.aiModel
+                    + " · " + root.aiHealthLabel;
+            return "Ask AI — press Enter to send · " + root.aiModel
+                + " · " + root.aiHealthLabel;
+        }
         if (root.modeNotice !== "") return root.modeNotice;
         switch (root.activePrefix) {
         case "commands":
@@ -1517,7 +1564,17 @@ Item {
             break
         case "open_panel":
             if (!item.actionParams || !item.actionParams.panel) return
-            Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/noxctl", "panel", "toggle", String(item.actionParams.panel)])
+            var panelName = String(item.actionParams.panel)
+            if (panelName === "ai-bridge") {
+                if (!root.toggleAiBridgePanel()) {
+                    root.launchError = "AI bridge panel is not available in the shell"
+                    return
+                }
+                recordRecentCommand(item)
+                lifecycle.requestClose("action")
+                break
+            }
+            Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/noxctl", "panel", "toggle", panelName])
             recordRecentCommand(item)
             lifecycle.requestClose("action")
             break

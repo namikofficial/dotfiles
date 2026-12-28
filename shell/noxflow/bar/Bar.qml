@@ -244,7 +244,14 @@ Item {
     // ── Panel toggles ──
     function toggleCalendar() { shellRoot.coordinator.toggle("calendar", monitorName, islandGeometry()); }
     function toggleNotifications() { shellRoot.coordinator.toggle("notifications", monitorName, chipRect(notificationPill)); }
-    function toggleAiBridgePanel() { shellRoot.coordinator.toggle("ai-bridge", monitorName, chipRect(aiBridgePill)); }
+    function toggleAiBridgePanel() {
+        var opened = false;
+        if (shellRoot && shellRoot.coordinator) {
+            opened = shellRoot.coordinator.toggle("ai-bridge", monitorName, chipRect(aiBridgePill));
+        }
+        if (!opened && shellRoot && typeof shellRoot.toggleAiBridgePanel === "function")
+            shellRoot.toggleAiBridgePanel();
+    }
     function toggleMedia() { shellRoot.coordinator.toggle("media", monitorName, islandGeometry()); }
     function toggleQuickSettings(sourceItem, section) {
         shellRoot.coordinator.toggle("quick-settings", monitorName,
@@ -292,6 +299,7 @@ Item {
         network: root.network
         bluetooth: root.bluetooth
         notificationModel: root.notificationModel
+        aiBridge: root.aiBridge
     }
 
     RowLayout {
@@ -475,7 +483,7 @@ Item {
                 Local.AiBridgePill {
                     id: aiBridgePill
                     aiBridge: root.aiBridge
-                    visible: !root.minimalMode && aiBridgePill.status !== null
+                    visible: !root.minimalMode
                     Layout.alignment: Qt.AlignVCenter
                     onXChanged: morph.requestRegistration()
                     onWidthChanged: morph.requestRegistration()

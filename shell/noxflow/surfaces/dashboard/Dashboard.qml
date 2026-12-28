@@ -63,6 +63,11 @@ PanelWindow {
     property bool routerSwitching: false
     property string routerSwitchTarget: ""
     property string routerSwitchMessage: ""
+    property bool routerSwitchFailed: false
+    property string routerActiveModel: ""
+    property string paneActionMessage: ""
+    property bool paneActionFailed: false
+    property string paneTarget: ""
     property var agentPanes: []
 
     property var cpuHistory: []
@@ -213,12 +218,19 @@ PanelWindow {
                     });
                 }
                 root.routerLanes = lanes;
+                var activeModel = "";
+                for (var n = 0; n < lanes.length; n++) {
+                    if (lanes[n].active === true) { activeModel = lanes[n].id; break; }
+                }
+                root.routerActiveModel = activeModel;
             } catch (error) {
                 root.routerLanes = [];
+                root.routerActiveModel = "";
                 root.routerError = "llama-router /models response could not be parsed";
             }
         } else {
             root.routerLanes = [];
+            root.routerActiveModel = "";
         }
     }
 
@@ -235,7 +247,8 @@ PanelWindow {
         }
         root.routerSwitchTarget = id;
         root.routerSwitching = true;
-        root.routerSwitchMessage = "Switching to " + id + "…";
+        root.routerSwitchFailed = false;
+        root.routerSwitchMessage = "Loading model " + id + "…";
         var body = JSON.stringify({
             model: id,
             messages: [{ role: "user", content: "ping" }],
@@ -244,7 +257,7 @@ PanelWindow {
         });
         root.routerSwitchCmd.run([
             "sh", "-c",
-            "curl -fsS --max-time 180 -H 'Content-Type: application/json' "
+            "curl -fsS --max-time 30 -H 'Content-Type: application/json' "
                 + "--data \"$1\" http://127.0.0.1:8080/v1/chat/completions >/dev/null",
             "sh", body
         ]);
@@ -280,13 +293,25 @@ PanelWindow {
 
     function focusPane(pane) {
         var target = String(pane && pane.paneId ? pane.paneId : "");
-        if (!/^%[0-9]+$/.test(target)) return;
-        Quickshell.execDetached(["sh", "-c",
-            "tmux switch-client -t \"$1\" >/dev/null 2>&1 "
-            + "|| tmux select-window -t \"$1\" >/dev/null 2>&1 || true; "
-            + "hyprctl dispatch focuswindow class:kitty >/dev/null 2>&1 "
-            + "|| hyprctl dispatch focuswindow class:foot >/dev/null 2>&1 || true",
-            "sh", target]);
+        if (!/^%[0-9]+$/.test(target)) {
+            root.paneActionFailed = true;
+            root.paneActionMessage = "Invalid tmux pane id";
+            return;
+        }
+        if (root.focusPaneCmd.busy) return;
+        root.paneTarget = target;
+        root.paneActionFailed = false;
+        root.paneActionMessage = "Jumping to " + target + "…";
+        var script = "tmux select-pane -t \"$1\" || exit $?; "
+            + "focused=0; "
+            + "for cls in kitty foot Alacritty wezterm; do "
+            + "  if hyprctl dispatch focuswindow \"class:$cls\" >/dev/null 2>&1; "
+            + "  then focused=1; break; fi; "
+            + "done; "
+            + "if [ \"$focused\" -ne 1 ]; then "
+            + "  echo 'tmux pane selected, but no terminal window could be focused' >&2; "
+            + "fi";
+        root.focusPaneCmd.run(["sh", "-c", script, "sh", target]);
     }
 
     function probeDev() {
@@ -404,20 +429,56 @@ PanelWindow {
         root.dockerStopCmd.run(["docker", "stop", clean]);
     }
 
+    function updateAiClientModel(modelId) {
+        var id = String(modelId || "");
+        if (id === "") return false;
+        var client = null;
+        if (typeof shellRoot !== "undefined" && shellRoot) {
+            if (shellRoot.ai) client = shellRoot.ai;
+            else if (shellRoot.aiClient) client = shellRoot.aiClient;
+        }
+        if (client && String(client.model || "") !== id) client.model = id;
+        if (root.noxd && root.noxd.connected && typeof root.noxd.setSetting === "function")
+            root.noxd.setSetting("ai.model", id, function() {}, function() {});
+        return client !== null;
+    }
+
     property Components.Command routerProbe: Components.Command {
         label: "llama-router probe"
         onExited: function(code) { root.applyRouterProbe(code); }
     }
     property Components.Command routerSwitchCmd: Components.Command {
-        label: "Switch llama-router lane"
+        label: "Load llama-router model"
         onExited: function(code) {
             root.routerSwitching = false;
             var target = root.routerSwitchTarget;
             root.routerSwitchTarget = "";
-            root.routerSwitchMessage = code === 0
-                ? "Active lane: " + target
-                : root.routerSwitchCmd.failureText().substring(0, 200);
+            if (code === 0) {
+                root.routerSwitchFailed = false;
+                root.routerSwitchMessage = "Active model: " + target;
+                root.routerActiveModel = target;
+                root.updateAiClientModel(target);
+            } else {
+                root.routerSwitchFailed = true;
+                root.routerSwitchMessage = root.routerSwitchCmd.failureText().substring(0, 200);
+            }
             root.probeRouter();
+        }
+    }
+    property Components.Command focusPaneCmd: Components.Command {
+        label: "Focus tmux pane"
+        onExited: function(code) {
+            if (code === 0) {
+                var warning = root.focusPaneCmd.errorOutput.trim();
+                root.paneActionFailed = warning !== "";
+                root.paneActionMessage = warning !== ""
+                    ? warning.substring(0, 200)
+                    : "Focused tmux pane " + root.paneTarget;
+            } else {
+                root.paneActionFailed = true;
+                root.paneActionMessage = root.focusPaneCmd.failureText().substring(0, 200);
+            }
+            root.probePanes();
         }
     }
     property Components.Command paneProbe: Components.Command {
@@ -748,9 +809,13 @@ PanelWindow {
                         Layout.fillWidth: true
                         text: root.routerError !== "" ? root.routerError
                             : root.routerSwitchMessage !== "" ? root.routerSwitchMessage
-                            : "llama-router health: "
+                            : (root.routerActiveModel !== ""
+                                ? "Active model: " + root.routerActiveModel + " · " : "")
+                                + "llama-router health: "
                                 + (root.routerHealth !== "" ? root.routerHealth : "unavailable")
-                        color: root.routerError !== "" ? Theme.Tokens.stateWarning : Theme.Tokens.textMuted
+                        color: root.routerSwitchFailed ? Theme.Tokens.stateDanger
+                            : root.routerError !== "" ? Theme.Tokens.stateWarning
+                            : Theme.Tokens.textMuted
                         font.family: Theme.Tokens.typographyFontFamily
                         font.pixelSize: Theme.Tokens.typographyLabelSmall
                         elide: Text.ElideRight
@@ -808,8 +873,8 @@ PanelWindow {
                             Components.TextButton {
                                 text: laneRow.modelData.active === true ? "Active"
                                     : root.routerSwitching && root.routerSwitchTarget === laneRow.modelData.id
-                                        ? "Switching…" : "Switch"
-                                accessibleName: "Switch llama-router lane to " + laneRow.modelData.id
+                                        ? "Loading…" : "Load model"
+                                accessibleName: "Load llama-router model " + laneRow.modelData.id
                                 enabled: root.routerOnline && !root.routerSwitching
                                     && !root.routerSwitchCmd.busy
                                     && laneRow.modelData.active !== true
@@ -866,6 +931,17 @@ PanelWindow {
                                 onClicked: root.focusPane(paneRow.modelData)
                             }
                         }
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        visible: root.paneActionMessage !== ""
+                        text: root.paneActionMessage
+                        color: root.paneActionFailed ? Theme.Tokens.stateDanger
+                            : Theme.Tokens.textMuted
+                        font.family: Theme.Tokens.typographyFontFamily
+                        font.pixelSize: Theme.Tokens.typographyLabelSmall
+                        wrapMode: Text.Wrap
                     }
                 }
             }

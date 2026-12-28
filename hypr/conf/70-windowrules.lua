@@ -21,6 +21,16 @@ hl.layer_rule({
   blur = false,
 })
 
+-- NoxFlow drives its own 144 Hz OutQuint panel morph in MorphSurface. Letting
+-- Hyprland animate the same layer surface would double-animate every open,
+-- close and swap (the compositor's popin applied on top of the QML geometry
+-- animation), so the shell's layer namespaces opt out of compositor animation.
+hl.layer_rule({
+  name = "noxflow-no-anim",
+  match = { namespace = "^(quickshell|noxflow(-.*)?)$" },
+  no_anim = true,
+})
+
 -- Spatial Workspace Worlds: named/dedicated 0.55+ workspaces.
 hl.workspace_rule({ workspace = "1", default_name = "Docs", layout = "dwindle" })
 hl.workspace_rule({ workspace = "2", default_name = "Code", layout = "scrolling", gaps_in = 6, gaps_out = 12 })

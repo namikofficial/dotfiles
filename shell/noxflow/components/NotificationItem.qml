@@ -1,8 +1,8 @@
-// NotificationItem — single notification card with Rivendell-style
-// falling-knight physics (spring-damper frame loop).
-// Pop-in from 200px offset + 45° rotation → springs to rest.
-// Fling-to-dismiss with gravity on swipe.
-// Stolen from: zacoons/rivendell-hyprdots (physics engine) + DMS + Tide.
+// NotificationItem — single notification card.
+//
+// Swipe-to-dismiss is locked to the horizontal axis so it never fights the
+// centre's vertical scrolling: dragging past 140px (or pressing Delete)
+// plays a crisp 180ms OutQuint exit, instant under reduced motion.
 
 import QtQuick
 import QtQuick.Layouts
@@ -14,10 +14,12 @@ FocusScope {
     required property var notification
     property bool hovered: false
     property bool privacyRedacted: false
+    property string redactionReason: ""
     property bool isHistory: false
 
     signal dismissed(var notification)
     signal actionInvoked(var notification, string actionId)
+    signal activated(var notification)
 
     function hasImagePath(raw) {
         if (!raw) return false;
@@ -41,192 +43,124 @@ FocusScope {
     // The content margin is named so the card can measure itself without
     // referring to the layout's *height*.
     readonly property int contentMargin: Theme.Tokens.scaled(Theme.Tokens.spacingMd)
+    readonly property real dismissThreshold: Theme.Tokens.scaled(140)
+    // motionContentEnter is 180ms; Tokens.duration() collapses it to 0 when
+    // reduced motion is enabled.
+    readonly property int dismissDuration: Theme.Tokens.duration(Theme.Tokens.motionContentEnter)
+    readonly property int returnDuration: Theme.Tokens.duration(Theme.Tokens.motionHover)
+    readonly property string redactedSummary: root.redactionReason !== ""
+        ? "Details hidden — " + root.redactionReason
+        : "Details hidden"
+    readonly property string redactedDescription: root.redactionReason !== ""
+        ? "Details hidden — " + root.redactionReason
+        : "Notification details are hidden"
+
+    // ── Horizontal drag state ──
+    property real dragOffset: 0
+    property real dragStartOffset: 0
+    property bool dragging: false
+    property bool dismissing: false
+    property real dismissTargetX: 0
+
+    function returnToRest() {
+        if (Theme.Tokens.reducedMotion) {
+            root.dragOffset = 0;
+            return;
+        }
+        returnAnimation.restart();
+    }
+
+    function finishDismiss() {
+        if (!root.dismissing) return;
+        root.dismissed(root.notification);
+    }
+
+    function dismiss() {
+        if (root.dismissing) return;
+        root.dragging = false;
+        root.dismissing = true;
+        if (root.dismissDuration <= 0) {
+            root.finishDismiss();
+            return;
+        }
+        root.dismissTargetX = root.dragOffset < 0
+            ? -(root.width + Theme.Tokens.scaled(48))
+            : (root.width + Theme.Tokens.scaled(48));
+        dismissAnimation.restart();
+    }
 
     implicitWidth: parent ? parent.width : Theme.Tokens.scaled(360)
     // layout.implicitHeight, not layout.height: the layout is
     // `anchors.fill: parent`, so its height is this card's height — reading it
-    // here is a circular binding that resolves to 0, which collapsed every card
-    // to a few pixels and stacked the whole list on top of one point.
+    // here is a circular binding that resolves to 0.
     implicitHeight: layout.implicitHeight + contentMargin * 2
 
     activeFocusOnTab: true
 
     Accessible.role: Accessible.Notification
     Accessible.name: privacyRedacted
-        ? "Notification details hidden while locked"
-        : notification.summary + " " + notification.body
+        ? "Notification details hidden" + (redactionReason !== "" ? ": " + redactionReason : "")
+        : (notification.summary || "") + " " + (notification.body || "")
     Accessible.description: privacyRedacted
-        ? "Notification details are hidden while the session is locked"
-        : "Notification from " + notification.app_name
+        ? root.redactedDescription
+        : "Notification from " + (notification.app_name || "System")
 
-    // ── Physics state (Rivendell-style spring-damper frame loop) ──
-    enum AnimState { Returning, Inert, Flinging, Dismissing }
+    transform: Translate { x: root.dragOffset }
 
-    property int animState: NotificationItem.Inert
-    property real physicsX: 0.0        // offset from rest position
-    property real physicsY: 0.0        // starts settled at rest
-    property real physicsRot: 0.0      // starts level at rest
-    property real velocityX: 0.0
-    property real velocityY: 0.0
-    property real velocityRot: 0.0
-    property real targetX: 0.0
-    property real targetY: 0.0
-    property real targetRot: 0.0
-    property real gravity: 3000.0      // pixels/s² for fling
-
-    // Spring-damper constants (Rivendell values)
-    readonly property real springK: 1.0
-    readonly property real damping: 0.1
-
-    // Track touch/mouse for fling detection
-    property real dragStartX: 0
-    property real dragStartY: 0
-    property real lastDragX: 0
-    property real lastDragTime: 0
-    property bool dragging: false
-
-    // ── Per-frame physics loop ──
-    //
-    // Driven by a plain Qt Timer, not Quickshell's `FrameAnimation`: that type
-    // does not exist in Quickshell 0.3.2 — it is absent from the core module's
-    // exported types entirely — so the component using it could not be
-    // instantiated at all, and the notification centre rendered its header and
-    // its "Active (2)" tab count over an empty body.
-    //
-    // A fixed `interval` also removes a delta-unit trap: the previous version
-    // clamped a millisecond delta against 0.05 and then divided by 1000, which
-    // made every step ~1000x too short and left each card parked at its
-    // -200px, 45-degree spawn offset — permanently offscreen, never settling.
-    Timer {
-        id: physicsLoop
-        interval: 16
-        repeat: true
-        running: root.animState !== NotificationItem.Inert
-        onTriggered: {
-            var frameTime = physicsLoop.interval / 1000.0; // seconds
-
-            switch (root.animState) {
-            case NotificationItem.Returning:
-                // Spring-damper toward target
-                var dx = root.targetX - root.physicsX;
-                var dy = root.targetY - root.physicsY;
-                var drot = root.targetRot - root.physicsRot;
-
-                var springForceX = root.springK * dx;
-                var springForceY = root.springK * dy;
-                var springForceRot = root.springK * drot;
-
-                var dampingForceX = -root.damping * root.velocityX;
-                var dampingForceY = -root.damping * root.velocityY;
-                var dampingForceRot = -root.damping * root.velocityRot;
-
-                root.velocityX += (springForceX + dampingForceX) * 60 * frameTime;
-                root.velocityY += (springForceY + dampingForceY) * 60 * frameTime;
-                root.velocityRot += (springForceRot + dampingForceRot) * 60 * frameTime;
-
-                root.physicsX += root.velocityX * frameTime;
-                root.physicsY += root.velocityY * frameTime;
-                root.physicsRot += root.velocityRot * frameTime;
-
-                // Settled check
-                if (Math.abs(root.velocityX) < 1 && Math.abs(root.velocityY) < 1
-                        && Math.abs(root.physicsX) < 0.5 && Math.abs(root.physicsY) < 0.5
-                        && Math.abs(root.velocityRot) < 1 && Math.abs(root.physicsRot) < 0.5) {
-                    root.velocityX = 0; root.velocityY = 0; root.velocityRot = 0;
-                    root.physicsX = 0; root.physicsY = 0; root.physicsRot = 0;
-                    root.animState = NotificationItem.Inert;
-                }
-                break;
-
-            case NotificationItem.Flinging:
-                // Gravity + drag
-                root.velocityY += root.gravity * frameTime;
-                root.velocityX *= 0.98; // air resistance
-                root.velocityY *= 0.98;
-                root.velocityRot *= 0.95;
-
-                root.physicsX += root.velocityX * frameTime;
-                root.physicsY += root.velocityY * frameTime;
-                root.physicsRot = root.velocityX * 0.2; // rotation follows horizontal velocity
-
-                // Off-screen → dismiss
-                if (root.physicsY > 600 || Math.abs(root.physicsX) > 500) {
-                    root.animState = NotificationItem.Dismissing;
-                }
-                break;
-
-            case NotificationItem.Dismissing:
-                // Accelerate off-screen right
-                root.velocityX += 20000 * frameTime;
-                root.physicsX += root.velocityX * frameTime;
-                if (Math.abs(root.physicsX) > 800) {
-                    root.animState = NotificationItem.Inert;
-                    root.dismissed(root.notification);
-                }
-                break;
-            }
+    ParallelAnimation {
+        id: dismissAnimation
+        NumberAnimation {
+            target: root
+            property: "dragOffset"
+            to: root.dismissTargetX
+            duration: root.dismissDuration
+            easing.type: Easing.OutQuint
         }
+        NumberAnimation {
+            target: root
+            property: "opacity"
+            to: 0
+            duration: root.dismissDuration
+            easing.type: Easing.OutQuint
+        }
+        onFinished: root.finishDismiss()
     }
 
-    // ── Drag handling for fling-to-dismiss ──
+    NumberAnimation {
+        id: returnAnimation
+        target: root
+        property: "dragOffset"
+        to: 0
+        duration: root.returnDuration
+        easing.type: Easing.OutQuint
+    }
+
+    // Horizontal-only drag. yAxis disabled means a vertical scroll gesture
+    // belongs entirely to the parent Flickable.
     DragHandler {
         id: dragHandler
-        target: null  // manual tracking
+        target: null
+        acceptedButtons: Qt.LeftButton
+        xAxis.enabled: true
+        yAxis.enabled: false
         onActiveChanged: {
             if (dragHandler.active) {
+                if (root.dismissing) return;
                 root.dragging = true;
-                root.lastDragX = dragHandler.centroid.position.x;
-                root.lastDragTime = Date.now();
-                if (root.animState === NotificationItem.Inert) {
-                    root.animState = NotificationItem.Returning;
-                    root.targetX = 0; root.targetY = 0; root.targetRot = 0;
-                }
-            } else {
+                root.dragStartOffset = root.dragOffset;
+                dismissAnimation.stop();
+                returnAnimation.stop();
+            } else if (root.dragging) {
                 root.dragging = false;
-                var dragDist = dragStartX - dragHandler.centroid.position.x;
-                var dragTime = Date.now() - root.lastDragTime;
-                if (Math.abs(dragDist) > 80 || (dragTime < 200 && Math.abs(dragDist) > 30)) {
-                    // Fling dismiss
-                    root.animState = NotificationItem.Flinging;
-                    root.velocityX = -dragDist / Math.max(dragTime, 50) * 1000;
-                    root.velocityY = (dragHandler.centroid.position.y - dragStartY) / Math.max(dragTime, 50) * 1000;
-                } else {
-                    // Snap back
-                    root.targetX = 0; root.targetY = 0; root.targetRot = 0;
-                }
+                if (Math.abs(root.dragOffset) >= root.dismissThreshold) root.dismiss();
+                else root.returnToRest();
             }
-            root.dragStartX = dragHandler.centroid.position.x;
-            root.dragStartY = dragHandler.centroid.position.y;
         }
-        onTranslationChanged: {
-            var tx = dragHandler.centroid.position.x - dragStartX;
-            var ty = dragHandler.centroid.position.y - dragStartY;
-            root.physicsX = tx;
-            root.physicsY = ty;
-            root.velocityX = (tx - lastDragX) / Math.max(Date.now() - lastDragTime, 16) * 16;
-            root.lastDragX = tx;
-            root.lastDragTime = Date.now();
+        onActiveTranslationChanged: {
+            if (root.dismissing || !root.dragging) return;
+            root.dragOffset = root.dragStartOffset + dragHandler.activeTranslation.x;
         }
     }
-
-    // ── Startup animation trigger ──
-    Component.onCompleted: {
-        root.animState = NotificationItem.Inert;
-        root.physicsX = 0;
-        root.physicsY = 0;
-        root.physicsRot = 0;
-    }
-
-    // ── Render with physics transform ──
-    transform: [
-        Translate { x: root.physicsX },
-        Translate { y: root.physicsY },
-        Rotation { angle: root.physicsRot }
-    ]
-
-    // Transparency during dismiss — only when flying away
-    opacity: root.animState === NotificationItem.Dismissing || root.animState === NotificationItem.Flinging
-            ? Math.max(0, 1 - Math.abs(root.physicsX) / 300) : 1.0
 
     // ── Urgency border ──
     Rectangle {
@@ -241,6 +175,7 @@ FocusScope {
     }
 
     Rectangle {
+        id: card
         anchors.fill: parent
         anchors.leftMargin: 3
         radius: Theme.Tokens.radiusMd
@@ -248,6 +183,16 @@ FocusScope {
                            : Theme.Tokens.surfaceSurfaceContainer
         border.color: root.activeFocus ? Theme.Tokens.outlineFocus : Theme.Tokens.outlineSubtle
         border.width: root.activeFocus ? 2 : 1
+
+        // Card activation (default action). Child MouseAreas on the close and
+        // action controls sit above this and consume their own clicks.
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.LeftButton
+            onClicked: {
+                if (!root.privacyRedacted) root.activated(root.notification);
+            }
+        }
 
         ColumnLayout {
             id: layout
@@ -280,11 +225,12 @@ FocusScope {
                         visible: !appIconImg.visible
                         readonly property string customGlyph: !root.privacyRedacted
                             ? root.shortGlyph(root.notification.app_icon) : ""
-                        text: root.privacyRedacted ? "◈" : (customGlyph !== "" ? customGlyph : "\uF0F3")
+                        text: root.privacyRedacted ? "\uF023"
+                            : (customGlyph !== "" ? customGlyph : "\uF0F3")
                         color: root.notification.urgency === "critical"
                             ? Theme.Tokens.stateDanger : Theme.Tokens.tonalPrimary
-                        font.family: customGlyph !== "" || root.privacyRedacted
-                            ? Theme.Tokens.typographyFontFamily : Theme.Tokens.iconFont
+                        font.family: customGlyph !== "" ? Theme.Tokens.typographyFontFamily
+                            : Theme.Tokens.iconFont
                         font.pixelSize: Theme.Tokens.scaled(13)
                     }
                 }
@@ -307,19 +253,42 @@ FocusScope {
                     font.pixelSize: Theme.Tokens.typographyLabelSmall
                 }
 
-                Text {
-                    text: "✕"
-                    color: Theme.Tokens.textMuted
-                    font.pixelSize: Theme.Tokens.scaled(13)
-                    TapHandler { onTapped: { root.animState = NotificationItem.Dismissing; } }
-                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                Item {
+                    id: closeButton
+                    Layout.preferredWidth: Theme.Tokens.scaled(24)
+                    Layout.preferredHeight: Theme.Tokens.scaled(24)
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: Theme.Tokens.radiusPill
+                        color: closeMouse.containsMouse
+                            ? Theme.Tokens.withAlpha(Theme.Tokens.stateHoverOverlay, 0.12)
+                            : "transparent"
+                    }
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "\uF00D"
+                        color: closeMouse.containsMouse ? Theme.Tokens.textPrimary
+                            : Theme.Tokens.textMuted
+                        font.family: Theme.Tokens.iconFont
+                        font.pixelSize: Theme.Tokens.scaled(13)
+                    }
+
+                    MouseArea {
+                        id: closeMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.dismiss()
+                    }
                 }
             }
 
             // Summary
             Text {
                 text: root.privacyRedacted
-                    ? "Notification details hidden while locked"
+                    ? root.redactedSummary
                     : (root.notification.summary || "")
                 color: Theme.Tokens.textPrimary
                 font.family: Theme.Tokens.typographyFontFamily
@@ -354,31 +323,39 @@ FocusScope {
                 Repeater {
                     model: notification.actions
                     delegate: Rectangle {
+                        id: actionButton
                         required property var modelData
+                        readonly property string actionId: typeof modelData === "string"
+                            ? modelData : (modelData.id || modelData)
                         implicitHeight: Theme.Tokens.scaled(28)
                         implicitWidth: actionLabel.implicitWidth + Theme.Tokens.scaled(20)
                         Layout.preferredHeight: implicitHeight
                         Layout.preferredWidth: implicitWidth
                         radius: Theme.Tokens.radiusPill
-                        color: Theme.Tokens.surfaceSurfaceVariant
+                        color: actionMouse.containsMouse
+                            ? Theme.Tokens.surfaceSurfaceContainerHighest
+                            : Theme.Tokens.surfaceSurfaceVariant
                         border.color: Theme.Tokens.outlineSubtle
                         border.width: 1
 
                         Text {
                             id: actionLabel
                             anchors.centerIn: parent
-                            text: typeof modelData === "string" ? modelData : modelData.label || modelData.id || modelData
+                            text: typeof modelData === "string"
+                                ? modelData : (modelData.label || modelData.id || modelData)
                             color: Theme.Tokens.textPrimary
                             font.family: Theme.Tokens.typographyFontFamily
                             font.pixelSize: Theme.Tokens.typographyLabelSmall
                             font.bold: true
                         }
 
-                        TapHandler {
-                            onTapped: root.actionInvoked(root.notification,
-                                typeof modelData === "string" ? modelData : modelData.id || modelData)
+                        MouseArea {
+                            id: actionMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.actionInvoked(root.notification, actionButton.actionId)
                         }
-                        HoverHandler { cursorShape: Qt.PointingHandCursor }
                     }
                 }
                 Item { Layout.fillWidth: true }
@@ -388,6 +365,10 @@ FocusScope {
 
     HoverHandler { onHoveredChanged: root.hovered = hovered }
 
-    Keys.onDeletePressed: { root.animState = NotificationItem.Dismissing; }
-    Keys.onEscapePressed: { root.animState = NotificationItem.Dismissing; }
+    // Delete dismisses the focused card. Escape is deliberately NOT handled
+    // here so it reaches NotificationCentre's FocusScope and closes the panel.
+    Keys.onDeletePressed: root.dismiss()
+    Keys.onReturnPressed: {
+        if (!root.privacyRedacted) root.activated(root.notification);
+    }
 }

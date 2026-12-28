@@ -3,7 +3,9 @@
 function groupByApp(items) {
     if (!Array.isArray(items) || items.length === 0) return [];
     var groups = [];
-    var byKey = {};
+    // Null-prototype map: app names such as "constructor" or "__proto__" must
+    // never resolve inherited Object.prototype members and throw on .items.
+    var byKey = Object.create(null);
     for (var i = 0; i < items.length; i++) {
         var item = items[i];
         if (!item) continue;
@@ -13,7 +15,7 @@ function groupByApp(items) {
         var appName = rawApp !== "" ? rawApp : "System";
         var key = appName.toLowerCase();
         var group = byKey[key];
-        if (!group) {
+        if (group === undefined) {
             group = {
                 key: key,
                 appName: appName,

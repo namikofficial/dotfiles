@@ -58,6 +58,7 @@ Item {
     property string actionStatus: ""
     property bool actionFailed: false
     property string lastCommandLabel: ""
+    property bool killConfirmPending: false
 
     readonly property bool online: !!(root.aiBridge && root.aiBridge.statusAvailable && root.detail)
     readonly property var clients: root.detail ? root.detail.clients : []
@@ -65,6 +66,15 @@ Item {
     readonly property var awaiting: root.detail ? root.detail.awaitingHuman : []
     readonly property bool busy: !!((root.aiBridge && root.aiBridge.actionBusy)
         || root.restarting || root.copyCmd.busy || root.playbookCmd.busy)
+    readonly property string gateReason: {
+        if (!root.aiBridge) return "AI bridge model is not available";
+        if (!root.probed) return "Waiting for the bridge status probe…";
+        if (!root.online) return "AI browser bridge is offline — start or restart it first";
+        if (root.restarting) return "Bridge restart is in progress…";
+        if (root.busy) return "Another bridge action is still running…";
+        return "";
+    }
+    readonly property bool actionsEnabled: root.gateReason === ""
     readonly property var tabs: {
         var d = root.detail;
         if (!d) return [];
@@ -126,6 +136,17 @@ Item {
     anchors.fill: parent
     visible: lifecycle.active
 
+    Timer {
+        id: killConfirmTimer
+        interval: 4000
+        repeat: false
+        onTriggered: {
+            root.killConfirmPending = false;
+            if (root.actionStatus.indexOf("Confirm Kill All") === 0)
+                root.actionStatus = "Kill All cancelled (confirmation timed out)";
+        }
+    }
+
     function open() { lifecycle.open(); }
     function close() { lifecycle.requestClose("close"); }
     function toggle() { lifecycle.toggle(); }
@@ -162,8 +183,20 @@ Item {
     }
 
     function sendAction(command, id, label) {
-        if (root.busy || !root.online || !root.aiBridge
-                || typeof root.aiBridge.runAction !== "function") return;
+        if (!root.aiBridge || typeof root.aiBridge.runAction !== "function") {
+            root.actionFailed = true;
+            root.actionStatus = "AI bridge model is not available";
+            return;
+        }
+        if (root.gateReason !== "") {
+            root.actionFailed = true;
+            root.actionStatus = root.gateReason;
+            return;
+        }
+        if (command !== "kill-all") {
+            root.killConfirmPending = false;
+            killConfirmTimer.stop();
+        }
         root.lastCommandLabel = label || "Action";
         root.actionFailed = false;
         var accepted = root.aiBridge.runAction(command, id, function(success, result, error) {
@@ -171,8 +204,26 @@ Item {
         });
         if (!accepted) {
             root.actionFailed = true;
-            root.actionStatus = "AI bridge is offline";
+            root.actionStatus = String(root.aiBridge.lastError || "AI bridge is offline");
         }
+    }
+
+    function requestKillAll() {
+        if (root.gateReason !== "") {
+            root.actionFailed = true;
+            root.actionStatus = root.gateReason;
+            return;
+        }
+        if (!root.killConfirmPending) {
+            root.killConfirmPending = true;
+            root.actionFailed = false;
+            root.actionStatus = "Confirm Kill All: press again within 4s to stop every AI agent";
+            killConfirmTimer.restart();
+            return;
+        }
+        root.killConfirmPending = false;
+        killConfirmTimer.stop();
+        root.runRequest("kill-all", "Emergency kill-switch");
     }
 
     function runRequest(command, label) {
@@ -249,10 +300,31 @@ Item {
     }
 
     function restartBridge() {
-        if (!root.aiBridge || typeof root.aiBridge.restartBridge !== "function") return;
+        if (!root.aiBridge || typeof root.aiBridge.restartBridge !== "function") {
+            root.actionFailed = true;
+            root.actionStatus = "AI bridge model does not support restart";
+            return;
+        }
+        root.killConfirmPending = false;
+        killConfirmTimer.stop();
         root.actionFailed = false;
         root.actionStatus = "Restarting Nox Browser Bridge…";
-        if (!root.aiBridge.restartBridge()) {
+        var accepted = root.aiBridge.restartBridge(function(success, code, detail) {
+            root.actionFailed = !success;
+            var exitText = (code !== undefined && code !== null && Number(code) >= 0)
+                ? " (exit " + code + ")" : "";
+            if (success) {
+                root.actionStatus = "Bridge restarted" + exitText
+                    + " — status re-probed: online";
+                root.refresh();
+            } else {
+                root.actionStatus = "Bridge restart failed" + exitText + ": "
+                    + String(detail || "bridge did not come back online");
+            }
+            if (root.actionStatus.length > 240)
+                root.actionStatus = root.actionStatus.substring(0, 237) + "...";
+        });
+        if (!accepted) {
             root.actionFailed = true;
             root.actionStatus = "Bridge restart is already in progress";
         }
@@ -309,11 +381,10 @@ Item {
 
     Connections {
         target: root.aiBridge
-        function onStatusAvailableChanged() {
-            if (root.aiBridge && root.aiBridge.statusAvailable
-                    && root.actionStatus.indexOf("Restarting") === 0) {
+        function onRestartingChanged() {
+            if (root.aiBridge && root.aiBridge.restarting) {
                 root.actionFailed = false;
-                root.actionStatus = "Bridge restarted";
+                root.actionStatus = "Restarting Nox Browser Bridge…";
             }
         }
     }
@@ -348,35 +419,52 @@ Item {
                     Layout.fillWidth: true
                     spacing: Theme.Tokens.spacingSm
 
-                    Text {
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        text: "AI CONTROL CENTER"
-                        color: Theme.Tokens.tonalPrimary
-                        font.family: Theme.Tokens.typographyFontFamily
-                        font.pixelSize: Theme.Tokens.typographyLabelSmall
-                        font.bold: true
-                        font.letterSpacing: 1.1
-                    }
-                    Rectangle {
-                        Layout.alignment: Qt.AlignVCenter
-                        width: Theme.Tokens.scaled(8)
-                        height: Theme.Tokens.scaled(8)
-                        radius: width / 2
-                        color: root.connectionColor
-                    }
-                    Text {
-                        Layout.maximumWidth: Theme.Tokens.scaled(220)
-                        text: root.connectionText
-                        color: root.connectionColor
-                        font.family: Theme.Tokens.typographyFontFamily
-                        font.pixelSize: Theme.Tokens.typographyLabelSmall
-                        elide: Text.ElideRight
+                        spacing: 2
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: "AI CONTROL CENTER"
+                            color: Theme.Tokens.tonalPrimary
+                            font.family: Theme.Tokens.typographyFontFamily
+                            font.pixelSize: Theme.Tokens.typographyLabelSmall
+                            font.bold: true
+                            font.letterSpacing: 1.1
+                            elide: Text.ElideRight
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Theme.Tokens.spacingXs
+                            Rectangle {
+                                Layout.alignment: Qt.AlignVCenter
+                                implicitWidth: Theme.Tokens.scaled(7)
+                                implicitHeight: Theme.Tokens.scaled(7)
+                                radius: width / 2
+                                color: root.connectionColor
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: root.connectionText
+                                color: root.connectionColor
+                                font.family: Theme.Tokens.typographyFontFamily
+                                font.pixelSize: Theme.Tokens.typographyLabelSmall
+                                elide: Text.ElideRight
+                            }
+                        }
                     }
                     Components.TextButton {
+                        id: restartBridgeButton
                         text: root.restarting ? "Restarting…" : "Restart bridge"
                         accessibleName: "Restart Nox Browser Bridge"
                         enabled: !root.restarting && !root.busy
                         onClicked: root.restartBridge()
+                        Components.Tooltip {
+                            target: restartBridgeButton
+                            text: root.restarting ? "Bridge restart is in progress"
+                                : root.busy ? "Another bridge action is running"
+                                : "Run systemctl --user restart nox-browser-bridge.service and re-probe"
+                        }
                     }
                     Components.IconButton {
                         iconText: "\uF021"
@@ -424,12 +512,23 @@ Item {
                             Layout.fillWidth: true
                             text: "Nox Browser Bridge is offline — "
                                 + (root.pollError || "control socket unavailable")
+                                + " · use Restart bridge above"
                             color: Theme.Tokens.textPrimary
                             font.family: Theme.Tokens.typographyFontFamily
                             font.pixelSize: Theme.Tokens.typographyBodySmall
                             wrapMode: Text.Wrap
                         }
                     }
+                }
+
+                Text {
+                    visible: root.gateReason !== ""
+                    Layout.fillWidth: true
+                    text: "Actions disabled: " + root.gateReason
+                    color: Theme.Tokens.stateWarning
+                    font.family: Theme.Tokens.typographyFontFamily
+                    font.pixelSize: Theme.Tokens.typographyLabelSmall
+                    wrapMode: Text.Wrap
                 }
 
                 // ── Scrollable body ──
@@ -755,14 +854,14 @@ Item {
                                             text: pendingCard.modelData.kind === "approval" ? "Approve" : "Resume"
                                             accessibleName: (pendingCard.modelData.kind === "approval" ? "Approve " : "Resume ")
                                                 + pendingCard.modelData.agentName
-                                            enabled: root.online && !root.busy
+                                            enabled: root.actionsEnabled
                                             onClicked: root.resumeHandoff(pendingCard.modelData)
                                         }
                                         Components.TextButton {
                                             text: pendingCard.modelData.kind === "approval" ? "Deny" : "Abort"
                                             accessibleName: (pendingCard.modelData.kind === "approval" ? "Deny " : "Abort ")
                                                 + pendingCard.modelData.agentName
-                                            enabled: root.online && !root.busy
+                                            enabled: root.actionsEnabled
                                             onClicked: root.abortHandoff(pendingCard.modelData)
                                         }
                                         Components.TextButton {
@@ -775,12 +874,12 @@ Item {
                                         Item { Layout.fillWidth: true }
                                         Components.TextButton {
                                             text: "Jump to WS 9"
-                                            enabled: root.online && !root.busy
+                                            enabled: root.actionsEnabled
                                             onClicked: root.runRequest("peek-ws9", "Jump to WS 9")
                                         }
                                         Components.TextButton {
                                             text: "Pull Tab Here"
-                                            enabled: root.online && !root.busy
+                                            enabled: root.actionsEnabled
                                             onClicked: root.runRequest("pull-ai-tab", "Pull Tab Here")
                                         }
                                     }
@@ -817,7 +916,7 @@ Item {
                                 Components.TextButton {
                                     text: "Run"
                                     accessibleName: "Run playbook " + playbookRow.modelData
-                                    enabled: root.online && !root.busy
+                                    enabled: root.actionsEnabled
                                     onClicked: root.runPlaybook(playbookRow.modelData)
                                 }
                             }
@@ -871,13 +970,13 @@ Item {
                                 Layout.fillWidth: true
                                 text: "Send Active Tab → WS 9"
                                 accessibleName: "Send active Chrome tab to workspace 9"
-                                enabled: root.online && !root.busy
+                                enabled: root.actionsEnabled
                                 onClicked: root.runRequest("send-active-tab", "Send Active Tab")
                             }
                             Components.TextButton {
                                 Layout.fillWidth: true
                                 text: "Pull AI Tab Here"
-                                enabled: root.online && !root.busy
+                                enabled: root.actionsEnabled
                                 onClicked: root.runRequest("pull-ai-tab", "Pull AI Tab Here")
                             }
                         }
@@ -885,7 +984,7 @@ Item {
                         Components.TextButton {
                             Layout.fillWidth: true
                             text: "Jump to WS 9"
-                            enabled: root.online && !root.busy
+                            enabled: root.actionsEnabled
                             onClicked: root.runRequest("peek-ws9", "Jump to WS 9")
                         }
 
@@ -897,7 +996,7 @@ Item {
                             property bool pressed: false
                             activeFocusOnTab: true
                             focus: false
-                            enabled: root.online && !root.busy
+                            enabled: root.actionsEnabled
                             opacity: enabled ? 1.0 : Theme.Tokens.opacityDisabled
                             scale: pressed ? 0.98 : hovered ? 1.01 : 1.0
                             Accessible.role: Accessible.Button
@@ -924,7 +1023,9 @@ Item {
                             }
                             Text {
                                 anchors.centerIn: parent
-                                text: "\uF071  EMERGENCY KILL-SWITCH"
+                                text: root.killConfirmPending
+                                    ? "\uF071  CLICK AGAIN TO CONFIRM KILL ALL"
+                                    : "\uF071  EMERGENCY KILL-SWITCH"
                                 color: Theme.Tokens.stateOnDanger
                                 font.family: Theme.Tokens.typographyFontFamily
                                 font.pixelSize: Theme.Tokens.typographyLabelLarge
@@ -939,16 +1040,23 @@ Item {
                                 onTapped: {
                                     if (!killSwitch.enabled) return;
                                     killSwitch.forceActiveFocus();
-                                    root.runRequest("kill-all", "Emergency kill-switch");
+                                    root.requestKillAll();
                                 }
                             }
                             Keys.onSpacePressed: {
                                 if (killSwitch.enabled)
-                                    root.runRequest("kill-all", "Emergency kill-switch");
+                                    root.requestKillAll();
                             }
                             Keys.onReturnPressed: {
                                 if (killSwitch.enabled)
-                                    root.runRequest("kill-all", "Emergency kill-switch");
+                                    root.requestKillAll();
+                            }
+                            Components.Tooltip {
+                                target: killSwitch
+                                text: root.gateReason !== "" ? root.gateReason
+                                    : (root.killConfirmPending
+                                        ? "Press again within 4s to confirm"
+                                        : "Stops every AI agent and closes its tab locks")
                             }
                         }
                     }

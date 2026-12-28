@@ -39,6 +39,7 @@ pub struct AudioStream {
     pub name: String,
     pub application: Option<String>,
     pub direction: String,
+    pub volume: u8,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -65,7 +66,7 @@ impl AudioState {
         let stream = |s: &AudioStream| {
             json!({
                 "id": s.id, "name": s.name, "application": s.application,
-                "direction": s.direction,
+                "direction": s.direction, "volume": s.volume,
             })
         };
         let mut data = BTreeMap::new();
@@ -145,6 +146,10 @@ pub enum CommandRequest {
     SetDefault {
         target: AudioTarget,
         selector: String,
+    },
+    SetStreamVolume {
+        id: u32,
+        value: u8,
     },
     Refresh,
 }
@@ -387,6 +392,7 @@ pub fn parse_state(
                         .and_then(Value::as_str)
                         .map(str::to_owned),
                     direction: direction.into(),
+                    volume: v.get("volume").map(percent).unwrap_or(0),
                 })
             })
             .collect::<Vec<_>>()
@@ -410,6 +416,12 @@ pub fn parse_state(
 
 pub fn clamp_volume(value: i16, max_volume: u8) -> u8 {
     value.clamp(0, max_volume as i16) as u8
+}
+
+/// Per-stream PipeWire volume is a percentage in `pactl`, independent of the
+/// configured default-device ceiling. Keep it within the honest 0..=150 range.
+pub fn clamp_stream_volume(value: u8) -> u8 {
+    value.min(150)
 }
 
 pub fn resolve_device(devices: &[AudioDevice], selector: &str) -> io::Result<String> {
@@ -503,6 +515,13 @@ fn execute(command: CommandRequest, max_volume: u8) -> io::Result<()> {
         CommandRequest::ToggleMute { target } => Command::new("pactl")
             .args(["set-mute", target_name(&target), "toggle"])
             .status()?,
+        CommandRequest::SetStreamVolume { id, value } => {
+            let input = id.to_string();
+            let volume = format!("{}%", clamp_stream_volume(value));
+            Command::new("pactl")
+                .args(["set-sink-input-volume", &input, &volume])
+                .status()?
+        }
         CommandRequest::Refresh => return Ok(()),
         CommandRequest::SetDefault { target, selector } => {
             let list = match target {
@@ -580,6 +599,37 @@ mod tests {
         assert_eq!(clamp_volume(-5, 100), 0);
         assert_eq!(clamp_volume(50, 100), 50);
         assert_eq!(clamp_volume(150, 100), 100);
+    }
+
+    #[test]
+    fn stream_volume_is_clamped_to_honest_range() {
+        assert_eq!(clamp_stream_volume(0), 0);
+        assert_eq!(clamp_stream_volume(65), 65);
+        assert_eq!(clamp_stream_volume(150), 150);
+        assert_eq!(clamp_stream_volume(200), 150);
+    }
+
+    #[test]
+    fn per_app_streams_carry_volume() {
+        let sinks = json!([]);
+        let sink_inputs = json!([{
+            "index": 60,
+            "name": "Playback Stream",
+            "properties": { "application.name": "Chromium" },
+            "volume": { "front-left": { "value_percent": "64%" } }
+        }]);
+        let state = parse_state(
+            &sinks,
+            &sinks,
+            &sink_inputs,
+            &json!([]),
+            None,
+            None,
+        );
+        assert_eq!(state.streams.len(), 1);
+        assert_eq!(state.streams[0].id, 60);
+        assert_eq!(state.streams[0].volume, 64);
+        assert_eq!(state.streams[0].direction, "output");
     }
 
     #[test]

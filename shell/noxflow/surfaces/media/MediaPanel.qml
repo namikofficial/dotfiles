@@ -50,6 +50,10 @@ Item {
         return "";
     }
 
+    // Real daemon state always wins: every fresh audio snapshot drops the
+    // optimistic per-app volume cache so sliders reflect PipeWire's truth.
+    onAudioSnapChanged: root.perAppVolumes = ({})
+
     readonly property bool hasPlayer: !!(media.players && media.players.length > 0 && media.activePlayer !== "")
     readonly property bool isPlaying: String(media.playbackStatus || "").toLowerCase() === "playing"
     readonly property real durationSeconds: media.duration > 0 ? media.duration / 1000000 : 0
@@ -106,17 +110,20 @@ Item {
         for (var k in root.perAppVolumes) next[k] = root.perAppVolumes[k];
         next[key] = Math.max(0, Math.min(1, Number(fraction)));
         root.perAppVolumes = next;
-        // Only send once the PipeWire provider exposes real stream volumes and
-        // the daemon action exists; the volume slider still moves locally so
-        // the control is honest about the capability gap.
-        if (stream && stream.volume !== undefined && stream.id !== undefined
+        if (stream && stream.id !== undefined
                 && root.noxd && root.noxd.connected) {
-            var payload = {};
-            payload["audio_set_stream_volume"] = {
-                stream_id: stream.id,
-                volume: Math.round(next[key] * root.maxVolume)
-            };
-            root.noxd.runAction(payload);
+            root.noxd.runAction({
+                audio_set_stream_volume: {
+                    id: Number(stream.id),
+                    volume: Math.round(next[key] * root.maxVolume)
+                }
+            }, null, function() {
+                // Failed write: drop the optimistic value so the next snapshot
+                // (or the existing real state) is what the slider shows.
+                var latest = {};
+                for (var k2 in root.perAppVolumes) if (k2 !== key) latest[k2] = root.perAppVolumes[k2];
+                root.perAppVolumes = latest;
+            });
         }
     }
     function selectOutput(output) {
@@ -496,9 +503,15 @@ Item {
             if (root.seekTarget < 0 || !root.canSeek) return
             var base = root.seekBase >= 0 ? root.seekBase : root.livePositionSeconds
             var offset = Math.round((root.seekTarget - base) * 1000000)
+            var target = root.seekTarget
             if (offset !== 0) {
-                root.noxd.runAction({ media_seek: { offset_us: offset } })
-                root.seekBase = root.seekTarget
+                root.noxd.runAction({ media_seek: { offset_us: offset } }, function() {
+                    // Advance the baseline only once the daemon accepted the
+                    // seek; a failed seek must not drift subsequent offsets.
+                    if (root.seekTarget === target) root.seekBase = target
+                }, function() {
+                    if (root.seekTarget === target) root.resetSeek()
+                })
             }
         }
     }

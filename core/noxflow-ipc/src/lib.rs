@@ -83,6 +83,10 @@ pub enum Action {
     AudioToggleMute {
         target: AudioTarget,
     },
+    AudioSetStreamVolume {
+        id: u32,
+        volume: u8,
+    },
     AudioSetDefault {
         target: AudioTarget,
         selector: String,
@@ -573,6 +577,7 @@ mod tests {
             r#"{"audio_adjust_volume":{"target":"output","delta":5}}"#,
             r#"{"audio_set_volume":{"target":"output","volume":40}}"#,
             r#"{"audio_set_volume":{"target":"input","volume":100}}"#,
+            r#"{"audio_set_stream_volume":{"id":42,"volume":65}}"#,
             r#"{"audio_set_default":{"target":"output","selector":"Built-in Audio Analog Stereo"}}"#,
             r#"{"audio_set_default":{"target":"input","selector":"Built-in Audio Analog Stereo"}}"#,
             // The bar sends `percentage`; the plan's item 1.7 rewrote the OCR
@@ -692,6 +697,23 @@ mod tests {
                 }
             );
         }
+    }
+
+    #[test]
+    fn audio_set_stream_volume_round_trips() {
+        let envelope = RequestEnvelope {
+            protocol_version: PROTOCOL_VERSION,
+            request_id: "stream-volume-1".into(),
+            request: Request::RunAction {
+                action: Action::AudioSetStreamVolume { id: 42, volume: 65 },
+            },
+        };
+        let json = serde_json::to_string(&envelope).unwrap();
+        assert_eq!(
+            serde_json::to_value(&envelope).unwrap()["params"]["action"]["audio_set_stream_volume"],
+            serde_json::json!({ "id": 42, "volume": 65 })
+        );
+        assert_eq!(decode_request(&json).unwrap(), envelope);
     }
 
     #[test]

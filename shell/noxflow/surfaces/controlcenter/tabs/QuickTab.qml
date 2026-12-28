@@ -147,25 +147,34 @@ Flickable {
 
         Components.Divider { Layout.fillWidth: true }
 
-        // Brightness
+        // Brightness — disabled with an explicit unavailable label when no
+        // backlight backend exists; never display a fabricated 50% state.
         RowLayout {
+            id: brightnessRow
             Layout.fillWidth: true
             spacing: Theme.Tokens.spacingMd
+            readonly property bool brightnessAvailable: !!(host.brightness
+                && host.brightness.available && host.brightness.backendAvailable)
             Text {
                 text: "\uF185"
-                color: Theme.Tokens.tonalPrimary
+                color: host.brightness.available ? Theme.Tokens.tonalPrimary : Theme.Tokens.textMuted
                 font.family: Theme.Tokens.iconFont
                 font.pixelSize: Theme.Tokens.iconMd
             }
             Components.Slider {
                 Layout.fillWidth: true
-                accessibleName: "Screen brightness"
-                value: host.brightness.available ? host.brightness.percentage / 100 : 0.5
-                onMoved: host.state.queueBrightness(value)
+                enabled: brightnessRow.brightnessAvailable
+                accessibleName: brightnessRow.brightnessAvailable
+                    ? "Screen brightness" : "Screen brightness unavailable"
+                value: brightnessRow.brightnessAvailable ? host.brightness.percentage / 100 : 0
+                onMoved: if (brightnessRow.brightnessAvailable) host.state.queueBrightness(value)
             }
             Text {
-                text: Math.round(host.brightness.available ? host.brightness.percentage : 50) + "%"
-                color: Theme.Tokens.textSecondary; font.pixelSize: Theme.Tokens.typographyBodySmall
+                text: brightnessRow.brightnessAvailable
+                    ? Math.round(host.brightness.percentage) + "%"
+                    : "Unavailable"
+                color: brightnessRow.brightnessAvailable ? Theme.Tokens.textSecondary : Theme.Tokens.textMuted
+                font.pixelSize: Theme.Tokens.typographyBodySmall
             }
         }
 

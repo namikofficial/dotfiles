@@ -78,14 +78,32 @@ QtObject {
         interval: 100
         repeat: false
         onTriggered: {
-            if (state.pendingBrightness >= 0 && state.noxd.connected) {
+            if (!state.noxd || !state.noxd.connected) {
+                state.clearPendingWrites();
+                return;
+            }
+            if (state.pendingBrightness >= 0) {
                 state.noxd.runAction({ brightness_set: { percentage: Math.round(state.pendingBrightness * 100) } });
                 state.pendingBrightness = -1;
             }
-            if (state.pendingVolume >= 0 && state.noxd.connected) {
+            if (state.pendingVolume >= 0) {
                 state.noxd.runAction({ audio_set_volume: { target: "output", volume: Math.round(state.pendingVolume * (audio.maxVolume || 100)) } });
                 state.pendingVolume = -1;
             }
+        }
+    }
+    function clearPendingWrites() {
+        state.pendingBrightness = -1;
+        state.pendingVolume = -1;
+        sliderCommitTimer.stop();
+    }
+    property Connections noxdConnection: Connections {
+        target: state.noxd
+        function onConnectionStateUpdated(connectionState) {
+            if (connectionState !== "subscribed") state.clearPendingWrites();
+        }
+        function onConnectedChanged() {
+            if (!state.noxd || !state.noxd.connected) state.clearPendingWrites();
         }
     }
     function queueBrightness(v) { state.pendingBrightness = v; sliderCommitTimer.restart(); }

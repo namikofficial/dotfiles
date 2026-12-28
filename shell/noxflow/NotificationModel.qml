@@ -35,6 +35,15 @@ QtObject {
     property bool screenCaptureStatusKnown: false
     readonly property bool privacyRedacted: lockedRedacted
         || !screenCaptureStatusKnown || screenCaptureActive
+    // Human-readable cause for the current redaction. The centre renders this
+    // verbatim instead of assuming every redacted state is a locked session.
+    readonly property string redactionReason: {
+        if (root.noxdConnectionState !== "subscribed") return "Daemon offline";
+        if (root.lockedRedacted) return "Locked";
+        if (root.screenCaptureActive) return "Screen sharing active";
+        if (!root.screenCaptureStatusKnown) return "Screen status unknown";
+        return "";
+    }
     // Privacy/pipewire state comes from noxd snapshots only. While noxd is
     // connecting or reconnecting the model keeps fail-closed defaults:
     // unknown capture status redacts content instead of guessing.
@@ -42,6 +51,24 @@ QtObject {
     property string noxdConnectionState: "connecting"
     property var notifications: []      // active notifications
     property var history: []            // dismissed/expired (max 50)
+    // Active toast popups are a presentation queue separate from the live
+    // notification list: a toast may disappear while its notification and
+    // action buttons stay available in the centre.
+    property var toasts: []
+    property int maxToasts: 3
+    // Seen state tracks the unread count independently of toast expiry.
+    property var seenIds: []
+    readonly property int unreadCount: {
+        var ids = root.seenIds || [];
+        var list = root.notifications || [];
+        var count = 0;
+        for (var i = 0; i < list.length; i++) {
+            var note = list[i];
+            var noteId = note && note.id !== undefined && note.id !== null ? String(note.id) : "";
+            if (noteId === "" || ids.indexOf(noteId) < 0) count++;
+        }
+        return count;
+    }
     property int maxActive: 20
     property int maxHistory: 50
     property int nextId: 1
@@ -173,8 +200,99 @@ QtObject {
         }
 
         notifications = notifications.concat([notification]);
-        sigNotificationAdded(notification);
+        root.notifyArrival(notification);
         return notification.id;
+    }
+
+    /// Called by NotificationBridge for a genuinely NEW notification id (not
+    /// a replacement). Emits the arrival signal (the shell's sound hook) and
+    /// enqueues a bounded toast when presentation is allowed.
+    function notifyArrival(note) {
+        if (!note) return false;
+        root.sigNotificationAdded(note);
+        return root.pushToast(note);
+    }
+
+    function toastIndex(id) {
+        var key = String(id);
+        for (var i = 0; i < root.toasts.length; i++) {
+            var note = root.toasts[i];
+            if (note && String(note.id) === key) return i;
+        }
+        return -1;
+    }
+
+    function hasToast(id) {
+        return root.toastIndex(id) >= 0;
+    }
+
+    function pushToast(note) {
+        if (!note) return false;
+        // DND suppresses presentation (critical alerts still surface) and
+        // nothing may be toasted while privacy redaction is active.
+        if (root.dnd && note.urgency !== "critical") return false;
+        if (root.privacyRedacted) return false;
+        var key = String(note.id);
+        var next = [note];
+        for (var i = 0; i < root.toasts.length; i++) {
+            var existing = root.toasts[i];
+            if (existing && String(existing.id) !== key) next.push(existing);
+        }
+        root.toasts = next.slice(0, root.maxToasts);
+        return true;
+    }
+
+    function updateToast(note) {
+        if (!note) return false;
+        var key = String(note.id);
+        var idx = root.toastIndex(key);
+        if (root.dnd && note.urgency !== "critical") {
+            root.removeToast(key);
+            return false;
+        }
+        if (root.privacyRedacted) return false;
+        if (idx < 0) return false;
+        var next = root.toasts.slice();
+        next[idx] = note;
+        root.toasts = next;
+        return true;
+    }
+
+    function removeToast(id) {
+        var key = String(id);
+        var next = [];
+        var removed = false;
+        for (var i = 0; i < root.toasts.length; i++) {
+            var note = root.toasts[i];
+            if (note && String(note.id) === key) {
+                removed = true;
+                continue;
+            }
+            next.push(note);
+        }
+        if (removed) root.toasts = next;
+        return removed;
+    }
+
+    function clearToasts() {
+        if (root.toasts.length > 0) root.toasts = [];
+    }
+
+    function markSeen(id) {
+        var key = id !== undefined && id !== null ? String(id) : "";
+        if (key === "") return;
+        if (root.seenIds.indexOf(key) >= 0) return;
+        root.seenIds = root.seenIds.concat([key]).slice(-400);
+    }
+
+    function markAllSeen() {
+        var next = root.seenIds.slice();
+        for (var i = 0; i < root.notifications.length; i++) {
+            var note = root.notifications[i];
+            var key = note && note.id !== undefined && note.id !== null ? String(note.id) : "";
+            if (key !== "" && next.indexOf(key) < 0) next.push(key);
+        }
+        root.seenIds = next.slice(-400);
     }
 
     function dismissNotification(id) {
@@ -256,7 +374,10 @@ QtObject {
         var nextDnd = !!enabled;
         if (root.dnd === nextDnd) return;
         root.dnd = nextDnd;
-        if (nextDnd) pullNonCriticalToHistory();
+        if (nextDnd) {
+            pullNonCriticalToHistory();
+            root.clearToasts();
+        }
         root.sigDndChanged(root.dnd);
     }
 
@@ -288,7 +409,10 @@ QtObject {
         var nextDnd = !!enabled;
         var changed = root.dnd !== nextDnd;
         root.dnd = nextDnd;
-        if (nextDnd) pullNonCriticalToHistory();
+        if (nextDnd) {
+            pullNonCriticalToHistory();
+            root.clearToasts();
+        }
         if (changed) root.sigDndChanged(nextDnd);
     }
 }

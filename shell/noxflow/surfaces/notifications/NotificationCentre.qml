@@ -43,26 +43,42 @@ Item {
     readonly property var currentItems: root.showHistory
         ? (notifModel.history || [])
         : (notifModel.notifications || [])
+    // Oldest → newest for layout: a newly arriving notification appends below
+    // the cards already under the pointer instead of pushing them down.
+    readonly property var displayItems: {
+        var items = root.currentItems;
+        return items && items.length > 0 ? items.slice().reverse() : [];
+    }
     readonly property var groupedItems: notifModel.privacyRedacted
         ? []
-        : Grouping.groupByApp(currentItems)
+        : Grouping.groupByApp(root.displayItems)
     readonly property bool isEmpty: notifModel.privacyRedacted || currentItems.length === 0
 
+    readonly property string protectionReason: notifModel.redactionReason || ""
+    readonly property int unreadItems: {
+        var count = Number(notifModel.unreadCount) || 0;
+        return Math.max(0, Math.min(root.currentItems.length, count));
+    }
+    readonly property int seenItems: Math.max(0, root.currentItems.length - root.unreadItems)
+
     readonly property string headerSubtitle: {
-        if (notifModel.privacyRedacted) return "Protected while locked or sharing";
+        if (notifModel.privacyRedacted) {
+            return root.protectionReason !== "" ? root.protectionReason : "Protected";
+        }
         if (root.showHistory) {
-            return currentItems.length > 0
-                ? currentItems.length + " archived"
+            return root.currentItems.length > 0
+                ? root.currentItems.length + " archived"
                 : "";
         }
         if (notifModel.dnd) {
-            return currentItems.length > 0
-                ? "Do Not Disturb on · " + currentItems.length + " critical"
+            return root.currentItems.length > 0
+                ? "Do Not Disturb on · " + root.currentItems.length + " critical"
                 : "Do Not Disturb on";
         }
-        if (currentItems.length > 0) {
-            return currentItems.length + " unread";
-        }
+        if (root.unreadItems > 0 && root.seenItems > 0)
+            return root.unreadItems + " unread · " + root.seenItems + " seen";
+        if (root.unreadItems > 0) return root.unreadItems + " unread";
+        if (root.seenItems > 0) return root.seenItems + " seen";
         return "";
     }
 
@@ -70,9 +86,12 @@ Item {
     readonly property real controlsHeight: controlsRow.visible
         ? controlsRow.implicitHeight + Theme.Tokens.spacingMd : 0
     readonly property real dividerHeight: dividerItem.implicitHeight + Theme.Tokens.spacingMd
+    // Fixed viewport height while populated: arrivals and dismissals scroll
+    // inside the list instead of resizing the panel and moving cards around.
+    readonly property real listViewportHeight: Theme.Tokens.scaled(360)
     readonly property real bodyPreferredHeight: root.isEmpty
         ? Math.max(Theme.Tokens.scaled(140), emptyState.implicitHeight + Theme.Tokens.scaled(28))
-        : Math.max(Theme.Tokens.scaled(104), listCol.implicitHeight + Theme.Tokens.spacingSm)
+        : root.listViewportHeight
     readonly property real preferredHeight: Math.ceil(
         Theme.Tokens.spacingLg * 2
         + headerHeight
@@ -82,13 +101,24 @@ Item {
         + bodyPreferredHeight
     )
 
+    function scrollToNewest() {
+        if (!listFlickable) return;
+        listFlickable.contentY = Math.max(0, listFlickable.contentHeight - listFlickable.height);
+    }
+
     // Right-side panel
     implicitWidth: Theme.Tokens.scaled(420)
     implicitHeight: preferredHeight
     anchors.fill: parent
     visible: lifecycle.active
 
-    Connections { target: lifecycle; function onOpened() { showHistory = false; } }
+    Connections {
+        target: lifecycle
+        function onOpened() {
+            showHistory = false;
+            Qt.callLater(root.scrollToNewest);
+        }
+    }
 
     FocusScope { id: focusRoot; focus: lifecycle.interactive && !notifModel.privacyRedacted; anchors.fill: parent; Keys.onEscapePressed: lifecycle.requestClose("escape") }
 
@@ -207,7 +237,13 @@ Item {
                                 font.pixelSize: Theme.Tokens.typographyLabelMedium
                                 font.bold: !root.showHistory
                             }
-                            TapHandler { onTapped: { root.showHistory = false; parent.forceActiveFocus(); } }
+                            TapHandler {
+                                onTapped: {
+                                    root.showHistory = false;
+                                    parent.forceActiveFocus();
+                                    Qt.callLater(root.scrollToNewest);
+                                }
+                            }
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
                             Keys.onReturnPressed: root.showHistory = false
                             Keys.onSpacePressed: root.showHistory = false
@@ -231,7 +267,13 @@ Item {
                                 font.pixelSize: Theme.Tokens.typographyLabelMedium
                                 font.bold: root.showHistory
                             }
-                            TapHandler { onTapped: { root.showHistory = true; parent.forceActiveFocus(); } }
+                            TapHandler {
+                                onTapped: {
+                                    root.showHistory = true;
+                                    parent.forceActiveFocus();
+                                    Qt.callLater(root.scrollToNewest);
+                                }
+                            }
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
                             Keys.onReturnPressed: root.showHistory = true
                             Keys.onSpacePressed: root.showHistory = true
@@ -261,10 +303,13 @@ Item {
                 Layout.fillWidth: true
             }
 
-            // List area
+            // List area — fixed-height scrollable viewport.
             Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                Layout.preferredHeight: root.bodyPreferredHeight
+                Layout.minimumHeight: root.bodyPreferredHeight
+                Layout.maximumHeight: root.bodyPreferredHeight
                 clip: true
 
                 ColumnLayout {
@@ -309,7 +354,9 @@ Item {
 
                     Text {
                         Layout.fillWidth: true
-                        text: notifModel.privacyRedacted ? "Notification content is protected while the screen is locked."
+                        text: notifModel.privacyRedacted
+                            ? "Notification content is protected"
+                                + (root.protectionReason !== "" ? " — " + root.protectionReason : "") + "."
                             : (root.showHistory ? "Dismissed notifications will appear here."
                             : (notifModel.dnd ? "Incoming alerts are silenced and saved to History." : "New notifications will appear here."))
                         color: Theme.Tokens.textMuted
@@ -328,14 +375,17 @@ Item {
                     contentWidth: width
                     contentHeight: listCol.implicitHeight + Theme.Tokens.spacingXs
                     interactive: contentHeight > height
-                    ScrollBar.vertical: ScrollBar {
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: Components.NoxScrollBar {
                         id: notifScrollBar
                         policy: ScrollBar.AsNeeded
                     }
 
                     Column {
                         id: listCol
-                        width: listFlickable.width - (notifScrollBar.visible ? Theme.Tokens.scaled(10) : 0)
+                        width: listFlickable.width
+                            - (listFlickable.contentHeight > listFlickable.height
+                                ? Theme.Tokens.scaled(8) : 0)
                         spacing: Theme.Tokens.spacingMd
 
                         Repeater {
@@ -417,7 +467,19 @@ Item {
                                             notification: noteWrap.modelData
                                             width: noteWrap.width
                                             privacyRedacted: notifModel.privacyRedacted
+                                            redactionReason: root.protectionReason
                                             isHistory: root.showHistory
+                                            onActivated: function(notif) {
+                                                if (!notif || !root.bridge) return;
+                                                if (typeof notifModel.markSeen === "function")
+                                                    notifModel.markSeen(notif.id);
+                                                // The spec's default action is "default"; only
+                                                // dismiss when the sender actually exposed one.
+                                                var invoked = typeof root.bridge.invokeDefault === "function"
+                                                    ? root.bridge.invokeDefault(notif.id) : false;
+                                                if (invoked && typeof root.bridge.dismiss === "function")
+                                                    root.bridge.dismiss(notif.id);
+                                            }
                                             onDismissed: root.showHistory
                                                 ? notifModel.removeFromHistory(noteWrap.modelData.id)
                                                 : root.bridge.dismiss(noteWrap.modelData.id)

@@ -417,7 +417,6 @@ PanelWindow {
         root.contentReady = false;
         collapseTimer.stop();
         swapTimer.stop();
-        prepareTimer.stop();
         expandFadeTimer.stop();
         settleTimer.stop();
         originRect = rect && rect.width > 0 && rect.height > 0 ? rect : Qt.rect(0, 0, 0, 0);
@@ -478,7 +477,11 @@ PanelWindow {
             // Content starts hidden; compact content shows the origin.
             compactOpacity = 1.0; compactTranslate = 0.0;
             expandedOpacity = 0.0;
-            prepareTimer.restart();
+            // Expand immediately. The old 16 ms Preparing timer delayed the
+            // expansion by a frame or two and read as a stutter; the Behaviors
+            // are disabled while capturing source geometry above, so assigning
+            // the target geometry here animates from the chip cleanly.
+            beginExpand();
         } else {
             // No origin chip: just appear.
             topMargin = target.top; rightMargin = targetRightMargin; surfaceWidth = targetSurfaceWidth; surfaceHeight = target.height;
@@ -490,20 +493,15 @@ PanelWindow {
         return true;
     }
 
-    Timer {
-        id: prepareTimer
-        interval: 16
-        repeat: false
-        onTriggered: {
-            if (root.closing || root.activePanel === "") return;
-            var target = root.targetGeometryFor(root.activePanel);
-            root.morphPhase = MorphSurface.Phase.Expanding;
-            root.topMargin = root.targetTopMargin; root.rightMargin = root.targetRightMargin;
-            root.surfaceWidth = root.targetSurfaceWidth; root.surfaceHeight = target.height;
-            root.frameTop = target.top; root.frameRight = target.right;
-            root.frameWidth = target.width; root.frameHeight = target.height; root.frameRadius = Theme.Tokens.radiusXl;
-            expandFadeTimer.restart();
-        }
+    function beginExpand() {
+        if (root.closing || root.activePanel === "") return;
+        var target = root.targetGeometryFor(root.activePanel);
+        root.morphPhase = MorphSurface.Phase.Expanding;
+        root.topMargin = root.targetTopMargin; root.rightMargin = root.targetRightMargin;
+        root.surfaceWidth = root.targetSurfaceWidth; root.surfaceHeight = target.height;
+        root.frameTop = target.top; root.frameRight = target.right;
+        root.frameWidth = target.width; root.frameHeight = target.height; root.frameRadius = Theme.Tokens.radiusXl;
+        expandFadeTimer.restart();
     }
 
     Timer {
@@ -535,7 +533,6 @@ PanelWindow {
         root.contentReady = false;
         contentReadyTimer.stop();
         swapTimer.stop();
-        prepareTimer.stop();
         expandFadeTimer.stop();
         settleTimer.stop();
         pendingPanel = "";

@@ -26,6 +26,7 @@ PanelWindow {
     property var network: null
     property var bluetooth: null
     property var notificationModel: null
+    property var aiBridge: null
 
     readonly property string monitorName: targetScreen && targetScreen.name ? targetScreen.name : ""
 
@@ -61,6 +62,17 @@ PanelWindow {
         var p = item.mapToItem(null, 0, 0);
         shellRoot.coordinator.toggle(panel, root.monitorName,
             Qt.rect(p.x, p.y, item.width, item.height), section || "");
+    }
+
+    function toggleAiBridgePanel(item) {
+        var opened = false;
+        if (shellRoot && shellRoot.coordinator && item) {
+            var p = item.mapToItem(null, 0, 0);
+            opened = shellRoot.coordinator.toggle("ai-bridge", root.monitorName,
+                Qt.rect(p.x, p.y, item.width, item.height), "");
+        }
+        if (!opened && shellRoot && typeof shellRoot.toggleAiBridgePanel === "function")
+            shellRoot.toggleAiBridgePanel();
     }
 
     Item {
@@ -175,6 +187,15 @@ PanelWindow {
                 onClicked: root.openPanel("quick-settings", this, "battery")
             }
 
+
+            // ── AI browser bridge ──
+            Local.AiBridgePill {
+                id: railAiBridgePill
+                Layout.fillWidth: true
+                Layout.preferredHeight: Theme.Tokens.scaled(Theme.Tokens.heightChip)
+                aiBridge: root.aiBridge
+                onActivated: root.toggleAiBridgePanel(railAiBridgePill)
+            }
             // ── Notifications ──
             Local.RailButton {
                 Layout.fillWidth: true

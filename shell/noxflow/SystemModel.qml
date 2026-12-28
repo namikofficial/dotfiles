@@ -84,9 +84,14 @@ QtObject {
     property string processError: ""
 
     // ── Polling ──
+    // Demand-gated: a telemetry-displaying panel sets `active` while it is
+    // open. With every panel closed neither the 2 s snapshot pipeline nor the
+    // 1 s freshness tick runs, so the shell spawns zero polling processes.
+    property bool active: false
     property Timer pollTimer: Timer {
         interval: 2000
         repeat: true
+        running: root.active
         onTriggered: root.pollAll()
     }
 
@@ -193,8 +198,8 @@ QtObject {
     }
 
     // ── Lifecycle ──
-    function start() { pollTimer.restart(); pollAll(); }
-    function stop() { pollTimer.stop(); }
+    function start() { active = true; }
+    function stop() { active = false; }
 
     // Drive a 1-Hz freshness tick so `ageMs` and `stale` advance even if
     // polling is paused or blocked. Backed by a single QML Timer rather than
@@ -202,8 +207,21 @@ QtObject {
     property Timer freshnessTimer: Timer {
         interval: 1000
         repeat: true
-        running: true
+        running: root.active
         onTriggered: root.recomputeFreshness()
+    }
+
+    onActiveChanged: {
+        if (root.active) {
+            // Open immediately so the panel never shows stale data while
+            // waiting for the first periodic tick.
+            root.pollTimer.restart();
+            root.freshnessTimer.restart();
+            root.pollAll();
+        } else {
+            root.pollTimer.stop();
+            root.freshnessTimer.stop();
+        }
     }
 
     function pollAll() {

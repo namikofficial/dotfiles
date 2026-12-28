@@ -70,6 +70,31 @@ ShellRoot {
         model: notifStore
     }
     property alias notificationBridge: notificationBridge
+
+    // ── Notification toasts (lazy surface, gracefully guarded) ──
+    // The overlay file may land independently; a missing surface disables the
+    // loader after one warning instead of re-attempting on every notification.
+    property bool notificationToastAvailable: true
+    Loader {
+        id: notificationToastLoader
+        active: shellRoot.notificationToastAvailable
+            && notifStore.notifications.length > 0
+        source: Qt.resolvedUrl("surfaces/notifications/NotificationToastOverlay.qml")
+        onLoaded: {
+            var surface = item;
+            if (!surface) return;
+            shellRoot.assignSurfaceProperty(surface, "notificationModel", notifStore);
+            shellRoot.assignSurfaceProperty(surface, "notifModel", notifStore);
+            shellRoot.assignSurfaceProperty(surface, "bridge", notificationBridge);
+            shellRoot.assignSurfaceProperty(surface, "noxd", daemonClient);
+            shellRoot.assignSurfaceProperty(surface, "screen", shellRoot.focusedScreen());
+        }
+        onStatusChanged: {
+            if (status !== Loader.Error) return;
+            console.warn("shell: NotificationToastOverlay surface unavailable");
+            shellRoot.notificationToastAvailable = false;
+        }
+    }
     // Subtle micro-sounds (shutter, notifications, timers/build finish). The
     // Settings panel toggles Tokens.soundEnabled, which this follows.
     Components.NoxSound { id: soundEngine }
@@ -93,7 +118,12 @@ ShellRoot {
         if (!Config.Apps.probed) Config.Apps.probe();
     }
     WeatherModel { id: weatherModelInstance; Component.onCompleted: start() }
-    SystemModel { id: systemModelInstance; Component.onCompleted: start() }
+    // Demand-gated telemetry: no shell snapshot pipeline runs while no
+    // telemetry-displaying panel is open.
+    SystemModel {
+        id: systemModelInstance
+        active: shellRoot.dashboardOpen || shellRoot.controlCentreOpen || shellRoot.settingsOpen
+    }
     UpdateModel { id: updateModel; Component.onCompleted: start() }
     CaptureSurface.QuickSnipSettings { id: quickSnipSettings; Component.onCompleted: load() }
 
@@ -125,6 +155,8 @@ ShellRoot {
     Core.PanelController { id: panelController; triggerRegistry: morphRegistry }
     property alias coordinator: panelController
     property alias triggerRegistry: morphRegistry
+    readonly property bool controlCentreOpen: panelController.activePanel === "quick-settings"
+    readonly property bool settingsOpen: shellRoot.settingsPanelOpen || shellRoot.settingsPanelClosing
     // TopChrome is instantiated once per monitor. Keep a small registry so
     // global IPC/keybind requests expand the island on the active monitor
     // without creating a second launcher surface.
@@ -1011,23 +1043,36 @@ ShellRoot {
             });
         }
     }
+    function refreshScratchpadBusy() {
+        Qt.callLater(function() {
+            var surface = scratchpadNoteLoader.item;
+            shellRoot.scratchpadNoteBusy = !!surface
+                && (surface.saving === true || surface.dirty === true);
+        });
+    }
     Connections {
         target: scratchpadNoteLoader.item
         function onVisibleChanged() {
-            if (!scratchpadNoteLoader.item) return;
-            shellRoot.scratchpadNoteOpen = scratchpadNoteLoader.item.visible;
-            shellRoot.scratchpadNoteClosing = false;
+            var surface = scratchpadNoteLoader.item;
+            if (!surface) return;
+            if (surface.visible) {
+                shellRoot.scratchpadNoteOpen = true;
+                shellRoot.scratchpadNoteClosing = false;
+                return;
+            }
+            // Never flip Loader.active synchronously from inside the surface's
+            // own visibleChanged emission: defer the state clear to the next
+            // event-loop turn so the item is torn down after the signal stack.
+            Qt.callLater(function() {
+                var current = scratchpadNoteLoader.item;
+                if (current && current.visible) return;
+                shellRoot.scratchpadNoteOpen = false;
+                shellRoot.scratchpadNoteClosing = false;
+                if (!current) shellRoot.scratchpadNoteBusy = false;
+            });
         }
-        function onSavingChanged() {
-            if (!scratchpadNoteLoader.item) return;
-            shellRoot.scratchpadNoteBusy = scratchpadNoteLoader.item.saving === true
-                || scratchpadNoteLoader.item.dirty === true;
-        }
-        function onDirtyChanged() {
-            if (!scratchpadNoteLoader.item) return;
-            shellRoot.scratchpadNoteBusy = scratchpadNoteLoader.item.saving === true
-                || scratchpadNoteLoader.item.dirty === true;
-        }
+        function onSavingChanged() { shellRoot.refreshScratchpadBusy(); }
+        function onDirtyChanged() { shellRoot.refreshScratchpadBusy(); }
     }
     function toggleScratchpadNote() {
         var surface = scratchpadNoteLoader.item;
@@ -1083,9 +1128,21 @@ ShellRoot {
     Connections {
         target: workspaceOverviewLoader.item
         function onVisibleChanged() {
-            if (!workspaceOverviewLoader.item) return;
-            shellRoot.workspaceOverviewOpen = workspaceOverviewLoader.item.visible;
-            shellRoot.workspaceOverviewClosing = false;
+            var surface = workspaceOverviewLoader.item;
+            if (!surface) return;
+            if (surface.visible) {
+                shellRoot.workspaceOverviewOpen = true;
+                shellRoot.workspaceOverviewClosing = false;
+                return;
+            }
+            // Defer clearing the loader-driving state until the surface's
+            // close signal stack has unwound (no synchronous active-cycle).
+            Qt.callLater(function() {
+                var current = workspaceOverviewLoader.item;
+                if (current && current.visible) return;
+                shellRoot.workspaceOverviewOpen = false;
+                shellRoot.workspaceOverviewClosing = false;
+            });
         }
     }
     function toggleWorkspaceOverview() {

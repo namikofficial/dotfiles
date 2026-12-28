@@ -74,11 +74,31 @@ PanelWindow {
     property bool hydrationInFlight: false
     property bool hydrationLoaded: false
     property string hydrationError: ""
-    // Pending tracking by key. value is the new value sent to the daemon;
-    // previousValue is the value before the user changed it (so we can
-    // revert on reject).
+    // Pending tracking by key. Each write carries its own sequence identity so
+    // a stale callback can never clear or revert a newer edit.
     property var pendingWrites: ({})
+    property var pendingLocalWrites: ({})
     property var previousValues: ({})
+    property int writeSequence: 0
+
+    function dropPendingWrite(key) {
+        var next = {};
+        for (var k in pendingWrites) if (k !== key) next[k] = pendingWrites[k];
+        pendingWrites = next;
+    }
+
+    function dropPendingLocalWrite(key) {
+        var next = {};
+        for (var k in pendingLocalWrites) if (k !== key) next[k] = pendingLocalWrites[k];
+        pendingLocalWrites = next;
+    }
+
+    function setPreviousValue(key, value) {
+        var next = {};
+        for (var k in previousValues) next[k] = previousValues[k];
+        next[key] = value;
+        previousValues = next;
+    }
 
     function statusFor(key) {
         if (pendingWrites[key]) return SettingsPanel.SettingState.Pending;
@@ -127,36 +147,44 @@ PanelWindow {
             // Still apply the preview locally so the user sees the intent.
             return;
         }
+        root.writeSequence += 1;
+        var sequence = root.writeSequence;
         var next = {};
         for (var k in pendingWrites) next[k] = pendingWrites[k];
-        next[key] = { value: value, label: displayLabel, sentAt: Date.now() };
+        next[key] = {
+            value: value,
+            label: displayLabel,
+            sentAt: Date.now(),
+            sequence: sequence
+        };
         pendingWrites = next;
         var cb = function(result) {
             var ack = result && result.data;
-            // SettingUpdated echoes { key, value }. Confirm the value matches
-            // what we sent so a stale response for a different key doesn't
-            // clear an in-flight write.
-            if (ack && ack.key === key) {
-                var after = {};
-                for (var kk in pendingWrites) if (kk !== key) after[kk] = pendingWrites[kk];
-                pendingWrites = after;
-                reportStatus("saved", key, displayLabel + " saved");
-            } else {
-                // Defensive: response shape changed. Drop the pending tag so
-                // the UI doesn't get stuck on Pending forever.
-                var after2 = {};
-                for (var k2 in pendingWrites) if (k2 !== key) after2[k2] = pendingWrites[k2];
-                pendingWrites = after2;
-                reportStatus("saved", key, displayLabel + " acknowledged");
+            // SettingUpdated echoes { key, value }. Ignore a reply that names a
+            // different key; and never let an older write's reply clear a
+            // newer pending edit for the same key.
+            if (ack && ack.key !== undefined && ack.key !== key) return;
+            var current = pendingWrites[key];
+            if (!current || current.sequence !== sequence) {
+                // A newer edit superseded this write. If the daemon did accept
+                // this older value, keep it as the latest confirmed baseline so
+                // a future rejection reverts to a value the daemon really holds.
+                if (current && current.sequence !== sequence) setPreviousValue(key, value);
+                return;
             }
+            dropPendingWrite(key);
+            setPreviousValue(key, value);
+            reportStatus("saved", key, displayLabel + " saved");
         };
         var ecb = function(code, message) {
-            // Reject: revert to previous good value.
+            var current = pendingWrites[key];
+            // Stale rejection: a newer edit is already on its way; reverting
+            // now would clobber that newer edit.
+            if (!current || current.sequence !== sequence) return;
+            // Reject: revert to the latest confirmed good value.
             var prior = previousValues[key];
             if (prior !== undefined) revertLocalValue(key, prior);
-            var after = {};
-            for (var k3 in pendingWrites) if (k3 !== key) after[k3] = pendingWrites[k3];
-            pendingWrites = after;
+            dropPendingWrite(key);
             reportStatus("rejected", key, displayLabel + ": " + (message || code || "rejected"));
         };
         root.noxd.setSetting(key, value, cb, ecb);
@@ -165,10 +193,31 @@ PanelWindow {
     // Shell-local appearance keys (glass mode, Matugen mode/variant, palette
     // lock, soundscape) are not yet in noxd's setting schema. Persist and apply
     // them through Config.Appearance so they survive restarts without sending
-    // keys the daemon would reject.
+    // keys the daemon would reject. The status only becomes "saved" once the
+    // filesystem write actually succeeds; a failure is reported honestly.
     function writeLocalPreference(key, value, displayLabel) {
-        Config.Appearance.savePreference(key, value);
-        reportStatus("saved", key, displayLabel + " saved");
+        var sequence = Config.Appearance.savePreference(key, value);
+        var next = {};
+        for (var k in pendingLocalWrites) next[k] = pendingLocalWrites[k];
+        next[key] = { label: displayLabel, sequence: sequence };
+        pendingLocalWrites = next;
+        return sequence;
+    }
+
+    Connections {
+        target: Config.Appearance
+        function onPreferenceSaved(key, sequence) {
+            var pending = root.pendingLocalWrites[key];
+            if (!pending || pending.sequence !== sequence) return;
+            root.dropPendingLocalWrite(key);
+            root.reportStatus("saved", key, pending.label + " saved");
+        }
+        function onPreferenceSaveFailed(key, message, sequence) {
+            var pending = root.pendingLocalWrites[key];
+            if (!pending || pending.sequence !== sequence) return;
+            root.dropPendingLocalWrite(key);
+            root.reportStatus("rejected", key, pending.label + ": " + message);
+        }
     }
 
     function capturePrevious(key) {
@@ -195,7 +244,14 @@ PanelWindow {
                 hydrationError = "empty settings payload";
                 return;
             }
-            applyAppearanceFromMap(data);
+            // A slow hydration reply must not clobber a newer edit the user
+            // already made while the request was in flight.
+            var safeMap = {};
+            for (var key in data) {
+                if (root.pendingWrites[key] || root.pendingLocalWrites[key]) continue;
+                safeMap[key] = data[key];
+            }
+            applyAppearanceFromMap(safeMap);
             reportStatus("external", "", "Settings are up to date");
         }, function(code, message) {
             hydrationInFlight = false;

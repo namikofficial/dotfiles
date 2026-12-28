@@ -271,10 +271,19 @@ fn handle_request(
                         selector: selector.clone(),
                     })
                 }
+                Action::AudioSetStreamVolume { id, volume } => {
+                    Some(noxd::providers::audio::CommandRequest::SetStreamVolume {
+                        id: *id,
+                        value: *volume,
+                    })
+                }
                 _ => None,
             };
             if let Some(command) = command {
                 audio.send(command).map_err(audio_error)?;
+                if matches!(&action, Action::AudioSetStreamVolume { .. }) {
+                    controls.pipewire.refresh().map_err(audio_error)?;
+                }
             }
             match action.clone() {
                 Action::Lock => {
