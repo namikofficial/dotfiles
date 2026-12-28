@@ -21,18 +21,40 @@ QtObject {
     }
     property string runtimeThemeHash: ""
     property string runtimeThemeError: ""
+    // Wallpaper runtime state is deliberately two flags:
+    //   runtimeThemeActive — the wallpaper palette is currently applied
+    //   lockedPalette      — Settings/reconnect hydration must not replace it
+    // Keeping them separate is what lets the palette survive a daemon reconnect
+    // while still allowing an explicit unlock + profile switch.
+    property bool runtimeThemeActive: false
+    property bool lockedPalette: false
+    property bool paletteLockOverride: false
+    property string runtimeSchemeMode: "dark"
+    property string runtimeSchemeVariant: "tonal-spot"
     property FileView runtimeThemeFile: FileView {
         path: root.runtimeThemePath
         watchChanges: true
         onLoaded: root.loadRuntimeTheme()
         onLoadFailed: function(error) {
             // The static profile remains the safe fallback on first boot.
+            root.runtimeThemeActive = false;
             root.runtimeThemeError = "Wallpaper theme unavailable: " + error;
         }
     }
 
     // appearance (config-level, not per-profile)
-    readonly property string appearanceMode: "dark"
+    // Matugen scheme mode + variant. The palette compiler consumes these when
+    // it regenerates theme-palette.json; QML mirrors them for Settings and
+    // hydration.
+    property string appearanceMode: "dark"           // dark | light | oled
+    property string appearanceVariant: "tonal-spot"  // tonal-spot | vibrant | fidelity | monochrome
+    // Contract A: Liquid Glass / Frosted Glass / Clean Solid.
+    property string glassMode: "liquid"              // liquid | frosted | solid
+    readonly property bool glassLiquid: glassMode === "liquid"
+    readonly property bool glassFrosted: glassMode === "frosted"
+    readonly property bool glassSolid: glassMode === "solid"
+    // Subtle micro-sounds (shutter, notifications, timers/build finish).
+    property bool soundEnabled: true
     readonly property string appearanceDensity: "comfortable"
     // appearanceRadius is the canonical radius the user picked. Writable so
     // the settings panel and external hydration stay in sync — the label
@@ -82,6 +104,17 @@ QtObject {
     property color surfaceSurfaceVariant: "#463B49"
     property color surfaceInverseSurface: "#F0E8E0"
     property color surfaceInverseOnSurface: "#2B2529"
+
+    // ── Semantic surface ladder (Contract A) ──
+    // Every surface in the shell should name its elevation role here rather
+    // than picking an ad-hoc legacy container token.
+    property color surfaceBase: "#1C1820"
+    property color surfaceCard: "#241F29"
+    property color surfaceElevated: "#302A36"
+    property color surfacePopover: "#3D3442"
+    property color glassOverlay: "#D91C1820"
+    property color glassRimTop: "#33FFFFFF"
+    property color shadowAmbient: "#66000000"
 
     // ── Text (writable) ──
     property color textPrimary: "#F5EEE9"
@@ -141,12 +174,14 @@ QtObject {
     readonly property int spacingXxl: 32
     readonly property int spacingSection: 40
 
-    // radius (writable — can change with profile)
+    // radius (writable — can change with profile). Aligned to the 14/12/10
+    // ladder (large/medium/small) so cards, controls and the compositor
+    // rounding all share one visual rhythm.
     property int radiusNone: 0
     property int radiusXs: 4
-    property int radiusSm: 8
+    property int radiusSm: 10
     property int radiusMd: 12
-    property int radiusLg: 16
+    property int radiusLg: 14
     property int radiusXl: 24
     property int radiusPill: 999
 
@@ -213,6 +248,8 @@ QtObject {
     readonly property int motionOsdEnter: 145
     readonly property int motionOsdExit: 150
     readonly property int motionThemeTransition: 380
+    // Contract A: uniform 250ms ColorAnimation across every colour token.
+    readonly property int colorTransitionMs: 250
 
     // Island geometry and interaction timings are shared by the host,
     // controller, and extracted island presentation components.
@@ -258,6 +295,10 @@ QtObject {
     property real glassOverlayAlpha: 0.60
     property real glassBorderAlpha: 0.64
     property real glassScrimAlpha: 0.18
+    // Runtime effects are kept separately so switching glass mode never loses
+    // the wallpaper's own opacity calibration.
+    property real runtimeSurfaceOpacity: 0.92
+    property real runtimeScrimOpacity: 0.18
 
     // blur
     readonly property int blurNone: 0
@@ -265,7 +306,7 @@ QtObject {
     readonly property int blurMedium: 16
     readonly property int blurStrong: 28
 
-    readonly property int glassBlur: 16
+    property int glassBlur: 16
 
     // height
     readonly property int heightIconButton: 40
@@ -301,7 +342,67 @@ QtObject {
         if (value === undefined || value === null) return Qt.rgba(0, 0, 0, alpha);
         return Qt.rgba(value.r || 0, value.g || 0, value.b || 0, alpha);
     }
-    function glass(value, alpha) { return withAlpha(value, alpha === undefined ? glassPanelAlpha : alpha); }
+    function glass(value, alpha) {
+        // Solid mode is genuinely opaque: no wallpaper bleed-through.
+        var base = Qt.tint(value, "transparent");
+        if (glassMode === "solid") return Qt.rgba(base.r, base.g, base.b, 1.0);
+        return withAlpha(base, alpha === undefined ? glassPanelAlpha : alpha);
+    }
+
+    function normalizeVariant(value) {
+        var s = String(value || "").toLowerCase();
+        if (["tonal-spot", "vibrant", "fidelity", "monochrome"].indexOf(s) >= 0) return s;
+        if (s === "neon" || s === "bright" || s === "pastel") return "vibrant";
+        if (s === "minimal" || s === "muted" || s === "calm" || s === "balanced") return "fidelity";
+        return "tonal-spot";
+    }
+
+    function applyGlassMode() {
+        if (glassMode === "solid") {
+            glassPanelAlpha = 1.0;
+            glassCardAlpha = 1.0;
+            glassBorderAlpha = 1.0;
+            glassOverlayAlpha = 0.0;
+            glassBlur = blurNone;
+        } else if (glassMode === "frosted") {
+            glassPanelAlpha = Math.min(0.98, Math.max(0.86, runtimeSurfaceOpacity));
+            glassCardAlpha = 0.84;
+            glassBorderAlpha = Math.max(0.55, glassBorderAlpha);
+            glassOverlayAlpha = 0.72;
+            glassBlur = blurStrong;
+        } else {
+            glassPanelAlpha = runtimeSurfaceOpacity;
+            glassCardAlpha = 0.76;
+            glassBorderAlpha = 0.64;
+            glassOverlayAlpha = 0.60;
+            glassBlur = blurMedium;
+        }
+    }
+
+    function setGlassMode(mode) {
+        var next = ["liquid", "frosted", "solid"].indexOf(String(mode)) >= 0 ? String(mode) : "liquid";
+        if (glassMode === next) return;
+        glassMode = next;
+        applyGlassMode();
+    }
+
+    function setAppearanceMode(mode) {
+        var next = String(mode || "").toLowerCase();
+        appearanceMode = (next === "light" || next === "oled") ? next : "dark";
+    }
+
+    function setAppearanceVariant(variant) {
+        appearanceVariant = normalizeVariant(variant);
+    }
+
+    function setLockedPalette(locked) {
+        paletteLockOverride = true;
+        lockedPalette = !!locked;
+    }
+
+    function setSoundEnabled(enabled) {
+        soundEnabled = !!enabled;
+    }
 
     // WCAG relative luminance / contrast, used to keep control borders
     // visible whatever the wallpaper produces.
@@ -335,10 +436,22 @@ QtObject {
         try {
             var data = JSON.parse(runtimeThemeFile.text());
             if (data.schema !== "nox-theme-schema-v1" || !data.validation || data.validation.passed !== true) {
+                runtimeThemeActive = false;
                 runtimeThemeError = "Rejected invalid wallpaper theme";
                 return;
             }
             var colors = data.colors || {};
+
+            // Matugen Dark / Light (or OLED) + scheme variant.
+            if (data.scheme) {
+                var schemeMode = String(data.scheme.mode || "dark").toLowerCase();
+                runtimeSchemeMode = schemeMode;
+                appearanceMode = schemeMode === "light" ? "light" : schemeMode === "oled" ? "oled" : "dark";
+                if (data.scheme.variant !== undefined) {
+                    runtimeSchemeVariant = normalizeVariant(data.scheme.variant);
+                    appearanceVariant = runtimeSchemeVariant;
+                }
+            }
 
             // Tonal palette
             tonalBackground = runtimeColor(colors, "background", tonalBackground);
@@ -376,10 +489,19 @@ QtObject {
             surfaceSurfaceContainerHighest = runtimeColor(colors, "surface3", surfaceSurfaceContainerHighest);
             surfaceSurfaceVariant = runtimeColor(colors, "surface1", surfaceSurfaceVariant);
 
+            // Semantic surface ladder (Contract A). Prefer explicit keys, then
+            // derive from the legacy ladder so every surface role is always
+            // populated.
+            surfaceBase = runtimeColor(colors, "surfaceBase", surfaceSurfaceBase);
+            surfaceCard = runtimeColor(colors, "surfaceCard", runtimeColor(colors, "surface1", surfaceSurfaceBase));
+            surfaceElevated = runtimeColor(colors, "surfaceElevated", runtimeColor(colors, "surface2", surfaceSurface1));
+            surfacePopover = runtimeColor(colors, "surfacePopover", runtimeColor(colors, "surfaceFloating", surfaceSurfaceFloating));
+
             // Text
             textPrimary = runtimeColor(colors, "onBackground", textPrimary);
             textSecondary = runtimeColor(colors, "onSurface", textSecondary);
             textMuted = runtimeColor(colors, "onSurfaceVariant", textMuted);
+            textDisabled = runtimeColor(colors, "textDisabled", runtimeColor(colors, "disabled", textDisabled));
             textOnPrimary = runtimeColor(colors, "onPrimary", textOnPrimary);
             textOnSurfaceVariant = runtimeColor(colors, "onSurfaceVariant", textOnSurfaceVariant);
 
@@ -419,10 +541,17 @@ QtObject {
                 accentFocus = runtimeColor(colors.accent, "focus", accentFocus);
             }
 
+            // Glass overlay / rim / ambient shadow roles.
+            glassOverlay = runtimeColor(colors, "glassOverlay", withAlpha(surfaceBase, 0.85));
+            glassRimTop = runtimeColor(colors, "glassRimTop", withAlpha(textPrimary, 0.20));
+            shadowAmbient = runtimeColor(colors, "shadowAmbient", "#66000000");
+
             // Effects
             if (data.effects) {
-                glassPanelAlpha = Number(data.effects.surfaceOpacity) || glassPanelAlpha;
-                glassScrimAlpha = Number(data.effects.scrimOpacity) || glassScrimAlpha;
+                root.runtimeSurfaceOpacity = Number(data.effects.surfaceOpacity) || root.runtimeSurfaceOpacity;
+                root.runtimeScrimOpacity = Number(data.effects.scrimOpacity) || root.runtimeScrimOpacity;
+                glassScrimAlpha = root.runtimeScrimOpacity;
+                applyGlassMode();
             }
 
             // Personality classification
@@ -432,35 +561,104 @@ QtObject {
 
             runtimeThemeHash = data.source && data.source.sha256 ? String(data.source.sha256) : "";
             runtimeThemeError = "";
+            runtimeThemeActive = true;
+            if (!root.paletteLockOverride) lockedPalette = data.lockedPalette !== false;
             currentProfile = "wallpaper-runtime";
         } catch (error) {
+            runtimeThemeActive = false;
             runtimeThemeError = "Wallpaper theme parse error: " + error;
         }
     }
 
-    // Keep the visible chrome and border transitions coherent. Other semantic
-    // roles update through the same singleton in the same event turn.
-    Behavior on tonalBackground { ColorAnimation { duration: root.duration(motionThemeTransition); easing.type: Easing.InOutCubic } }
-    Behavior on tonalPrimary { ColorAnimation { duration: root.duration(motionThemeTransition); easing.type: Easing.InOutCubic } }
-    Behavior on tonalSecondary { ColorAnimation { duration: root.duration(motionThemeTransition); easing.type: Easing.InOutCubic } }
-    Behavior on tonalTertiary { ColorAnimation { duration: root.duration(motionThemeTransition); easing.type: Easing.InOutCubic } }
-    Behavior on tonalNeutral { ColorAnimation { duration: root.duration(motionThemeTransition); easing.type: Easing.InOutCubic } }
-    Behavior on surfaceSurfaceCanvas { ColorAnimation { duration: root.duration(motionThemeTransition); easing.type: Easing.InOutCubic } }
-    Behavior on surfaceSurfaceBase { ColorAnimation { duration: root.duration(motionThemeTransition); easing.type: Easing.InOutCubic } }
-    Behavior on surfaceSurface1 { ColorAnimation { duration: root.duration(motionThemeTransition); easing.type: Easing.InOutCubic } }
-    Behavior on surfaceSurface2 { ColorAnimation { duration: root.duration(motionThemeTransition); easing.type: Easing.InOutCubic } }
-    Behavior on surfaceSurface3 { ColorAnimation { duration: root.duration(motionThemeTransition); easing.type: Easing.InOutCubic } }
-    Behavior on surfaceSurfaceFloating { ColorAnimation { duration: root.duration(motionThemeTransition); easing.type: Easing.InOutCubic } }
-    Behavior on surfaceSurfaceContainerHigh { ColorAnimation { duration: root.duration(motionThemeTransition); easing.type: Easing.InOutCubic } }
-    Behavior on outlineDefault { ColorAnimation { duration: root.duration(motionThemeTransition); easing.type: Easing.InOutCubic } }
-    Behavior on accentPrimary { ColorAnimation { duration: root.duration(motionThemeTransition); easing.type: Easing.InOutCubic } }
-    Behavior on accentSecondary { ColorAnimation { duration: root.duration(motionThemeTransition); easing.type: Easing.InOutCubic } }
-    Behavior on accentTertiary { ColorAnimation { duration: root.duration(motionThemeTransition); easing.type: Easing.InOutCubic } }
+    // Contract A: every colour token transitions uniformly over 250ms, so a
+    // wallpaper or profile change never fades some surfaces faster than others.
+    Behavior on tonalBackground { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on tonalPrimary { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on tonalOnPrimary { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on tonalPrimaryContainer { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on tonalOnPrimaryContainer { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on tonalSecondary { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on tonalOnSecondary { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on tonalSecondaryContainer { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on tonalOnSecondaryContainer { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on tonalTertiary { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on tonalOnTertiary { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on tonalTertiaryContainer { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on tonalOnTertiaryContainer { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on tonalNeutral { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on tonalOnNeutral { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on tonalNeutralContainer { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on tonalOnNeutralContainer { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on tonalNeutralVariant { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on tonalOnNeutralVariant { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on surfaceSurfaceCanvas { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on surfaceSurfaceBase { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on surfaceSurface1 { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on surfaceSurface2 { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on surfaceSurface3 { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on surfaceSurfaceFloating { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on surfaceSurface { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on surfaceSurfaceContainerLow { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on surfaceSurfaceContainer { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on surfaceSurfaceContainerHigh { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on surfaceSurfaceContainerHighest { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on surfaceSurfaceVariant { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on surfaceInverseSurface { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on surfaceInverseOnSurface { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on surfaceBase { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on surfaceCard { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on surfaceElevated { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on surfacePopover { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on glassOverlay { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on glassRimTop { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on shadowAmbient { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on textPrimary { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on textSecondary { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on textMuted { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on textDisabled { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on textOnPrimary { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on textOnSecondary { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on textOnSurfaceVariant { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on outlineDefault { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on outlineSubtle { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on outlineStrong { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on outlineFocus { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on stateSuccess { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on stateOnSuccess { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on stateSuccessContainer { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on stateOnSuccessContainer { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on stateWarning { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on stateOnWarning { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on stateWarningContainer { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on stateOnWarningContainer { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on stateDanger { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on stateOnDanger { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on stateDangerContainer { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on stateOnDangerContainer { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on stateInfo { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on stateOnInfo { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on stateInfoContainer { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on stateOnInfoContainer { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on stateHoverOverlay { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on statePressedOverlay { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on stateFocusOverlay { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on stateDisabledOverlay { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on accentPrimary { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on accentSecondary { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on accentTertiary { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on accentHover { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on accentPressed { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
+    Behavior on accentFocus { ColorAnimation { duration: root.colorTransitionMs; easing.type: Easing.InOutCubic } }
 
     /// Apply a named theme profile, updating all color properties.
     function applyProfile(name) {
+        // A locked wallpaper palette is the source of truth: Settings and
+        // daemon reconnect hydration must never clobber it. The user unlocks
+        // the palette explicitly when they want a static profile back.
+        if (runtimeThemeActive && lockedPalette && name !== "wallpaper-runtime") return false;
+        if (name === "wallpaper-runtime") return false;
         var p = Profiles.getProfile(name);
-        if (!p) return;
+        if (!p) return false;
 
         // tonals
         tonalBackground             = p.tonals.background;
@@ -491,14 +689,15 @@ QtObject {
         surfaceSurfaceContainerHigh = p.surfaces.surfaceContainerHigh;
         surfaceSurfaceContainerHighest = p.surfaces.surfaceContainerHighest;
         surfaceSurfaceVariant       = p.surfaces.surfaceVariant;
-        surfaceInverseSurface       = p.surfaces.inverseSurface;
-        surfaceInverseOnSurface     = p.surfaces.inverseOnSurface;
+        surfaceInverseSurface       = p.surfaces.inverseSurface || surfaceInverseSurface;
+        surfaceInverseOnSurface     = p.surfaces.inverseOnSurface || surfaceInverseOnSurface;
 
-        // neutral palette
-        tonalNeutral             = p.neutral ? (p.neutral.primary || tonalNeutral) : tonalNeutral;
-        tonalOnNeutral           = p.neutral ? (p.neutral.onPrimary || tonalOnNeutral) : tonalOnNeutral;
-        tonalNeutralContainer    = p.neutral ? (p.neutral.container || tonalNeutralContainer) : tonalNeutralContainer;
-        tonalOnNeutralContainer  = p.neutral ? (p.neutral.onContainer || tonalOnNeutralContainer) : tonalOnNeutralContainer;
+        // Semantic surface ladder derived from the profile's legacy ladder.
+        surfaceBase                 = surfaceSurfaceBase;
+        surfaceCard                 = surfaceSurfaceContainer;
+        surfaceElevated             = surfaceSurfaceContainerHigh;
+        surfacePopover              = surfaceSurfaceContainerHighest;
+        shadowAmbient               = "#66000000";
 
         // text
         textPrimary                 = p.text.primary;
@@ -545,20 +744,24 @@ QtObject {
         accentPressed              = p.accent ? (p.accent.pressed || accentPressed) : accentPressed;
         accentFocus                = p.accent ? (p.accent.focus || accentFocus) : accentFocus;
 
+        glassOverlay = withAlpha(surfaceBase, glassOverlayAlpha);
+        glassRimTop = withAlpha(textPrimary, 0.20);
+        runtimeThemeActive = false;
         currentProfile = name;
+        return true;
     }
 
     /// Apply a corner radius (in scaled pixels) atomically. Updates every
-    /// radius step that depends on the base radius so the visual output and
-    /// the displayed appearanceRadius label never diverge.
+    /// radius step that depends on the base radius (14/12/10 ladder) so the
+    /// visual output and the displayed appearanceRadius label never diverge.
     function applyRadius(px) {
         var clamped = Math.max(0, Math.min(36, Math.round(Number(px) || 0)));
         radiusNone = 0;
         radiusXs = 4;
-        radiusSm = 8;
-        radiusMd = clamped;
-        radiusLg = Math.min(clamped + 4, 28);
-        radiusXl = Math.min(clamped + 8, 36);
+        radiusSm = Math.max(0, clamped - 4);
+        radiusMd = Math.max(0, clamped - 2);
+        radiusLg = clamped;
+        radiusXl = Math.min(clamped + 10, 36);
         appearanceRadius = clamped;
     }
 }

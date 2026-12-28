@@ -17,10 +17,11 @@ FocusScope {
     Accessible.role: Accessible.Button
     Accessible.name: root.accessibleName
 
-    Rectangle { anchors.fill: parent; radius: Theme.Tokens.radiusPill; color: root.pressed ? Theme.Tokens.withAlpha(Theme.Tokens.statePressedOverlay, 0.16) : root.hovered ? Theme.Tokens.withAlpha(Theme.Tokens.stateHoverOverlay, 0.10) : Theme.Tokens.tonalPrimaryContainer; border.color: root.activeFocus ? Theme.Tokens.outlineFocus : "transparent"; border.width: root.activeFocus ? 2 : 0 }
+    Rectangle { anchors.fill: parent; radius: Theme.Tokens.radiusPill; color: root.pressed ? Theme.Tokens.withAlpha(Theme.Tokens.statePressedOverlay, 0.16) : root.hovered ? Theme.Tokens.withAlpha(Theme.Tokens.stateHoverOverlay, 0.10) : Theme.Tokens.tonalPrimaryContainer; border.color: "transparent"; border.width: 0 }
+    NoxFocusRing { cornerRadius: Theme.Tokens.radiusPill }
     Behavior on scale { NumberAnimation { duration: Theme.Tokens.durationShort; easing.type: Easing.OutCubic } }
     Text { id: label; anchors.centerIn: parent; text: root.text; color: Theme.Tokens.tonalOnPrimaryContainer; font.pixelSize: Theme.Tokens.typographyLabelLarge; font.family: Theme.Tokens.typographyFontFamily }
-    HoverHandler { onHoveredChanged: root.hovered = hovered }
+    HoverHandler { cursorShape: Qt.PointingHandCursor; onHoveredChanged: root.hovered = hovered }
     TapHandler {
         onPressedChanged: root.pressed = pressed
         onTapped: {

@@ -37,6 +37,13 @@ Local.BarStatusPill {
     occupied: root.isOccupied
     urgent: root.isUrgent
     railItem: true
+    // Springy morph on activation; the shared morph pill underneath animates
+    // position/width while this softens the scale transition.
+    scale: root.isActive ? 1.0 : 0.97
+    Behavior on scale {
+        enabled: !Theme.Tokens.reducedMotion
+        NumberAnimation { duration: Theme.Tokens.duration(Theme.Tokens.motionSurface); easing.type: Easing.OutBack; easing.overshoot: 1.2 }
+    }
     tooltipText: Presentation.tooltip(root.workspaceName, root.isActive, root.isOccupied,
                                       root.activeApp, root.activeTitle)
 

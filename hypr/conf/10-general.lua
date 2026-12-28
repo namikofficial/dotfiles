@@ -18,23 +18,77 @@ hl.config({
     rounding_power = 2,
     active_opacity = 1.0,
     inactive_opacity = 0.96,
-    dim_inactive = false,
-    dim_strength = 0.04,
+    dim_inactive = true,
+    dim_strength = 0.06,
+    dim_special = 0.18,
+    dim_around = 0.32,
     shadow = {
       enabled = true,
       range = 16,
       render_power = 2,
       color = "rgba(00000066)",
     },
+    -- 0.56 Matugen-synced Gradient Window Glow. The generated theme file
+    -- overrides active_border/inactive_border; 95-plugins derives the final
+    -- glow gradient from those border colors after 90-generated loads.
+    glow = {
+      enabled = true,
+      range = 18,
+      render_power = 3,
+      color = {
+        colors = { "rgba(52885155)", "rgba(638f9255)" },
+        angle = 45,
+      },
+      color_inactive = "rgba(02080322)",
+    },
+    -- 0.57 Blur Variants: frost (1) adds glassy surface detail without the
+    -- animated variants' continuous GPU cost.
     blur = {
       enabled = true,
-      size = 2,
+      variant = 1,
+      size = 4,
       passes = 2,
-      vibrancy = 0.24,
+      vibrancy = 0.26,
+      noise = 0.0117,
+      contrast = 0.8916,
+      brightness = 1.0,
+      popups = true,
+      new_optimizations = true,
     },
     motion_blur = {
-      enabled = true,
+      enabled = false,
       samples = 8,
+    },
+    -- Ultra-subtle 0.57 Window Wobble. 70-windowrules applies no_wobble to
+    -- tiled windows so only floating/PiP surfaces wobble.
+    wobble = {
+      enabled = true,
+      mesh = 12,
+      stiffness = 260,
+      damping = 16,
+      mass = 1,
+      intensity = 0.08,
+      value_epsilon = 0.25,
+      velocity_epsilon = 2,
+    },
+  },
+  group = {
+    groupbar = {
+      enabled = true,
+      disable_when_only = true,
+      gradients = true,
+      render_titles = true,
+      height = 24,
+      rounding = 8,
+      gaps_in = 3,
+      gaps_out = 6,
+      col = {
+        active = {
+          colors = { "rgba(528851cc)", "rgba(638f92cc)" },
+          angle = 45,
+        },
+        inactive = "rgba(4a3d4988)",
+      },
     },
   },
   dwindle = {
@@ -47,14 +101,47 @@ hl.config({
     new_on_active = "after",
     orientation = "left",
   },
+  scrolling = {
+    fullscreen_on_one_column = true,
+    column_width = 0.5,
+    focus_fit_method = 1,
+    follow_focus = 1,
+    follow_min_visible = 0.4,
+    explicit_column_widths = "0.333, 0.5, 0.667, 1.0",
+    direction = "right",
+    wrap_focus = true,
+    wrap_swapcol = true,
+  },
+  render = {
+    new_render_scheduling = true,
+  },
   misc = {
     force_default_wallpaper = -1,
     disable_hyprland_logo = true,
     disable_splash_rendering = true,
     vrr = 0,
   },
+  gestures = {
+    workspace_swipe_distance = 320,
+    workspace_swipe_touch = true,
+    workspace_swipe_invert = true,
+    workspace_swipe_cancel_ratio = 0.45,
+    workspace_swipe_create_new = false,
+    workspace_swipe_forever = false,
+    workspace_swipe_min_speed_to_force = 30,
+    workspace_swipe_direction_lock = true,
+    workspace_swipe_direction_lock_threshold = 10,
+    close_max_timeout = 350,
+    scrolling = {
+      move_snap_to_grid = true,
+      move_snap_cursor = false,
+    },
+  },
   cursor = {
     no_hardware_cursors = false,
+    warp_on_monitor_change = true,
+    warp_on_change_workspace = true,
+    warp_on_toggle_special = true,
   },
   input = {
     kb_layout = "us",
@@ -62,6 +149,9 @@ hl.config({
     sensitivity = 0,
     accel_profile = "adaptive",
     natural_scroll = false,
+    -- 0.57 focus-click swallowing: clicking an inactive window focuses it
+    -- without forwarding the click to the application.
+    swallow_focus_click = true,
     touchpad = {
       natural_scroll = true,
       tap_to_click = true,

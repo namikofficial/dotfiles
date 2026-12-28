@@ -34,8 +34,13 @@ FocusScope {
         anchors.centerIn: parent
         width: root.trackWidth; height: root.trackHeight
         radius: Math.round(root.trackHeight / 2)
-        color: root.pressed ? Theme.Tokens.withAlpha(Theme.Tokens.statePressedOverlay, 0.16) : root.checked ? Theme.Tokens.tonalPrimary : Theme.Tokens.surfaceSurfaceVariant
-        border.color: root.activeFocus ? Theme.Tokens.outlineFocus : Theme.Tokens.outlineDefault
+        // Off-state contrast: a brighter container fill plus an outlineStrong
+        // rim keeps the switch silhouette legible on every wallpaper.
+        color: root.pressed ? Theme.Tokens.withAlpha(Theme.Tokens.statePressedOverlay, 0.16)
+            : root.checked ? Theme.Tokens.tonalPrimary
+            : root.hovered ? Theme.Tokens.surfacePopover
+            : Theme.Tokens.surfaceSurfaceContainerHighest
+        border.color: root.activeFocus ? Theme.Tokens.outlineFocus : Theme.Tokens.outlineStrong
         border.width: root.activeFocus ? 2 : 1
         Behavior on color { ColorAnimation { duration: Theme.Tokens.durationShort } }
     }
@@ -44,11 +49,14 @@ FocusScope {
         anchors.verticalCenter: parent.verticalCenter
         width: root.knobSize; height: root.knobSize
         radius: Math.round(root.knobSize / 2)
-        color: root.checked ? Theme.Tokens.tonalOnPrimary : Theme.Tokens.textMuted
+        color: root.checked ? Theme.Tokens.tonalOnPrimary
+            : root.hovered ? Theme.Tokens.textPrimary : Theme.Tokens.textSecondary
+        Behavior on color { ColorAnimation { duration: Theme.Tokens.durationShort } }
         Behavior on x { NumberAnimation { duration: Theme.Tokens.durationShort; easing.type: Easing.OutCubic } }
     }
     Behavior on scale { NumberAnimation { duration: Theme.Tokens.durationShort; easing.type: Easing.OutCubic } }
-    HoverHandler { onHoveredChanged: root.hovered = hovered }
+    NoxFocusRing { cornerRadius: Theme.Tokens.radiusPill }
+    HoverHandler { cursorShape: Qt.PointingHandCursor; onHoveredChanged: root.hovered = hovered }
     TapHandler {
         onPressedChanged: root.pressed = pressed
         onTapped: {

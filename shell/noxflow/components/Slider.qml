@@ -91,10 +91,12 @@ FocusScope {
         Behavior on x { NumberAnimation { duration: Theme.Tokens.durationShort; easing.type: Easing.OutCubic } } // NOLINT: qmllint
     }
 
+    NoxFocusRing { cornerRadius: Theme.Tokens.radiusSm }
     MouseArea {
         // A read-only bar must not swallow clicks meant for the tile behind it.
         enabled: !root.readOnly
         anchors.fill: parent
+        cursorShape: Qt.PointingHandCursor
         onPressed: {
             root.forceActiveFocus();
             root.dragging = true;

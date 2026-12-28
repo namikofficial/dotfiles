@@ -24,6 +24,22 @@ Item {
 
     property bool showHistory: false
 
+    /// Copy an OTP to the Wayland clipboard and dismiss its notification.
+    function copyOtp(otp) {
+        var code = String(otp || "");
+        if (!/^[0-9]{4,8}$/.test(code)) return;
+        Quickshell.execDetached(["sh", "-c", "printf '%s' \"$1\" | wl-copy", "sh", code]);
+    }
+
+    /// Click-to-focus routing for long-cmd-notify: bring the terminal that
+    /// owns the long command back into focus on its workspace.
+    function focusLongCmdTerminal() {
+        Quickshell.execDetached(["sh", "-c",
+            "hyprctl dispatch focuswindow class:kitty >/dev/null 2>&1 "
+            + "|| hyprctl dispatch focuswindow class:foot >/dev/null 2>&1 "
+            + "|| hyprctl dispatch focuswindow class:Alacritty >/dev/null 2>&1 || true"]);
+    }
+
     readonly property var currentItems: root.showHistory
         ? (notifModel.history || [])
         : (notifModel.notifications || [])
@@ -53,8 +69,6 @@ Item {
     readonly property real headerHeight: headerRow.implicitHeight
     readonly property real controlsHeight: controlsRow.visible
         ? controlsRow.implicitHeight + Theme.Tokens.spacingMd : 0
-    readonly property real warningHeight: ingressWarning.visible
-        ? ingressWarning.implicitHeight + Theme.Tokens.spacingMd : 0
     readonly property real dividerHeight: dividerItem.implicitHeight + Theme.Tokens.spacingMd
     readonly property real bodyPreferredHeight: root.isEmpty
         ? Math.max(Theme.Tokens.scaled(140), emptyState.implicitHeight + Theme.Tokens.scaled(28))
@@ -64,7 +78,6 @@ Item {
         + headerHeight
         + Theme.Tokens.spacingMd
         + controlsHeight
-        + warningHeight
         + dividerHeight
         + bodyPreferredHeight
     )
@@ -147,12 +160,29 @@ Item {
                 visible: !notifModel.privacyRedacted
 
                 Rectangle {
+                    id: tabTrack
                     Layout.fillWidth: true
                     Layout.preferredHeight: Theme.Tokens.scaled(Theme.Tokens.heightChip)
                     radius: Theme.Tokens.radiusPill
                     color: Theme.Tokens.surfaceSurfaceContainer
                     border.color: Theme.Tokens.outlineSubtle
                     border.width: 1
+
+                    readonly property int tabInset: Theme.Tokens.scaled(3)
+                    readonly property int tabSpacing: Theme.Tokens.scaled(2)
+                    readonly property real tabWidth: Math.max(0, (width - tabInset * 2 - tabSpacing) / 2)
+
+                    Components.NoxMotion {
+                        anchors.fill: parent
+                        itemCount: 2
+                        activeIndex: root.showHistory ? 1 : 0
+                        itemWidth: tabTrack.tabWidth
+                        itemHeight: Math.max(0, tabTrack.height - tabTrack.tabInset * 2)
+                        itemSpacing: tabTrack.tabSpacing
+                        inset: tabTrack.tabInset
+                        pillColor: Theme.Tokens.tonalPrimaryContainer
+                        pillBorderColor: Theme.Tokens.tonalPrimary
+                    }
 
                     RowLayout {
                         anchors.fill: parent
@@ -166,9 +196,9 @@ Item {
                             activeFocusOnTab: true
                             Accessible.role: Accessible.Button
                             Accessible.name: "Active notifications tab"
-                            color: !root.showHistory ? Theme.Tokens.tonalPrimaryContainer : "transparent"
-                            border.color: !root.showHistory ? Theme.Tokens.tonalPrimary : (activeFocus ? Theme.Tokens.outlineFocus : "transparent")
-                            border.width: !root.showHistory || activeFocus ? 1 : 0
+                            color: "transparent"
+                            border.color: activeFocus ? Theme.Tokens.outlineFocus : "transparent"
+                            border.width: activeFocus ? 1 : 0
                             Text {
                                 anchors.centerIn: parent
                                 text: "Active (" + notifModel.notifications.length + ")"
@@ -190,9 +220,9 @@ Item {
                             activeFocusOnTab: true
                             Accessible.role: Accessible.Button
                             Accessible.name: "Notification history tab"
-                            color: root.showHistory ? Theme.Tokens.tonalPrimaryContainer : "transparent"
-                            border.color: root.showHistory ? Theme.Tokens.tonalPrimary : (activeFocus ? Theme.Tokens.outlineFocus : "transparent")
-                            border.width: root.showHistory || activeFocus ? 1 : 0
+                            color: "transparent"
+                            border.color: activeFocus ? Theme.Tokens.outlineFocus : "transparent"
+                            border.width: activeFocus ? 1 : 0
                             Text {
                                 anchors.centerIn: parent
                                 text: "History (" + notifModel.history.length + ")"
@@ -224,19 +254,6 @@ Item {
                         onToggled: notifModel.toggleDnd()
                     }
                 }
-            }
-
-            Text {
-                id: ingressWarning
-                Layout.fillWidth: true
-                // Quickshell owns the bus outright now that dunst is retired, so
-                // there is no "someone else owns this" state left to warn about.
-                // The text remains as a live assertion of that invariant.
-                visible: !root.showHistory && notifModel.ingressStatus !== "quickshell"
-                text: "Notifications are not owned by NoxFlow; the shell cannot track them."
-                color: Theme.Tokens.stateWarning
-                font.pixelSize: Theme.Tokens.typographyLabelSmall
-                wrapMode: Text.Wrap
             }
 
             Components.Divider {
@@ -367,7 +384,7 @@ Item {
 
                                     Text {
                                         visible: !root.showHistory
-                                        text: "Dismiss all"
+                                        text: "Dismiss app group"
                                         color: Theme.Tokens.tonalPrimary
                                         font.family: Theme.Tokens.typographyFontFamily
                                         font.pixelSize: Theme.Tokens.typographyLabelSmall
@@ -386,23 +403,61 @@ Item {
 
                                 Repeater {
                                     model: groupData.items
-                                    delegate: Components.NotificationItem {
+                                    delegate: Column {
+                                        id: noteWrap
                                         required property var modelData
-                                        notification: modelData
+                                        readonly property string otp: root.showHistory ? ""
+                                            : Grouping.extractOtp(modelData)
+                                        readonly property bool longCmd: !root.showHistory
+                                            && Grouping.isLongCmdNotification(modelData)
                                         width: groupCol.width
-                                        privacyRedacted: notifModel.privacyRedacted
-                                        isHistory: root.showHistory
-                                        onDismissed: root.showHistory
-                                            ? notifModel.removeFromHistory(modelData.id)
-                                            : root.bridge.dismiss(modelData.id)
-                                        onActionInvoked: function(notif, actionId) {
-                                            if (actionId === "dismiss") {
-                                                root.bridge.dismiss(notif.id);
-                                                return;
+                                        spacing: Theme.Tokens.spacingXs
+
+                                        Components.NotificationItem {
+                                            notification: noteWrap.modelData
+                                            width: noteWrap.width
+                                            privacyRedacted: notifModel.privacyRedacted
+                                            isHistory: root.showHistory
+                                            onDismissed: root.showHistory
+                                                ? notifModel.removeFromHistory(noteWrap.modelData.id)
+                                                : root.bridge.dismiss(noteWrap.modelData.id)
+                                            onActionInvoked: function(notif, actionId) {
+                                                if (actionId === "dismiss") {
+                                                    root.bridge.dismiss(notif.id);
+                                                    return;
+                                                }
+                                                // A real action goes to the sending
+                                                // application, not to the shell's store.
+                                                root.bridge.invoke(notif.id, actionId);
                                             }
-                                            // A real action goes to the sending
-                                            // application, not to the shell's store.
-                                            root.bridge.invoke(notif.id, actionId);
+                                        }
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            width: noteWrap.width
+                                            spacing: Theme.Tokens.spacingXs
+                                            visible: !notifModel.privacyRedacted
+                                                && (noteWrap.otp !== "" || noteWrap.longCmd)
+
+                                            Components.TextButton {
+                                                visible: noteWrap.otp !== ""
+                                                text: "Copy OTP " + noteWrap.otp
+                                                accessibleName: "Copy one-time code " + noteWrap.otp
+                                                onClicked: {
+                                                    root.copyOtp(noteWrap.otp);
+                                                    root.bridge.dismiss(noteWrap.modelData.id);
+                                                }
+                                            }
+                                            Components.TextButton {
+                                                visible: noteWrap.longCmd
+                                                text: "Focus Terminal"
+                                                accessibleName: "Focus the terminal running the long command"
+                                                onClicked: {
+                                                    root.focusLongCmdTerminal();
+                                                    root.close();
+                                                }
+                                            }
+                                            Item { Layout.fillWidth: true }
                                         }
                                     }
                                 }

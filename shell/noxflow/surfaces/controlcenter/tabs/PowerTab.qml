@@ -31,10 +31,16 @@ Flickable {
         Text { text: "Power & Battery"; color: Theme.Tokens.textSecondary; font.pixelSize: Theme.Tokens.typographyLabelLarge }
 
         // Battery
-        RowLayout {
-            Layout.fillWidth: true; spacing: Theme.Tokens.spacingMd
-            visible: host.battery.available
-            Text { text: host.battery.chargingState === "charging" ? "⚡" : host.battery.chargingState === "full" ? "🔋" : "🪫"; color: Theme.Tokens.tonalPrimary; font.pixelSize: Theme.Tokens.iconMd }
+            RowLayout {
+                Layout.fillWidth: true; spacing: Theme.Tokens.spacingMd
+                visible: host.battery.available
+                Text {
+                    text: host.battery.chargingState === "charging" ? "\uF1E6"
+                        : host.battery.critical ? "\uF244" : "\uF240"
+                    color: host.battery.critical ? Theme.Tokens.stateDanger : Theme.Tokens.tonalPrimary
+                    font.family: Theme.Tokens.iconFont
+                    font.pixelSize: Theme.Tokens.iconMd
+                }
             Item {
                 // The percentage is painted on top of the bar, so the bar is
                 // wrapped rather than replaced: a Slider cannot host the label.
@@ -75,12 +81,18 @@ Flickable {
                 border.width: host.power.activeProfile === modelData ? 1 : 0
                 Text {
                     anchors.centerIn: parent
-                    text: modelData === "power-saver" ? "🪫 Power Saver" : modelData === "balanced" ? "🔋 Balanced" : "⚡ Performance"
+                    text: modelData === "power-saver" ? "\uF032A  Power Saver"
+                        : modelData === "balanced" ? "\uF05D1  Balanced" : "\uF04C5  Performance"
                     color: host.power.activeProfile === modelData ? Theme.Tokens.tonalOnPrimaryContainer : Theme.Tokens.textSecondary
+                    font.family: Theme.Tokens.iconFont
                     font.pixelSize: Theme.Tokens.typographyBodySmall
                 }
                 TapHandler { onTapped: { if (host.noxd.connected) host.noxd.runAction({ power_profile_set: { profile: modelData } }) } }
             }
+        }
+
+        PowerConservationCard {
+            Layout.fillWidth: true
         }
     }
 }

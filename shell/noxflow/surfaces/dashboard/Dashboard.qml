@@ -40,6 +40,450 @@ PanelWindow {
 
     property Components.Command dashProcess: Components.Command { label: "Restart shell" }
 
+    // ── W2.6 AI Mission Control + Live Dev Resource Drawer ──
+    readonly property string dotfilesRoot: {
+        var configured = Quickshell.env("NOXFLOW_DOTFILES_ROOT") || "";
+        return configured !== "" ? configured
+            : (Quickshell.env("HOME") || "") + "/Documents/code/dotfiles";
+    }
+    readonly property string portsDocPath: root.dotfilesRoot + "/ai/system/PORTS.md"
+    property FileView portsFile: FileView {
+        path: root.portsDocPath
+        watchChanges: false
+        printErrors: false
+        onLoaded: root.portsMarkdown = portsFile.text() || ""
+        onLoadFailed: function(error) { root.portsMarkdown = "" }
+    }
+
+    property bool routerOnline: false
+    property string routerUnit: "unknown"
+    property string routerHealth: ""
+    property var routerLanes: []
+    property string routerError: ""
+    property bool routerSwitching: false
+    property string routerSwitchTarget: ""
+    property string routerSwitchMessage: ""
+    property var agentPanes: []
+
+    property var cpuHistory: []
+    property var ramHistory: []
+    property var vramHistory: []
+    property var wifiHistory: []
+    readonly property int historyLimit: 36
+    property var topProcesses: []
+    property var listeningPorts: []
+    property var listeningPids: ({})
+    property string portsMarkdown: ""
+    property var dockerContainers: []
+    property string devStatus: ""
+    property string devActionLabel: ""
+
+    readonly property var devPorts: {
+        var out = [];
+        var lines = String(root.portsMarkdown || "").split("\n");
+        var listening = {};
+        for (var i = 0; i < root.listeningPorts.length; i++)
+            listening[String(root.listeningPorts[i])] = true;
+        var pids = root.listeningPids || {};
+        var seen = {};
+        for (var j = 0; j < lines.length; j++) {
+            var line = lines[j];
+            if (line.indexOf("127.0.0.1:") < 0) continue;
+            var cells = line.split("|");
+            if (cells.length < 3) continue;
+            var service = String(cells[1] || "").replace(/`/g, "").replace(/\*\*/g, "").trim();
+            if (service === "" || service.toLowerCase() === "service") continue;
+            var bindCell = String(cells[2] || "");
+            var re = /:(\d{2,5})\b/g;
+            var match;
+            while ((match = re.exec(bindCell)) !== null) {
+                var port = parseInt(match[1], 10);
+                if (isNaN(port)) continue;
+                var key = String(port);
+                if (seen[key]) continue;
+                seen[key] = true;
+                if (listening[key] !== true) continue;
+                out.push({
+                    service: service,
+                    port: port,
+                    pid: pids[key] !== undefined ? pids[key] : -1
+                });
+            }
+        }
+        return out;
+    }
+
+    function appendSample(series, value) {
+        if (typeof value !== "number" || !isFinite(value)) return series;
+        var next = series.slice();
+        next.push(Math.max(0, Math.min(100, value)));
+        if (next.length > root.historyLimit) next.shift();
+        return next;
+    }
+
+    function sampleHistory() {
+        if (!root.systemTelemetryReadable) return;
+        root.cpuHistory = root.appendSample(root.cpuHistory, Number(root.systemModel.cpuUsage));
+        root.ramHistory = root.appendSample(root.ramHistory, Number(root.systemModel.memPercent));
+        if (root.systemModel.gpuAvailable && root.systemModel.gpuMemTotal > 0)
+            root.vramHistory = root.appendSample(root.vramHistory,
+                (Number(root.systemModel.gpuMemUsed) / Number(root.systemModel.gpuMemTotal)) * 100);
+        if (root.network && root.network.signalStrength !== null
+                && root.network.signalStrength !== undefined)
+            root.wifiHistory = root.appendSample(root.wifiHistory, Number(root.network.signalStrength));
+    }
+
+    function activateDashboard() {
+        if (root.systemModel) root.systemModel.gpuPollingEnabled = true;
+        root.refreshAll();
+    }
+
+    function deactivateDashboard() {
+        if (root.systemModel) root.systemModel.gpuPollingEnabled = false;
+    }
+
+    function refreshAll() {
+        root.probeRouter();
+        root.probePanes();
+        root.probeDev();
+        root.sampleHistory();
+    }
+
+    function probeRouter() {
+        if (!lifecycle.active || root.routerProbe.busy) return;
+        root.routerProbe.runShell(
+            "unit=$(systemctl --user is-active llama-router.service 2>/dev/null || true); "
+            + "health=$(curl -fsS --max-time 2 http://127.0.0.1:8080/health 2>/dev/null || true); "
+            + "models=$(curl -fsS --max-time 2 http://127.0.0.1:8080/models 2>/dev/null || true); "
+            + "printf 'UNIT=%s\\nHEALTH=%s\\nMODELS=%s\\n' \"$unit\" "
+            + "\"$(printf '%s' \"$health\" | tr '\\n' ' ')\" "
+            + "\"$(printf '%s' \"$models\" | tr '\\n' ' ')\"");
+    }
+
+    function applyRouterProbe(code) {
+        var text = code === 0 ? String(root.routerProbe.output || "") : "";
+        var unit = "";
+        var health = "";
+        var models = "";
+        var lines = text.split("\n");
+        for (var i = 0; i < lines.length; i++) {
+            var line = lines[i];
+            if (line.indexOf("UNIT=") === 0) unit = line.substring(5);
+            else if (line.indexOf("HEALTH=") === 0) health = line.substring(7);
+            else if (line.indexOf("MODELS=") === 0) models = line.substring(7);
+        }
+        root.routerUnit = unit !== "" ? unit : "inactive";
+        root.routerHealth = health;
+        root.routerOnline = root.routerUnit === "active" && health !== ""
+            && health.indexOf("\"error\"") < 0;
+        root.routerError = root.routerOnline ? ""
+            : (root.routerUnit === "active"
+                ? "llama-router service is active but its health endpoint is not ready"
+                : "llama-router.service is " + root.routerUnit);
+        var lanes = [];
+        if (models !== "") {
+            try {
+                var payload = JSON.parse(models);
+                var data = Array.isArray(payload) ? payload
+                    : (payload && Array.isArray(payload.data) ? payload.data : []);
+                for (var j = 0; j < data.length; j++) {
+                    var entry = data[j];
+                    if (!entry || typeof entry !== "object") continue;
+                    var id = String(entry.id || entry.model || entry.name || "");
+                    if (id === "") continue;
+                    var rawStatus = entry.status;
+                    var status = "";
+                    if (rawStatus && typeof rawStatus === "object")
+                        status = String(rawStatus.value || rawStatus.status || "");
+                    else if (rawStatus !== undefined && rawStatus !== null)
+                        status = String(rawStatus);
+                    if (status === "") status = entry.loaded === true ? "loaded" : "available";
+                    var lower = status.toLowerCase();
+                    var loaded = entry.loaded === true
+                        || lower === "loaded" || lower === "ready" || lower === "active"
+                        || lower.indexOf("loading") === 0;
+                    if (lower.indexOf("unloaded") >= 0) loaded = false;
+                    var meta = entry.meta && typeof entry.meta === "object" ? entry.meta : {};
+                    var ctx = Number(entry.context || entry.ctx || meta.n_ctx_train || meta.n_ctx || 0);
+                    lanes.push({
+                        id: id,
+                        status: status,
+                        active: loaded,
+                        ctx: isFinite(ctx) ? ctx : 0
+                    });
+                }
+                root.routerLanes = lanes;
+            } catch (error) {
+                root.routerLanes = [];
+                root.routerError = "llama-router /models response could not be parsed";
+            }
+        } else {
+            root.routerLanes = [];
+        }
+    }
+
+    function switchLane(lane) {
+        if (!lane || root.routerSwitching || root.routerSwitchCmd.busy) return;
+        var id = String(lane.id || "");
+        if (!/^[A-Za-z0-9_.:-]+$/.test(id)) {
+            root.routerSwitchMessage = "Invalid lane id";
+            return;
+        }
+        if (!root.routerOnline) {
+            root.routerSwitchMessage = "llama-router is offline";
+            return;
+        }
+        root.routerSwitchTarget = id;
+        root.routerSwitching = true;
+        root.routerSwitchMessage = "Switching to " + id + "…";
+        var body = JSON.stringify({
+            model: id,
+            messages: [{ role: "user", content: "ping" }],
+            max_tokens: 1,
+            stream: false
+        });
+        root.routerSwitchCmd.run([
+            "sh", "-c",
+            "curl -fsS --max-time 180 -H 'Content-Type: application/json' "
+                + "--data \"$1\" http://127.0.0.1:8080/v1/chat/completions >/dev/null",
+            "sh", body
+        ]);
+    }
+
+    function probePanes() {
+        if (!lifecycle.active || root.paneProbe.busy) return;
+        root.paneProbe.runShell(
+            "tmux list-panes -a -F '#{pane_id}|#{session_name}|#{window_name}|"
+            + "#{pane_current_command}|#{pane_title}' 2>/dev/null "
+            + "| awk -F'|' 'tolower($4) ~ /^(omp|opencode|cargo|pnpm|claude|codex|aider)$/ {print}'");
+    }
+
+    function applyPaneProbe(code) {
+        var text = code === 0 ? String(root.paneProbe.output || "") : "";
+        var rows = [];
+        var lines = text.split("\n");
+        for (var i = 0; i < lines.length; i++) {
+            var line = lines[i].trim();
+            if (line === "") continue;
+            var parts = line.split("|");
+            if (parts.length < 4) continue;
+            rows.push({
+                paneId: parts[0],
+                session: parts[1] || "",
+                window: parts[2] || "",
+                command: parts[3] || "",
+                title: parts.length > 4 ? parts.slice(4).join("|") : ""
+            });
+        }
+        root.agentPanes = rows;
+    }
+
+    function focusPane(pane) {
+        var target = String(pane && pane.paneId ? pane.paneId : "");
+        if (!/^%[0-9]+$/.test(target)) return;
+        Quickshell.execDetached(["sh", "-c",
+            "tmux switch-client -t \"$1\" >/dev/null 2>&1 "
+            + "|| tmux select-window -t \"$1\" >/dev/null 2>&1 || true; "
+            + "hyprctl dispatch focuswindow class:kitty >/dev/null 2>&1 "
+            + "|| hyprctl dispatch focuswindow class:foot >/dev/null 2>&1 || true",
+            "sh", target]);
+    }
+
+    function probeDev() {
+        root.probePorts();
+        root.probeProcesses();
+        root.probeDocker();
+    }
+
+    function probePorts() {
+        if (!lifecycle.active || root.portsProbe.busy) return;
+        root.portsProbe.runShell("lsof -iTCP -sTCP:LISTEN -nP 2>/dev/null || true");
+    }
+
+    function applyPortsProbe(code) {
+        var text = code === 0 ? String(root.portsProbe.output || "") : "";
+        var ports = [];
+        var pids = {};
+        var seen = {};
+        var lines = text.split("\n");
+        for (var i = 0; i < lines.length; i++) {
+            var line = lines[i];
+            if (line.trim() === "" || line.indexOf("COMMAND") === 0) continue;
+            var portMatch = line.match(/:(\d+)\s+\(LISTEN\)/);
+            if (!portMatch) continue;
+            var port = parseInt(portMatch[1], 10);
+            if (isNaN(port)) continue;
+            var key = String(port);
+            if (!seen[key]) {
+                seen[key] = true;
+                ports.push(port);
+            }
+            var pidMatch = line.match(/^\S+\s+(\d+)\s+/);
+            if (pidMatch) {
+                var pid = parseInt(pidMatch[1], 10);
+                if (!isNaN(pid) && pid > 0) pids[key] = pid;
+            }
+        }
+        root.listeningPorts = ports;
+        root.listeningPids = pids;
+    }
+
+    function probeProcesses() {
+        if (!lifecycle.active || root.processProbe.busy) return;
+        root.processProbe.runShell(
+            "ps -eo pid=,rss=,comm=,args= --sort=-rss 2>/dev/null | head -n 5");
+    }
+
+    function applyProcessProbe(code) {
+        var text = code === 0 ? String(root.processProbe.output || "") : "";
+        var rows = [];
+        var lines = text.split("\n");
+        for (var i = 0; i < lines.length; i++) {
+            var match = lines[i].match(/^\s*(\d+)\s+(\d+)\s+(\S+)\s*(.*)$/);
+            if (!match) continue;
+            var pid = parseInt(match[1], 10);
+            var rssKb = parseInt(match[2], 10);
+            if (isNaN(pid) || isNaN(rssKb)) continue;
+            rows.push({
+                pid: pid,
+                rssMb: Math.round(rssKb / 1024),
+                name: match[3],
+                args: (match[4] || "").trim()
+            });
+        }
+        root.topProcesses = rows;
+    }
+
+    function probeDocker() {
+        if (!lifecycle.active || root.dockerProbe.busy) return;
+        root.dockerProbe.runShell(
+            "command -v docker >/dev/null 2>&1 && "
+            + "docker ps --format '{{.Names}}|{{.Image}}|{{.Ports}}|{{.Status}}' "
+            + "2>/dev/null || true");
+    }
+
+    function applyDockerProbe(code) {
+        var text = code === 0 ? String(root.dockerProbe.output || "") : "";
+        var rows = [];
+        var lines = text.split("\n");
+        for (var i = 0; i < lines.length; i++) {
+            var line = lines[i].trim();
+            if (line === "") continue;
+            var parts = line.split("|");
+            if (parts.length < 4) continue;
+            var portsText = parts[2] || "";
+            var portMatch = portsText.match(/:(\d+)->/);
+            rows.push({
+                name: parts[0] || "",
+                image: parts[1] || "",
+                ports: portsText,
+                status: parts[3] || "",
+                port: portMatch ? parseInt(portMatch[1], 10) : -1
+            });
+        }
+        root.dockerContainers = rows;
+    }
+
+    function openPort(port) {
+        var n = parseInt(port, 10);
+        if (!isFinite(n) || n <= 0 || n > 65535) return;
+        Quickshell.execDetached(["xdg-open", "http://127.0.0.1:" + n]);
+    }
+
+    function killPid(pid) {
+        var n = parseInt(pid, 10);
+        if (!isFinite(n) || n <= 1 || root.killProcCmd.busy) return;
+        root.devActionLabel = "Process " + n;
+        root.killProcCmd.run(["kill", String(n)]);
+    }
+
+    function stopContainer(name) {
+        var clean = String(name || "");
+        if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(clean) || root.dockerStopCmd.busy) return;
+        root.devActionLabel = "Container " + clean;
+        root.dockerStopCmd.run(["docker", "stop", clean]);
+    }
+
+    property Components.Command routerProbe: Components.Command {
+        label: "llama-router probe"
+        onExited: function(code) { root.applyRouterProbe(code); }
+    }
+    property Components.Command routerSwitchCmd: Components.Command {
+        label: "Switch llama-router lane"
+        onExited: function(code) {
+            root.routerSwitching = false;
+            var target = root.routerSwitchTarget;
+            root.routerSwitchTarget = "";
+            root.routerSwitchMessage = code === 0
+                ? "Active lane: " + target
+                : root.routerSwitchCmd.failureText().substring(0, 200);
+            root.probeRouter();
+        }
+    }
+    property Components.Command paneProbe: Components.Command {
+        label: "Tmux agent panes"
+        onExited: function(code) { root.applyPaneProbe(code); }
+    }
+    property Components.Command portsProbe: Components.Command {
+        label: "Listening dev ports"
+        onExited: function(code) { root.applyPortsProbe(code); }
+    }
+    property Components.Command processProbe: Components.Command {
+        label: "Top memory processes"
+        onExited: function(code) { root.applyProcessProbe(code); }
+    }
+    property Components.Command dockerProbe: Components.Command {
+        label: "Docker containers"
+        onExited: function(code) { root.applyDockerProbe(code); }
+    }
+    property Components.Command killProcCmd: Components.Command {
+        label: "Stop process"
+        onExited: function(code) {
+            root.devStatus = code === 0
+                ? (root.devActionLabel || "Process") + " stopped"
+                : root.killProcCmd.failureText().substring(0, 180);
+            root.probeDev();
+        }
+    }
+    property Components.Command dockerStopCmd: Components.Command {
+        label: "Stop Docker container"
+        onExited: function(code) {
+            root.devStatus = code === 0
+                ? (root.devActionLabel || "Container") + " stopped"
+                : root.dockerStopCmd.failureText().substring(0, 180);
+            root.probeDocker();
+        }
+    }
+
+    Timer {
+        id: routerTimer
+        interval: 4000
+        repeat: true
+        running: lifecycle.active
+        onTriggered: root.probeRouter()
+    }
+    Timer {
+        id: paneTimer
+        interval: 4000
+        repeat: true
+        running: lifecycle.active
+        onTriggered: root.probePanes()
+    }
+    Timer {
+        id: devTimer
+        interval: 5000
+        repeat: true
+        running: lifecycle.active
+        onTriggered: root.probeDev()
+    }
+    Timer {
+        id: sparkTimer
+        interval: 1000
+        repeat: true
+        running: lifecycle.active
+        onTriggered: root.sampleHistory()
+    }
+
     anchors.top: true; anchors.bottom: true; anchors.left: true; anchors.right: true
     exclusiveZone: 0; aboveWindows: true; color: "transparent"
     visible: lifecycle.active
@@ -67,11 +511,16 @@ PanelWindow {
             root.now = new Date();
             calModel.today();
             if (calModel.events.length === 0) calModel.syncGCal();
+            root.activateDashboard();
         }
         function onClosed() {
+            root.deactivateDashboard();
             if (lifecycle.closeReason === "screenshot") root.requestCaptureAfterClose();
         }
     }
+
+    Component.onCompleted: if (lifecycle.active) root.activateDashboard()
+    Component.onDestruction: root.deactivateDashboard()
 
     // ── Focus + Escape ──
     FocusScope {
@@ -216,6 +665,208 @@ PanelWindow {
                 Components.IconButton {
                     iconText: "✕"; accessibleName: "Close dashboard"
                     onClicked: lifecycle.requestClose("closeButton")
+                }
+            }
+
+            // ── W2.6 AI Mission Control ──
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: missionControl.implicitHeight + Theme.Tokens.spacingLg * 2
+                radius: Theme.Tokens.radiusLg
+                color: Theme.Tokens.surfaceSurfaceContainer
+                border.color: Theme.Tokens.outlineSubtle
+                border.width: 1
+
+                ColumnLayout {
+                    id: missionControl
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: Theme.Tokens.spacingLg
+                    spacing: Theme.Tokens.spacingSm
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.Tokens.spacingSm
+
+                        Text {
+                            text: "󰚩"
+                            color: Theme.Tokens.tonalPrimary
+                            font.family: Theme.Tokens.iconFont
+                            font.pixelSize: Theme.Tokens.iconMd
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: "AI Mission Control"
+                            color: Theme.Tokens.textPrimary
+                            font.pixelSize: Theme.Tokens.typographyTitleMedium
+                            font.bold: true
+                        }
+                        Text {
+                            text: "llama-router · " + root.routerUnit
+                            color: root.routerOnline ? Theme.Tokens.stateSuccess : Theme.Tokens.stateWarning
+                            font.family: Theme.Tokens.typographyFontFamily
+                            font.pixelSize: Theme.Tokens.typographyLabelSmall
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.Tokens.spacingSm
+
+                        Text {
+                            text: "VRAM"
+                            color: Theme.Tokens.textSecondary
+                            font.family: Theme.Tokens.typographyFontFamily
+                            font.pixelSize: Theme.Tokens.typographyLabelSmall
+                        }
+                        Components.Slider {
+                            Layout.fillWidth: true
+                            readOnly: true
+                            accessibleName: "GPU VRAM usage"
+                            value: root.systemTelemetryReadable && systemModel.gpuAvailable
+                                && systemModel.gpuMemTotal > 0
+                                ? Math.min(1, systemModel.gpuMemUsed / systemModel.gpuMemTotal) : 0
+                            fillColor: root.systemTelemetryReadable && systemModel.gpuAvailable
+                                && systemModel.gpuMemTotal > 0
+                                && (systemModel.gpuMemUsed / systemModel.gpuMemTotal) > 0.9
+                                ? Theme.Tokens.stateDanger : Theme.Tokens.tonalPrimary
+                        }
+                        Text {
+                            text: root.systemTelemetryReadable && systemModel.gpuAvailable
+                                && systemModel.gpuMemTotal > 0
+                                ? (systemModel.gpuMemUsed / 1024).toFixed(1) + " / "
+                                    + (systemModel.gpuMemTotal / 1024).toFixed(1) + " GB"
+                                : "VRAM unavailable"
+                            color: Theme.Tokens.textSecondary
+                            font.family: Theme.Tokens.typographyFontFamily
+                            font.pixelSize: Theme.Tokens.typographyLabelSmall
+                        }
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: root.routerError !== "" ? root.routerError
+                            : root.routerSwitchMessage !== "" ? root.routerSwitchMessage
+                            : "llama-router health: "
+                                + (root.routerHealth !== "" ? root.routerHealth : "unavailable")
+                        color: root.routerError !== "" ? Theme.Tokens.stateWarning : Theme.Tokens.textMuted
+                        font.family: Theme.Tokens.typographyFontFamily
+                        font.pixelSize: Theme.Tokens.typographyLabelSmall
+                        elide: Text.ElideRight
+                    }
+
+                    Text {
+                        text: "Model lanes"
+                        color: Theme.Tokens.textSecondary
+                        font.family: Theme.Tokens.typographyFontFamily
+                        font.pixelSize: Theme.Tokens.typographyLabelSmall
+                        font.bold: true
+                    }
+
+                    Text {
+                        visible: root.routerLanes.length === 0
+                        text: root.routerOnline ? "No model lanes reported by llama-router."
+                            : "Start llama-router to expose local lanes."
+                        color: Theme.Tokens.textMuted
+                        font.family: Theme.Tokens.typographyFontFamily
+                        font.pixelSize: Theme.Tokens.typographyBodySmall
+                        Layout.fillWidth: true
+                    }
+
+                    Repeater {
+                        model: root.routerLanes
+                        delegate: RowLayout {
+                            id: laneRow
+                            required property var modelData
+                            Layout.fillWidth: true
+                            spacing: Theme.Tokens.spacingSm
+
+                            Rectangle {
+                                Layout.alignment: Qt.AlignVCenter
+                                width: Theme.Tokens.scaled(8)
+                                height: Theme.Tokens.scaled(8)
+                                radius: width / 2
+                                color: laneRow.modelData.active === true
+                                    ? Theme.Tokens.stateSuccess : Theme.Tokens.textMuted
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: laneRow.modelData.id
+                                color: Theme.Tokens.textPrimary
+                                font.family: Theme.Tokens.typographyFontFamily
+                                font.pixelSize: Theme.Tokens.typographyBodySmall
+                                elide: Text.ElideRight
+                            }
+                            Text {
+                                text: laneRow.modelData.status
+                                color: laneRow.modelData.active === true
+                                    ? Theme.Tokens.stateSuccess : Theme.Tokens.textMuted
+                                font.family: Theme.Tokens.typographyFontFamily
+                                font.pixelSize: Theme.Tokens.typographyLabelSmall
+                            }
+                            Components.TextButton {
+                                text: laneRow.modelData.active === true ? "Active"
+                                    : root.routerSwitching && root.routerSwitchTarget === laneRow.modelData.id
+                                        ? "Switching…" : "Switch"
+                                accessibleName: "Switch llama-router lane to " + laneRow.modelData.id
+                                enabled: root.routerOnline && !root.routerSwitching
+                                    && !root.routerSwitchCmd.busy
+                                    && laneRow.modelData.active !== true
+                                onClicked: root.switchLane(laneRow.modelData)
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: "Active agent Tmux panes"
+                        color: Theme.Tokens.textSecondary
+                        font.family: Theme.Tokens.typographyFontFamily
+                        font.pixelSize: Theme.Tokens.typographyLabelSmall
+                        font.bold: true
+                    }
+
+                    Text {
+                        visible: root.agentPanes.length === 0
+                        text: "No omp / opencode / cargo / pnpm panes running."
+                        color: Theme.Tokens.textMuted
+                        font.family: Theme.Tokens.typographyFontFamily
+                        font.pixelSize: Theme.Tokens.typographyBodySmall
+                        Layout.fillWidth: true
+                    }
+
+                    Repeater {
+                        model: root.agentPanes
+                        delegate: RowLayout {
+                            id: paneRow
+                            required property var modelData
+                            Layout.fillWidth: true
+                            spacing: Theme.Tokens.spacingSm
+
+                            Text {
+                                text: "\uF0AD"
+                                color: Theme.Tokens.tonalPrimary
+                                font.family: Theme.Tokens.iconFont
+                                font.pixelSize: Theme.Tokens.iconXs
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: paneRow.modelData.session + ":" + paneRow.modelData.window
+                                    + " · " + paneRow.modelData.command
+                                    + (paneRow.modelData.title !== ""
+                                        ? " — " + paneRow.modelData.title : "")
+                                color: Theme.Tokens.textPrimary
+                                font.family: Theme.Tokens.typographyFontFamily
+                                font.pixelSize: Theme.Tokens.typographyBodySmall
+                                elide: Text.ElideRight
+                            }
+                            Components.TextButton {
+                                text: "Jump"
+                                accessibleName: "Jump to Tmux pane " + paneRow.modelData.paneId
+                                onClicked: root.focusPane(paneRow.modelData)
+                            }
+                        }
+                    }
                 }
             }
 
@@ -591,6 +1242,354 @@ PanelWindow {
                                 lifecycle.requestClose("systemSettings")
                                 if (shellRoot && typeof shellRoot.openSettings === "function")
                                     shellRoot.openSettings();
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── W2.6 Live Dev Resource Drawer ──
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: devDrawer.implicitHeight + Theme.Tokens.spacingLg * 2
+                radius: Theme.Tokens.radiusLg
+                color: Theme.Tokens.surfaceSurfaceContainer
+                border.color: Theme.Tokens.outlineSubtle
+                border.width: 1
+
+                ColumnLayout {
+                    id: devDrawer
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: Theme.Tokens.spacingLg
+                    spacing: Theme.Tokens.spacingSm
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.Tokens.spacingSm
+
+                        Text {
+                            text: "\uF0E4"
+                            color: Theme.Tokens.tonalPrimary
+                            font.family: Theme.Tokens.iconFont
+                            font.pixelSize: Theme.Tokens.iconMd
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: "Live Dev Resources"
+                            color: Theme.Tokens.textPrimary
+                            font.pixelSize: Theme.Tokens.typographyTitleMedium
+                            font.bold: true
+                        }
+                        Text {
+                            visible: root.devStatus !== ""
+                            text: root.devStatus
+                            color: Theme.Tokens.stateWarning
+                            font.family: Theme.Tokens.typographyFontFamily
+                            font.pixelSize: Theme.Tokens.typographyLabelSmall
+                            elide: Text.ElideRight
+                            Layout.maximumWidth: Theme.Tokens.scaled(220)
+                        }
+                        Components.IconButton {
+                            iconText: "\uF021"
+                            accessibleName: "Refresh dev resources"
+                            enabled: !root.portsProbe.busy && !root.processProbe.busy
+                                && !root.dockerProbe.busy
+                            onClicked: root.probeDev()
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.Tokens.spacingMd
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "CPU"
+                                    color: Theme.Tokens.textSecondary
+                                    font.family: Theme.Tokens.typographyFontFamily
+                                    font.pixelSize: Theme.Tokens.typographyLabelSmall
+                                }
+                                Text {
+                                    text: root.systemTelemetryReadable
+                                        ? Math.round(systemModel.cpuUsage) + "%" : "--"
+                                    color: Theme.Tokens.textPrimary
+                                    font.family: Theme.Tokens.typographyFontFamily
+                                    font.pixelSize: Theme.Tokens.typographyLabelSmall
+                                    font.bold: true
+                                }
+                            }
+                            Sparkline {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: Theme.Tokens.scaled(26)
+                                values: root.cpuHistory
+                                lineColor: Theme.Tokens.tonalPrimary
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "RAM"
+                                    color: Theme.Tokens.textSecondary
+                                    font.family: Theme.Tokens.typographyFontFamily
+                                    font.pixelSize: Theme.Tokens.typographyLabelSmall
+                                }
+                                Text {
+                                    text: root.systemTelemetryReadable
+                                        ? Math.round(systemModel.memPercent) + "%" : "--"
+                                    color: Theme.Tokens.textPrimary
+                                    font.family: Theme.Tokens.typographyFontFamily
+                                    font.pixelSize: Theme.Tokens.typographyLabelSmall
+                                    font.bold: true
+                                }
+                            }
+                            Sparkline {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: Theme.Tokens.scaled(26)
+                                values: root.ramHistory
+                                lineColor: Theme.Tokens.tonalTertiary
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "VRAM"
+                                    color: Theme.Tokens.textSecondary
+                                    font.family: Theme.Tokens.typographyFontFamily
+                                    font.pixelSize: Theme.Tokens.typographyLabelSmall
+                                }
+                                Text {
+                                    text: root.systemTelemetryReadable && systemModel.gpuAvailable
+                                        && systemModel.gpuMemTotal > 0
+                                        ? Math.round((systemModel.gpuMemUsed / systemModel.gpuMemTotal) * 100) + "%"
+                                        : "--"
+                                    color: Theme.Tokens.textPrimary
+                                    font.family: Theme.Tokens.typographyFontFamily
+                                    font.pixelSize: Theme.Tokens.typographyLabelSmall
+                                    font.bold: true
+                                }
+                            }
+                            Sparkline {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: Theme.Tokens.scaled(26)
+                                values: root.vramHistory
+                                lineColor: Theme.Tokens.tonalSecondary
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "Wi-Fi"
+                                    color: Theme.Tokens.textSecondary
+                                    font.family: Theme.Tokens.typographyFontFamily
+                                    font.pixelSize: Theme.Tokens.typographyLabelSmall
+                                }
+                                Text {
+                                    text: root.network && root.network.signalStrength !== null
+                                        && root.network.signalStrength !== undefined
+                                        ? Math.round(root.network.signalStrength) + "%" : "--"
+                                    color: Theme.Tokens.textPrimary
+                                    font.family: Theme.Tokens.typographyFontFamily
+                                    font.pixelSize: Theme.Tokens.typographyLabelSmall
+                                    font.bold: true
+                                }
+                            }
+                            Sparkline {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: Theme.Tokens.scaled(26)
+                                values: root.wifiHistory
+                                lineColor: Theme.Tokens.stateSuccess
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: "Top memory hogs"
+                        color: Theme.Tokens.textSecondary
+                        font.family: Theme.Tokens.typographyFontFamily
+                        font.pixelSize: Theme.Tokens.typographyLabelSmall
+                        font.bold: true
+                    }
+
+                    Text {
+                        visible: root.topProcesses.length === 0
+                        text: "No process data yet."
+                        color: Theme.Tokens.textMuted
+                        font.family: Theme.Tokens.typographyFontFamily
+                        font.pixelSize: Theme.Tokens.typographyBodySmall
+                        Layout.fillWidth: true
+                    }
+
+                    Repeater {
+                        model: root.topProcesses
+                        delegate: RowLayout {
+                            id: processRow
+                            required property var modelData
+                            Layout.fillWidth: true
+                            spacing: Theme.Tokens.spacingSm
+
+                            Text {
+                                Layout.preferredWidth: Theme.Tokens.scaled(110)
+                                text: processRow.modelData.name
+                                color: Theme.Tokens.textPrimary
+                                font.family: Theme.Tokens.typographyFontFamily
+                                font.pixelSize: Theme.Tokens.typographyBodySmall
+                                elide: Text.ElideRight
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: processRow.modelData.args
+                                color: Theme.Tokens.textMuted
+                                font.family: Theme.Tokens.typographyFontFamily
+                                font.pixelSize: Theme.Tokens.typographyLabelSmall
+                                elide: Text.ElideRight
+                            }
+                            Text {
+                                text: processRow.modelData.rssMb + " MB"
+                                color: Theme.Tokens.textSecondary
+                                font.family: Theme.Tokens.typographyFontFamily
+                                font.pixelSize: Theme.Tokens.typographyLabelSmall
+                            }
+                            Components.TextButton {
+                                text: "Kill"
+                                accessibleName: "Kill process " + processRow.modelData.pid
+                                enabled: processRow.modelData.pid > 1 && !root.killProcCmd.busy
+                                onClicked: root.killPid(processRow.modelData.pid)
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: "Active dev ports (PORTS.md)"
+                        color: Theme.Tokens.textSecondary
+                        font.family: Theme.Tokens.typographyFontFamily
+                        font.pixelSize: Theme.Tokens.typographyLabelSmall
+                        font.bold: true
+                    }
+
+                    Text {
+                        visible: root.devPorts.length === 0
+                        text: "No PORTS.md services are listening."
+                        color: Theme.Tokens.textMuted
+                        font.family: Theme.Tokens.typographyFontFamily
+                        font.pixelSize: Theme.Tokens.typographyBodySmall
+                        Layout.fillWidth: true
+                    }
+
+                    Repeater {
+                        model: root.devPorts
+                        delegate: RowLayout {
+                            id: portRow
+                            required property var modelData
+                            Layout.fillWidth: true
+                            spacing: Theme.Tokens.spacingSm
+
+                            Text {
+                                text: "\uF0AC"
+                                color: Theme.Tokens.stateSuccess
+                                font.family: Theme.Tokens.iconFont
+                                font.pixelSize: Theme.Tokens.iconXs
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: portRow.modelData.service + " · 127.0.0.1:"
+                                    + portRow.modelData.port
+                                color: Theme.Tokens.textPrimary
+                                font.family: Theme.Tokens.typographyFontFamily
+                                font.pixelSize: Theme.Tokens.typographyBodySmall
+                                elide: Text.ElideRight
+                            }
+                            Components.TextButton {
+                                text: "Open"
+                                accessibleName: "Open " + portRow.modelData.service
+                                    + " on port " + portRow.modelData.port
+                                onClicked: root.openPort(portRow.modelData.port)
+                            }
+                            Components.TextButton {
+                                visible: portRow.modelData.pid > 1
+                                text: "Stop"
+                                accessibleName: "Stop " + portRow.modelData.service
+                                    + " on port " + portRow.modelData.port
+                                enabled: portRow.modelData.pid > 1 && !root.killProcCmd.busy
+                                onClicked: root.killPid(portRow.modelData.pid)
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: "Docker containers"
+                        color: Theme.Tokens.textSecondary
+                        font.family: Theme.Tokens.typographyFontFamily
+                        font.pixelSize: Theme.Tokens.typographyLabelSmall
+                        font.bold: true
+                    }
+
+                    Text {
+                        visible: root.dockerContainers.length === 0
+                        text: "No running Docker containers."
+                        color: Theme.Tokens.textMuted
+                        font.family: Theme.Tokens.typographyFontFamily
+                        font.pixelSize: Theme.Tokens.typographyBodySmall
+                        Layout.fillWidth: true
+                    }
+
+                    Repeater {
+                        model: root.dockerContainers
+                        delegate: RowLayout {
+                            id: containerRow
+                            required property var modelData
+                            Layout.fillWidth: true
+                            spacing: Theme.Tokens.spacingSm
+
+                            Text {
+                                text: "󰡨"
+                                color: Theme.Tokens.stateInfo
+                                font.family: Theme.Tokens.iconFont
+                                font.pixelSize: Theme.Tokens.iconXs
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: containerRow.modelData.name + " · "
+                                    + containerRow.modelData.status
+                                    + (containerRow.modelData.ports !== ""
+                                        ? " · " + containerRow.modelData.ports : "")
+                                color: Theme.Tokens.textPrimary
+                                font.family: Theme.Tokens.typographyFontFamily
+                                font.pixelSize: Theme.Tokens.typographyBodySmall
+                                elide: Text.ElideRight
+                            }
+                            Components.TextButton {
+                                text: "Open"
+                                accessibleName: "Open container " + containerRow.modelData.name
+                                enabled: containerRow.modelData.port > 0
+                                onClicked: root.openPort(containerRow.modelData.port)
+                            }
+                            Components.TextButton {
+                                text: "Stop"
+                                accessibleName: "Stop container " + containerRow.modelData.name
+                                enabled: !root.dockerStopCmd.busy
+                                onClicked: root.stopContainer(containerRow.modelData.name)
                             }
                         }
                     }

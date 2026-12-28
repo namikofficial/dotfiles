@@ -68,4 +68,5 @@ Local.IslandCard {
     onOpenClicked: card.root.openPanelFromIsland()
     onCloseClicked: card.root.dashboardClosed()
     onContextClicked: function (panel) { card.root.openPanelForKind(panel) }
+    onAgentJumpRequested: card.root.jumpToAgent()
 }

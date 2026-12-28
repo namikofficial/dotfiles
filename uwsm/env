@@ -2,6 +2,10 @@
 
 # Session-wide desktop environment variables that should be available before
 # Hyprland launches. Keep HYPR*/AQ_* values in uwsm/env-hyprland instead.
+export XDG_SESSION_TYPE=wayland
+export XDG_SESSION_DESKTOP=Hyprland
+export XDG_CURRENT_DESKTOP=Hyprland
+export GDK_BACKEND=wayland,x11
 export MOZ_ENABLE_WAYLAND=1
 export QT_QPA_PLATFORM='wayland;xcb'
 export SDL_VIDEODRIVER=wayland

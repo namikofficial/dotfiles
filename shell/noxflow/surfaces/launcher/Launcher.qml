@@ -10,6 +10,7 @@ import "../../theme" as Theme
 import "../../config" as Config
 import "../../components" as Components
 import "../../CommandHistory.js" as CommandHistory
+import "../atlas/KeybindParser.js" as KeybindParser
 
 Item {
     id: root
@@ -45,6 +46,11 @@ Item {
 
     property int activeMode: 0
     property string searchText: ""
+    // Prefix modes: all, commands (>), projects (@), tmux (#), tabs (/),
+    // timer (!timer), calc (=), icons (:), keybinds (?) and ai (??).
+    property string activePrefix: "all"
+    property string activeQuery: ""
+    property string modeNotice: ""
     property var filteredResults: []
     property int selectedIndex: 0
     readonly property var selectedResult: selectedIndex >= 0 && selectedIndex < filteredResults.length
@@ -57,6 +63,18 @@ Item {
     property bool historyReady: false
     property bool historyWriteAgain: false
     property string pendingHistoryKey: ""
+    // Context-aware mode caches (recent screenshots, tmux sessions, Chrome
+    // tabs reported by nox-browser-bridge, and parsed keybinds).
+    property var screenshotCache: []
+    property bool screenshotScanStarted: false
+    property var tmuxSessions: []
+    property bool tmuxScanStarted: false
+    property var chromeTabCache: []
+    property bool chromeTabsScanStarted: false
+    property string chromeTabsError: ""
+    property var keybindCache: []
+    property bool keybindScanStarted: false
+    property string keybindError: ""
     readonly property string launcherHistoryPath: {
         var stateHome = Quickshell.env("XDG_STATE_HOME") || ""
         if (stateHome === "") stateHome = (Quickshell.env("HOME") || "") + "/.local/state"
@@ -118,9 +136,23 @@ Item {
             }
         }
     }
+    property string pendingCopyText: ""
+    property Components.Command copyTextProcess: Components.Command {
+        label: "Copy text"
+        stdinEnabled: true
+        onExited: function(exitCode) {
+            root.launchBusy = false
+            if (exitCode === 0) lifecycle.requestClose("action")
+            else {
+                root.launchError = root.copyTextProcess.failureText()
+                searchField.forceActiveFocus()
+            }
+        }
+    }
 
     // AI state lives in the shared AiClient; see the adapter below.
     readonly property bool reducedMotion: Theme.Tokens.reducedMotion
+    Components.NoxMotion { id: motion; visible: false }
 
     readonly property var nerdMap: ({
         "firefox":"\uF269","chromium":"\uF268","google-chrome":"\uF268","kitty":"\uF120",
@@ -143,7 +175,11 @@ Item {
         target: lifecycle
         function onOpened() {
             resetAi(); launchError = ""; searchText = ""; searchField.text = "";
-            activeMode = 0; filteredResults = []; selectedIndex = 0; scanStarted = false;
+            activeMode = 0; activePrefix = "all"; activeQuery = ""; modeNotice = "";
+            filteredResults = []; selectedIndex = 0; scanStarted = false;
+            screenshotScanStarted = false; tmuxScanStarted = false;
+            chromeTabsScanStarted = false; keybindScanStarted = false;
+            chromeTabsError = ""; keybindError = "";
             filterResults();
             // The layer-shell window becomes keyboard-interactive in the same
             // frame as this lifecycle signal. Defer focus once so the actual
@@ -197,13 +233,14 @@ Item {
             // Search
             Components.TextField { id: searchField; Layout.fillWidth: true; label: ""; showClearButton: true
                 focus: lifecycle.active
-                placeholderText: root.activeMode === 5 ? "Ask anything\u2026" : "Search your desktop · ? to ask AI"
+                placeholderText: root.placeholderFor(root.parsePrefix(root.searchText).prefix)
                 onTextChanged: {
                     root.searchText = text
-                    var ask = text.trim().charAt(0) === "?"
-                    if (ask) {
+                    root.modeNotice = ""
+                    var parsed = root.parsePrefix(text)
+                    if (parsed.mode === 5) {
                         root.activeMode = 5
-                        root.aiQuery = text.trim().slice(1).trim()
+                        root.aiQuery = parsed.query
                         root.triggerAiQuery()
                     } else {
                         if (root.activeMode === 5) root.resetAi()
@@ -220,11 +257,7 @@ Item {
             }
             Text {
                 Layout.fillWidth: true
-                text: root.activeMode === 5
-                    ? (root.aiAvailable ? "Ask NoxFlow · type a question" : "AI is not configured")
-                    : root.searchText.trim() === "" && root.hasRecentResults()
-                        ? "Recent commands first   ·   Apps   ·   Windows   ·   Projects   ·   Actions"
-                        : "Apps   ·   Windows   ·   Projects   ·   Actions   ·   Calculations"
+                text: root.modeHintText()
                 color: Theme.Tokens.textMuted
                 font.pixelSize: Theme.Tokens.typographyLabelMedium
                 elide: Text.ElideRight
@@ -232,11 +265,11 @@ Item {
             Components.Divider { Layout.fillWidth: true }
             RowLayout {
                 Layout.fillWidth: true
-                visible: root.launchBusy || root.scanBusy || root.projectScanBusy || root.launchError !== "" || root.scanError !== "" || root.projectScanError !== ""
+                visible: root.launchBusy || root.scanBusy || root.projectScanBusy || root.launchError !== "" || root.scanError !== "" || root.projectScanError !== "" || root.modeNotice !== ""
                 spacing: Theme.Tokens.spacingSm
                 Text {
                     Layout.fillWidth: true
-                    text: root.launchBusy ? "Opening " + root.launchTarget + "\u2026" : root.scanBusy ? "Loading applications\u2026" : root.projectScanBusy ? "Loading project contexts\u2026" : (root.launchError || root.scanError || root.projectScanError)
+                    text: root.launchBusy ? "Opening " + root.launchTarget + "\u2026" : root.scanBusy ? "Loading applications\u2026" : root.projectScanBusy ? "Loading project contexts\u2026" : (root.launchError || root.scanError || root.projectScanError || root.modeNotice)
                     color: root.launchBusy || root.scanBusy || root.projectScanBusy ? Theme.Tokens.textMuted : Theme.Tokens.stateDanger
                     font.pixelSize: Theme.Tokens.typographyLabelSmall
                     wrapMode: Text.WordWrap
@@ -276,11 +309,10 @@ Item {
                 // Empty
                 Text { anchors.centerIn: parent
                     text: root.activeMode === 5 ? "Ask anything\u2026"
-                        : root.projectScanStarted && !root.projectScanBusy
+                        : root.activePrefix === "projects" && root.projectScanStarted && !root.projectScanBusy
                             && root.projectScanError === "" && root.projectCache.length === 0
-                            && /(project|session)/i.test(root.searchText)
                             ? "No project contexts are registered in Workbench"
-                        : root.searchText !== "" ? "No matching actions"
+                        : root.activeQuery !== "" ? "No matching actions"
                         : "Start typing to search"
                     color: Theme.Tokens.textMuted; font.pixelSize: Theme.Tokens.typographyBodyMedium
                     visible: root.filteredResults.length === 0 && !(root.activeMode === 5 && (root.aiResponse !== "" || root.aiLoading)) }
@@ -294,10 +326,29 @@ Item {
                     model: root.filteredResults; currentIndex: root.selectedIndex
                     spacing: Theme.Tokens.spacingXs; visible: !(root.activeMode === 5 && (root.aiResponse !== "" || root.aiLoading))
                     delegate: Item {
+                        id: resultDelegate
                         required property int index; required property var modelData
                         width: parent ? parent.width : 0; height: Theme.Tokens.scaled(56)
                         property bool ho: false; property bool pr: false
                         readonly property bool cur: index === root.selectedIndex
+                        // Contract A: 15ms/item staggered list entrance.
+                        opacity: root.reducedMotion ? 1 : 0
+                        Component.onCompleted: if (!root.reducedMotion) enterDelay.start()
+                        Timer {
+                            id: enterDelay
+                            interval: motion.delayFor(resultDelegate.index)
+                            repeat: false
+                            onTriggered: enterFade.start()
+                        }
+                        NumberAnimation {
+                            id: enterFade
+                            target: resultDelegate
+                            property: "opacity"
+                            from: 0
+                            to: 1
+                            duration: motion.enterDuration
+                            easing.type: Easing.OutCubic
+                        }
                         Rectangle { anchors.fill: parent; radius: Theme.Tokens.radiusSm; color: cur ? Theme.Tokens.tonalPrimaryContainer : ho ? Theme.Tokens.surfaceSurfaceContainerHigh : "transparent" }
                         Rectangle { visible: cur; anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; width: Theme.Tokens.scaled(3); height: Theme.Tokens.scaled(28); radius: width / 2; color: Theme.Tokens.tonalPrimary }
                         RowLayout { anchors.fill: parent; anchors.margins: Theme.Tokens.spacingSm; spacing: Theme.Tokens.spacingMd
@@ -433,7 +484,7 @@ Item {
     readonly property string aiErrorDetail: aiClient ? aiClient.errorDetail : ""
 
     function triggerAiQuery() {
-        aiQuery = searchText.trim().replace(/^\?\s*/, "");
+        aiQuery = searchText.trim().replace(/^\?\?\s*/, "");
         if (!aiClient) return
         if (aiQuery === "") aiClient.reset()
         else aiClient.query(aiQuery)
@@ -459,7 +510,7 @@ Item {
             root.scanBusy = false
             if (exitCode === 0 && root.desktopScanner.output) { root.parseDesktopFiles(root.desktopScanner.output); root.scanFailed = false; }
             else if (exitCode !== 0) { root.scanError = root.desktopScanner.failureText(); root.scanFailed = true; }
-            else { root.scanError = "No applications were discovered"; root.scanFailed = true; }""
+            else { root.scanError = "No applications were discovered"; root.scanFailed = true; }
             root.filterResults()
         }
     }
@@ -488,15 +539,498 @@ Item {
     function scanDesktopFiles() {
         if (desktopScanner.running) return;
         scanStarted = true; scanFailed = false;
-        desktopScanner.run([Quickshell.env("HOME") + "/.config/hypr/scripts/launcher.sh", "--list-json"]);
+        if (!desktopScanner.run([Quickshell.env("HOME") + "/.config/hypr/scripts/launcher.sh", "--list-json"]))
+            scanStarted = false;
     }
     function retryScan() { if (desktopScanner.running) return; scanStarted = false; scanError = ""; scanDesktopFiles() }
     function scanProjects() {
         if (projectScanner.running || projectScanStarted) return
-        projectScanStarted = true
         if (!root.dotfilesRoot) return;
-        projectScanner.run([root.dotfilesRoot + "/setup/project-profile.sh", "list-json"])
+        projectScanStarted = true
+        if (!projectScanner.run([root.dotfilesRoot + "/setup/project-profile.sh", "list-json"]))
+            projectScanStarted = false
     }
+
+    // ── Prefix modes (Launcher 2.0) ──
+    function parsePrefix(raw) {
+        var text = String(raw || "");
+        var trim = text.trim();
+        if (trim.indexOf("??") === 0) return { prefix: "ai", query: trim.slice(2).trim(), mode: 5 };
+        if (text.charAt(0) === ">") return { prefix: "commands", query: text.slice(1).trim(), mode: 0 };
+        if (text.charAt(0) === "@") return { prefix: "projects", query: text.slice(1).trim(), mode: 0 };
+        if (text.charAt(0) === "#") return { prefix: "tmux", query: text.slice(1).trim(), mode: 0 };
+        if (text.charAt(0) === "/") return { prefix: "tabs", query: text.slice(1).trim(), mode: 0 };
+        if (text.charAt(0) === "!") return { prefix: "timer", query: text.slice(1).replace(/^timer\s*/i, "").trim(), mode: 0 };
+        if (text.charAt(0) === "=") return { prefix: "calc", query: text.slice(1).trim(), mode: 0 };
+        if (text.charAt(0) === ":") return { prefix: "icons", query: text.slice(1).trim(), mode: 0 };
+        if (text.charAt(0) === "?") return { prefix: "keybinds", query: text.slice(1).trim(), mode: 0 };
+        return { prefix: "all", query: trim, mode: 0 };
+    }
+
+    function placeholderFor(prefix) {
+        switch (prefix) {
+        case "ai": return "Ask anything\u2026";
+        case "commands": return "> command · power · monitor · theme · flow · shader · demo · noxctl";
+        case "projects": return "@ project name";
+        case "tmux": return "# tmux session";
+        case "tabs": return "/ Chrome tab";
+        case "timer": return "!timer 25m";
+        case "calc": return "= expression";
+        case "icons": return ": Nerd Font icon name";
+        case "keybinds": return "? filter keybinds";
+        default: return "Search apps & screenshots · > @ # / ! = : ?";
+        }
+    }
+
+    function modeHintText() {
+        if (root.activeMode === 5)
+            return root.aiAvailable ? "Ask NoxFlow · type a question" : "AI is not configured";
+        if (root.modeNotice !== "") return root.modeNotice;
+        switch (root.activePrefix) {
+        case "commands":
+            return "> Commands · power · monitor · theme · flow · shader · demo · noxctl";
+        case "projects":
+            return "@ Projects · " + (root.projectScanBusy ? "loading\u2026" : "restore context, editor, terminal, tmux");
+        case "tmux":
+            return "# Tmux sessions · Enter attaches the session in the terminal";
+        case "tabs":
+            return "/ Chrome tabs · reported by nox-browser-bridge";
+        case "timer":
+            return "!timer <duration> · examples: 25m, 90s, 1h · Island Pomodoro";
+        case "calc":
+            return "= Calculator · Enter copies the result";
+        case "icons":
+            return ": Nerd Font icons · Enter copies the glyph";
+        case "keybinds":
+            return "? Keybinds · live from hypr/conf/*.lua, tmux.conf and nvim keymaps.lua";
+        default:
+            return root.activeQuery === "" && root.hasRecentResults()
+                ? "Recent commands first   ·   Apps · Screenshots · Windows · Projects · Actions"
+                : "Apps · Recent screenshots · Windows · Projects · Actions · Calculations   ·   > @ # / ! = : ? modes";
+        }
+    }
+
+    function matchesAllTerms(haystack, query) {
+        var q = String(query || "").trim().toLowerCase();
+        if (q === "") return true;
+        var hay = String(haystack || "").toLowerCase();
+        var terms = q.split(/\s+/);
+        for (var i = 0; i < terms.length; i++)
+            if (terms[i] !== "" && hay.indexOf(terms[i]) < 0) return false;
+        return true;
+    }
+
+    function filterModeResults(items, query, limit) {
+        var out = [];
+        var max = limit || 60;
+        for (var i = 0; i < items.length && out.length < max; i++) {
+            var item = items[i];
+            if (matchesAllTerms(String(item.title || item.name || "") + " " + String(item.subtitle || ""), query))
+                out.push(item);
+        }
+        return out;
+    }
+
+    // ── Recent screenshots ──
+    readonly property string picturesDir: {
+        var pics = Quickshell.env("XDG_PICTURES_DIR") || "";
+        if (pics === "") pics = (Quickshell.env("HOME") || "") + "/Pictures";
+        return pics + "/Screenshots";
+    }
+    property Components.Command screenshotScanner: Components.Command {
+        label: "Recent screenshots"
+        onExited: function(exitCode) {
+            root.screenshotCache = [];
+            if (exitCode === 0) {
+                var lines = root.screenshotScanner.output.trim().split("\n");
+                var rows = [];
+                for (var i = 0; i < lines.length; i++) {
+                    var line = lines[i];
+                    if (!line) continue;
+                    var tab = line.indexOf("\t");
+                    if (tab < 0) continue;
+                    var mtime = parseFloat(line.slice(0, tab));
+                    var path = line.slice(tab + 1);
+                    if (path !== "") rows.push({ mtime: isNaN(mtime) ? 0 : mtime, path: path });
+                }
+                rows.sort(function(a, b) { return b.mtime - a.mtime; });
+                var out = [];
+                for (var r = 0; r < rows.length && r < 10; r++) {
+                    var parts = rows[r].path.split("/");
+                    var name = parts[parts.length - 1] || "Screenshot";
+                    var stamp = new Date(rows[r].mtime * 1000);
+                    out.push({
+                        title: name,
+                        icon: "\uF03E",
+                        iconName: "",
+                        iconPath: "",
+                        subtitle: "Screenshot · " + Qt.formatDateTime(stamp, "MMM d, HH:mm"),
+                        action: "open_file",
+                        actionParams: { path: rows[r].path }
+                    });
+                }
+                root.screenshotCache = out;
+            }
+            root.filterResults();
+        }
+    }
+    function scanScreenshots() {
+        if (root.screenshotScanStarted || root.screenshotScanner.running) return;
+        root.screenshotScanStarted = true;
+        root.screenshotScanner.run(["find", root.picturesDir, "-maxdepth", "1", "-type", "f",
+            "(", "-iname", "*.png", "-o", "-iname", "*.jpg", "-o", "-iname", "*.jpeg",
+            "-o", "-iname", "*.webp", ")", "-printf", "%T@\t%p\n"]);
+    }
+
+    // ── Tmux sessions (#) ──
+    property Components.Command tmuxScanner: Components.Command {
+        label: "Tmux sessions"
+        onExited: function(exitCode) {
+            var next = [];
+            var out = root.tmuxScanner.output.trim();
+            if (exitCode === 0 && out !== "") {
+                var lines = out.split("\n");
+                for (var i = 0; i < lines.length; i++) {
+                    if (!lines[i]) continue;
+                    var parts = lines[i].split("\t");
+                    if (!parts[0]) continue;
+                    next.push({
+                        name: parts[0],
+                        windows: parseInt(parts[1], 10) || 0,
+                        attached: parseInt(parts[2], 10) || 0
+                    });
+                }
+                root.modeNotice = next.length === 0 ? "No tmux sessions" : "";
+            } else {
+                root.modeNotice = "No tmux server or sessions running";
+            }
+            root.tmuxSessions = next;
+            root.filterResults();
+        }
+    }
+    function scanTmux() {
+        if (root.tmuxScanStarted || root.tmuxScanner.running) return;
+        root.tmuxScanStarted = true;
+        root.modeNotice = "";
+        root.tmuxScanner.run(["tmux", "list-sessions", "-F",
+            "#{session_name}\t#{session_windows}\t#{session_attached}"]);
+    }
+    function buildTmuxResults() {
+        var items = [];
+        for (var i = 0; i < root.tmuxSessions.length; i++) {
+            var s = root.tmuxSessions[i];
+            items.push({
+                title: s.name,
+                icon: "\uF120",
+                subtitle: s.windows + " windows" + (s.attached > 0 ? " · attached" : " · detached"),
+                action: "focus_tmux",
+                actionParams: { session: s.name }
+            });
+        }
+        return items;
+    }
+
+    // ── Chrome tabs (/) via nox-browser-bridge ──
+    readonly property string browserCtlPath: (Quickshell.env("HOME") || "")
+        + "/Documents/code/nox-browser-bridge/dist/server/ctl.js"
+    property Components.Command chromeTabsScanner: Components.Command {
+        label: "Chrome tabs"
+        onExited: function(exitCode) {
+            var next = [];
+            root.chromeTabsError = "";
+            if (exitCode !== 0) {
+                root.chromeTabsError = "nox-browser-bridge is not running";
+            } else {
+                try {
+                    var payload = JSON.parse(root.chromeTabsScanner.output || "{}");
+                    var data = payload && payload.result ? payload.result : payload;
+                    var seen = {};
+                    function pushTab(tabId, title, subtitle, url) {
+                        var key = String(tabId !== undefined && tabId !== null ? tabId : title + "|" + url);
+                        if (seen[key]) return;
+                        seen[key] = true;
+                        next.push({
+                            title: title || ("Tab " + (tabId !== undefined ? tabId : "")),
+                            icon: "\uF268",
+                            subtitle: subtitle || (url || "Chrome tab"),
+                            action: "focus_chrome_tab",
+                            actionParams: { tabId: tabId, url: url || "" }
+                        });
+                    }
+                    if (data && Array.isArray(data.tabs)) {
+                        for (var i = 0; i < data.tabs.length; i++) {
+                            var t = data.tabs[i] || {};
+                            pushTab(t.id !== undefined ? t.id : t.tabId, t.title, t.url, t.url);
+                        }
+                    }
+                    if (data && Array.isArray(data.locks)) {
+                        for (var j = 0; j < data.locks.length; j++) {
+                            var l = data.locks[j] || {};
+                            pushTab(l.tabId, l.tabTitle || l.title,
+                                (l.agentName ? "Agent · " + l.agentName : "Chrome tab")
+                                + (l.lease ? " · lease" : ""), l.url || "");
+                        }
+                    }
+                    if (data && Array.isArray(data.awaitingHuman)) {
+                        for (var k = 0; k < data.awaitingHuman.length; k++) {
+                            var a = data.awaitingHuman[k] || {};
+                            pushTab(a.tabId, a.reason || a.url || ("Tab " + a.tabId),
+                                (a.agentName ? "Waiting · " + a.agentName : "Awaiting human"), a.url || "");
+                        }
+                    }
+                    if (next.length === 0)
+                        root.chromeTabsError = data && data.chromeConnected === false
+                            ? "Chrome extension is not connected" : "No Chrome tabs reported by the bridge";
+                } catch (e) {
+                    root.chromeTabsError = "Bridge returned invalid tab data";
+                }
+            }
+            root.chromeTabCache = next;
+            root.modeNotice = next.length > 0 ? "" : root.chromeTabsError;
+            root.filterResults();
+        }
+    }
+    function scanChromeTabs() {
+        if (root.chromeTabsScanStarted || root.chromeTabsScanner.running) return;
+        root.chromeTabsScanStarted = true;
+        root.modeNotice = "";
+        root.chromeTabsScanner.run(["node", root.browserCtlPath, "status", "--json"]);
+    }
+    function buildChromeTabResults() { return root.chromeTabCache; }
+
+    // ── Keybinds (?) ──
+    readonly property string repoRootPath: {
+        var url = String(Qt.resolvedUrl("../../../../"));
+        if (url.indexOf("file://") === 0) url = url.slice(7);
+        return decodeURIComponent(url).replace(/\/$/, "");
+    }
+    function shellQuote(value) {
+        return "'" + String(value).replace(/'/g, "'\\''") + "'";
+    }
+    property Components.Command keybindScanner: Components.Command {
+        label: "Parse live keybinds"
+        onExited: function(exitCode) {
+            root.keybindError = "";
+            if (exitCode !== 0) {
+                root.keybindError = root.keybindScanner.failureText();
+                root.keybindCache = [];
+            } else {
+                root.keybindCache = KeybindParser.parseBundle(root.keybindScanner.output);
+            }
+            root.filterResults();
+        }
+    }
+    function scanKeybinds() {
+        if (root.keybindScanStarted || root.keybindScanner.running) return;
+        root.keybindScanStarted = true;
+        root.keybindError = "";
+        root.modeNotice = "";
+        var repo = root.repoRootPath;
+        var script = [
+            'emit() { [ -f "$1" ] || return 0; printf "@@FILE:%s\\n" "$2"; cat "$1"; printf "\\n"; }',
+            'for f in ' + shellQuote(repo + "/hypr/conf") + '/*.lua; do '
+                + 'emit "$f" "hypr/$(basename "$f")"; done',
+            'if [ ! -e ' + shellQuote(repo + "/hypr/conf") + ' ]; then '
+                + 'for f in "$HOME/.config/hypr/conf"/*.lua; do '
+                + 'emit "$f" "hypr/$(basename "$f")"; done; fi',
+            'emit "$HOME/.tmux.conf" "tmux.conf"',
+            'emit "$HOME/.config/tmux/tmux.conf" "tmux.conf"',
+            'emit ' + shellQuote(repo + "/tmux/tmux.conf") + ' "tmux.conf"',
+            'emit "$HOME/.config/nvim/lua/noxflow/core/keymaps.lua" "nvim/keymaps.lua"',
+            'emit ' + shellQuote(repo + "/nvim/lua/noxflow/core/keymaps.lua") + ' "nvim/keymaps.lua"'
+        ].join("; ");
+        root.keybindScanner.run(["sh", "-c", script]);
+    }
+    function buildKeybindResults() {
+        var items = [];
+        for (var i = 0; i < root.keybindCache.length && items.length < 60; i++) {
+            var entry = root.keybindCache[i];
+            if (!KeybindParser.matches(entry, root.activeQuery)) continue;
+            items.push({
+                title: entry.keys,
+                icon: "\uF11C",
+                iconName: "",
+                iconPath: "",
+                subtitle: entry.description + " · " + entry.source,
+                action: "copy_text",
+                actionParams: { text: entry.keys, label: entry.description }
+            });
+        }
+        return items;
+    }
+
+    // ── Nerd icons (:) ──
+    readonly property var iconCatalogue: [
+        { name: "terminal", glyph: "\uF120" }, { name: "folder", glyph: "\uF07B" },
+        { name: "file", glyph: "\uF15B" }, { name: "code", glyph: "\uF121" },
+        { name: "git", glyph: "\uF1D3" }, { name: "branch", glyph: "\uF126" },
+        { name: "search", glyph: "\uF002" }, { name: "settings", glyph: "\uF013" },
+        { name: "home", glyph: "\uF015" }, { name: "lock", glyph: "\uF023" },
+        { name: "unlock", glyph: "\uF3C1" }, { name: "key", glyph: "\uF084" },
+        { name: "battery", glyph: "\uF240" }, { name: "bolt", glyph: "\uF0E7" },
+        { name: "wifi", glyph: "\uF1EB" }, { name: "bluetooth", glyph: "\uF294" },
+        { name: "volume", glyph: "\uF028" }, { name: "music", glyph: "\uF001" },
+        { name: "play", glyph: "\uF04B" }, { name: "pause", glyph: "\uF04C" },
+        { name: "calendar", glyph: "\uF073" }, { name: "clock", glyph: "\uF017" },
+        { name: "cloud", glyph: "\uF0C2" }, { name: "sun", glyph: "\uF185" },
+        { name: "moon", glyph: "\uF186" }, { name: "lock-screen", glyph: "\uF132" },
+        { name: "camera", glyph: "\uF030" }, { name: "image", glyph: "\uF03E" },
+        { name: "clipboard", glyph: "\uF0EA" }, { name: "copy", glyph: "\uF0C5" },
+        { name: "save", glyph: "\uF0C7" }, { name: "trash", glyph: "\uF1F8" },
+        { name: "edit", glyph: "\uF040" }, { name: "eye", glyph: "\uF06E" },
+        { name: "globe", glyph: "\uF0AC" }, { name: "link", glyph: "\uF0C1" },
+        { name: "chrome", glyph: "\uF268" }, { name: "firefox", glyph: "\uF269" },
+        { name: "discord", glyph: "\uF086" }, { name: "spotify", glyph: "\uF001" },
+        { name: "obsidian", glyph: "\uF044" }, { name: "win", glyph: "\uF17A" },
+        { name: "arrow-up", glyph: "\uF062" }, { name: "arrow-down", glyph: "\uF063" },
+        { name: "arrow-left", glyph: "\uF060" }, { name: "arrow-right", glyph: "\uF061" },
+        { name: "check", glyph: "\uF00C" }, { name: "close", glyph: "\uF00D" },
+        { name: "plus", glyph: "\uF067" }, { name: "refresh", glyph: "\uF021" }
+    ]
+    function buildIconResults() {
+        var items = [];
+        for (var i = 0; i < root.iconCatalogue.length; i++) {
+            var entry = root.iconCatalogue[i];
+            if (!matchesAllTerms(entry.name, root.activeQuery)) continue;
+            var cp = entry.glyph.codePointAt(0).toString(16).toUpperCase();
+            items.push({
+                title: entry.glyph + "  " + entry.name,
+                icon: entry.glyph,
+                iconName: "",
+                iconPath: "",
+                subtitle: "Nerd Font · U+" + cp,
+                action: "copy_text",
+                actionParams: { text: entry.glyph, label: entry.name }
+            });
+        }
+        return items;
+    }
+
+    // ── Timer (!timer <dur>) ──
+    function parseDurationSeconds(text) {
+        var value = String(text || "").trim().toLowerCase();
+        var m = value.match(/^(\d+(?:\.\d+)?)\s*(s|sec|secs|m|min|mins|h|hr|hrs)?$/);
+        if (!m) return -1;
+        var n = parseFloat(m[1]);
+        if (!isFinite(n) || n <= 0) return -1;
+        var unit = m[2] || "m";
+        var seconds = unit.charAt(0) === "h" ? n * 3600 : unit.charAt(0) === "s" ? n : n * 60;
+        return Math.max(1, Math.round(seconds));
+    }
+    function formatDuration(seconds) {
+        var s = Math.max(0, Math.round(seconds));
+        var h = Math.floor(s / 3600);
+        var m = Math.floor((s % 3600) / 60);
+        var r = s % 60;
+        var mm = String(m).padStart(2, "0");
+        var rr = String(r).padStart(2, "0");
+        return h > 0 ? h + ":" + mm + ":" + rr : m + ":" + rr;
+    }
+    function buildTimerResults() {
+        if (root.activeQuery === "") return [{
+            title: "!timer <duration>", icon: "\uF017",
+            subtitle: "Island Pomodoro · examples: !timer 25m · !timer 90s · !timer 1h",
+            action: "dismiss", actionParams: {}
+        }];
+        var seconds = parseDurationSeconds(root.activeQuery);
+        if (seconds <= 0) return [{
+            title: "!timer: " + root.activeQuery, icon: "\uF017",
+            subtitle: "Invalid duration · use 25m, 90s, or 1h",
+            action: "dismiss", actionParams: {}
+        }];
+        return [{
+            title: "Start timer · " + formatDuration(seconds), icon: "\uF017",
+            subtitle: "Island Pomodoro · " + root.activeQuery,
+            action: "start_timer", actionParams: { seconds: seconds }
+        }];
+    }
+
+    // ── Calculator (=) ──
+    function buildCalcResults() {
+        if (root.activeQuery === "") return [{
+            title: "= expression", icon: "\uF1EC",
+            subtitle: "Calculator · type an expression after =",
+            action: "dismiss", actionParams: {}
+        }];
+        var result = evaluateCalc(root.activeQuery);
+        if (result.valid) return [{
+            title: "= " + result.display, icon: "\uF1EC",
+            subtitle: "Calculation · " + root.activeQuery + " · Enter copies the result",
+            action: "copy_result", actionParams: { value: result.value }
+        }];
+        return [{
+            title: "= " + result.display, icon: "\uF1EC",
+            subtitle: "Calculation error · " + root.activeQuery,
+            action: "dismiss", actionParams: {}
+        }];
+    }
+
+    // ── Commands (>) ──
+    function parseNoxctlArgs(text) {
+        var args = [];
+        var re = /"([^"]*)"|'([^']*)'|(\S+)/g;
+        var m;
+        while ((m = re.exec(String(text || ""))) !== null) {
+            var token = m[1] !== undefined ? m[1] : m[2] !== undefined ? m[2] : m[3];
+            if (token !== undefined && token !== "") args.push(token);
+        }
+        return args;
+    }
+    function buildCommandPaletteResults() {
+        var items = [
+            { title: ">power", icon: "\uF011", subtitle: "Power overlay · lock, suspend, reboot, power off, logout", action: "open_power", actionParams: {} },
+            { title: ">monitor", icon: "\uF108", subtitle: "Monitor layout & output controls", action: "open_monitor", actionParams: {} },
+            { title: ">flow", icon: "\uF06E", subtitle: "Toggle Flow State (focus profile + DND)", action: "toggle_flow", actionParams: {} },
+            { title: ">demo", icon: "\uF132", subtitle: "Jump to the Demo workspace preset", action: "demo_workspace", actionParams: {} },
+            { title: ">shader clear", icon: "\uF1C5", subtitle: "Clear the screen shader", action: "set_shader", actionParams: { file: "" } },
+            { title: ">shader grayscale-focus", icon: "\uF1C5", subtitle: "Grayscale Focus shader", action: "set_shader", actionParams: { file: "grayscale-focus.glsl" } },
+            { title: ">shader warm-reading", icon: "\uF1C5", subtitle: "Warm Reading shader", action: "set_shader", actionParams: { file: "warm-reading.glsl" } },
+            { title: ">shader anti-flashbang", icon: "\uF1C5", subtitle: "Anti-Flashbang shader", action: "set_shader", actionParams: { file: "anti-flashbang.glsl" } },
+            { title: ">theme dark", icon: "\uF186", subtitle: "Matugen variant · dark mode", action: "theme_sync", actionParams: { args: ["--mode", "dark"] } },
+            { title: ">theme light", icon: "\uF185", subtitle: "Matugen variant · light mode", action: "theme_sync", actionParams: { args: ["--mode", "light"] } },
+            { title: ">theme oled", icon: "\uF030", subtitle: "Matugen variant · OLED black", action: "theme_sync", actionParams: { args: ["--mode", "oled"] } },
+            { title: ">theme tonal-spot", icon: "\uF1FC", subtitle: "Matugen scheme · tonal-spot", action: "theme_sync", actionParams: { args: ["--variant", "tonal-spot"] } },
+            { title: ">theme vibrant", icon: "\uF1FC", subtitle: "Matugen scheme · vibrant", action: "theme_sync", actionParams: { args: ["--variant", "vibrant"] } },
+            { title: ">theme fidelity", icon: "\uF1FC", subtitle: "Matugen scheme · fidelity", action: "theme_sync", actionParams: { args: ["--variant", "fidelity"] } },
+            { title: ">theme monochrome", icon: "\uF1FC", subtitle: "Matugen scheme · monochrome", action: "theme_sync", actionParams: { args: ["--variant", "monochrome"] } },
+            { title: ">settings", icon: "\uF013", subtitle: "Open Settings", action: "open_settings", actionParams: {} },
+            { title: ">lock", icon: "\uF023", subtitle: "Lock the screen", action: "lock", actionParams: {} },
+            { title: ">suspend", icon: "\uF186", subtitle: "Suspend to RAM", action: "suspend", actionParams: {} },
+            { title: ">reboot", icon: "\uF01E", subtitle: "Reboot the system", action: "reboot", actionParams: {} },
+            { title: ">poweroff", icon: "\uF011", subtitle: "Shut down", action: "power_off", actionParams: {} }
+        ];
+        var panels = [
+            ["wallpaper", "Wallpaper carousel", "\uF03E"],
+            ["dashboard", "Developer dashboard", "\uF201"],
+            ["atlas", "Atlas / keybinds", "\uF2D2"],
+            ["notifications", "Notification centre", "\uF0F3"],
+            ["media", "Media panel", "\uF001"],
+            ["clipboard", "Clipboard history", "\uF0EA"],
+            ["control", "Control centre", "\uF1DE"],
+            ["calendar", "Calendar", "\uF073"],
+            ["sync", "Sync panel", "\uF021"],
+            ["ai-bridge", "AI browser bridge", "\uF0C1"],
+            ["scratchpad", "Scratchpad note", "\uF040"]
+        ];
+        for (var p = 0; p < panels.length; p++) {
+            items.push({ title: ">" + panels[p][0], icon: panels[p][2],
+                subtitle: "Open " + panels[p][1], action: "open_panel",
+                actionParams: { panel: panels[p][0] } });
+        }
+        var noxArgs = parseNoxctlArgs(root.activeQuery);
+        if (noxArgs.length > 0 && String(noxArgs[0]).toLowerCase() === "noxctl" && noxArgs.length > 1) {
+            var rest = noxArgs.slice(1);
+            items.unshift({
+                title: ">noxctl " + rest.join(" "),
+                icon: "\uF120",
+                subtitle: "Run noxctl " + rest.join(" "),
+                action: "run_noxctl",
+                actionParams: { args: rest }
+            });
+        }
+        return items;
+    }
+
     function iconSource(item) {
         // launcher.sh resolves most icons to files; load those directly. The
         // image://icon provider below rasterises SVGs at an unbounded size
@@ -534,6 +1068,20 @@ Item {
     }
     function previewActionLabel(item) {
         if (!item) return "No selection"
+        if (item.action === "open_file") return "Open file"
+        if (item.action === "copy_text") return "Copy to clipboard"
+        if (item.action === "start_timer") return "Start Island timer"
+        if (item.action === "focus_tmux") return "Attach tmux session"
+        if (item.action === "focus_chrome_tab") return "Focus Chrome"
+        if (item.action === "open_power") return "Open power overlay"
+        if (item.action === "open_monitor") return "Open monitor controls"
+        if (item.action === "toggle_flow") return "Toggle Flow State"
+        if (item.action === "demo_workspace") return "Open Demo workspace"
+        if (item.action === "set_shader") return "Apply screen shader"
+        if (item.action === "theme_sync") return "Apply theme mode/variant"
+        if (item.action === "open_panel") return "Open panel"
+        if (item.action === "run_noxctl") return "Run noxctl"
+        if (item.action === "dismiss") return "Close"
         if (item.action === "resume_project") return "Open project context"
         if (item.action === "project_action") {
             var command = item.actionParams ? String(item.actionParams.command || "") : ""
@@ -607,13 +1155,42 @@ Item {
         return scored.slice(0, limit || 30).map(function(entry) { return entry.item; });
     }
     function filterResults() {
-        if (activeMode === 0 && !root.scanStarted) { appCache = buildDefaultApps(); scanDesktopFiles(); }
-        if (activeMode === 0 && !root.projectScanStarted) scanProjects()
-        var q = searchText.toLowerCase().trim();
+        var parsed = root.parsePrefix(root.searchText);
+        root.activePrefix = parsed.prefix;
+        root.activeQuery = parsed.query;
         selectedIndex = 0;
-        if (activeMode === 5) { filteredResults = []; return; }
-        var src = buildAllResults()
-        filteredResults = ranked(src, q, q === "" ? 20 : 30);
+        if (root.activeMode === 5) { filteredResults = []; return; }
+        if (parsed.prefix === "all") {
+            if (!root.scanStarted) { appCache = buildDefaultApps(); scanDesktopFiles(); }
+            if (!root.projectScanStarted) scanProjects();
+            scanScreenshots();
+            var q = parsed.query.toLowerCase();
+            var src = buildAllResults();
+            filteredResults = ranked(src, q, q === "" ? 24 : 30);
+        } else if (parsed.prefix === "commands") {
+            filteredResults = filterModeResults(buildCommandPaletteResults(), parsed.query, 40);
+        } else if (parsed.prefix === "projects") {
+            scanProjects();
+            filteredResults = filterModeResults(buildProjectResults(), parsed.query, 40);
+        } else if (parsed.prefix === "tmux") {
+            scanTmux();
+            filteredResults = filterModeResults(buildTmuxResults(), parsed.query, 40);
+        } else if (parsed.prefix === "tabs") {
+            scanChromeTabs();
+            filteredResults = filterModeResults(buildChromeTabResults(), parsed.query, 40);
+        } else if (parsed.prefix === "timer") {
+            filteredResults = buildTimerResults();
+        } else if (parsed.prefix === "calc") {
+            filteredResults = buildCalcResults();
+        } else if (parsed.prefix === "icons") {
+            filteredResults = buildIconResults();
+        } else if (parsed.prefix === "keybinds") {
+            scanKeybinds();
+            filteredResults = buildKeybindResults();
+            if (root.keybindError !== "") root.modeNotice = root.keybindError;
+        } else {
+            filteredResults = [];
+        }
     }
     function buildAppResults() { return appCache.length > 0 ? appCache : buildDefaultApps() }
     function buildProjectResults() {
@@ -639,12 +1216,13 @@ Item {
         return items
     }
     function buildAllResults() {
-        var items = buildAppResults().concat(buildWindowResults(), buildCommandResults(), buildProjectResults())
+        var items = buildAppResults().concat(buildScreenshotItems(), buildWindowResults(),
+            buildCommandResults(), buildProjectResults())
         items.push({ title: "Open clipboard history", icon: "\uF0EA",
             subtitle: "Clipboard · Search, copy, pin, and manage history",
             action:"open_clipboard", actionParams: {} })
-        if (searchText.trim() !== "") {
-            var expression = searchText.trim()
+        if (root.activeQuery !== "") {
+            var expression = root.activeQuery
             var result = evaluateCalc(expression)
             if (result.valid) items.push({ title: "= " + result.display, icon: "\uF1EC",
                 subtitle: "Calculation · " + expression, action: "copy_result",
@@ -652,6 +1230,7 @@ Item {
         }
         return items
     }
+    function buildScreenshotItems() { return root.screenshotCache; }
     function buildWindowResults() { try { if (!hyprland || !hyprland.windows) return []; var out = []; var wins = hyprland.windows; for (var i = 0; i < wins.length; i++) { var w = wins[i]; if (!w) continue; var wsLabel = ""; if (w.workspace) wsLabel = "ws " + (w.workspace.name || w.workspace.id || ""); out.push({ title:w.title||"Untitled", icon:"\uF2D2", subtitle:wsLabel, action:"focus_window", actionParams:{address:w.address||""} }) } return out } catch(e) { return [] } }
     function buildCommandResults() {
         return [
@@ -841,6 +1420,115 @@ Item {
             break
         case "open_clipboard":
             Quickshell.execDetached([Quickshell.env("HOME") + "/.config/hypr/scripts/cliphist-rofi.sh"])
+            recordRecentCommand(item)
+            lifecycle.requestClose("action")
+            break
+        case "open_file":
+            if (!item.actionParams || !item.actionParams.path) return
+            var opened = Config.Apps.invoke("xdgOpen", [item.actionParams.path])
+            if (opened.ok) { recordRecentCommand(item); lifecycle.requestClose("action") }
+            else root.launchError = opened.reason
+            break
+        case "copy_text":
+            if (!item.actionParams || item.actionParams.text === undefined) return
+            launchBusy = true
+            root.pendingCopyText = String(item.actionParams.text)
+            copyTextProcess.stdinEnabled = true
+            copyTextProcess.run(["wl-copy"])
+            Qt.callLater(function() {
+                if (root.copyTextProcess.running && root.copyTextProcess.stdinEnabled) {
+                    root.copyTextProcess.process.write(root.pendingCopyText)
+                    root.copyTextProcess.stdinEnabled = false
+                }
+            })
+            break
+        case "dismiss":
+            lifecycle.requestClose("action")
+            break
+        case "start_timer":
+            if (!item.actionParams || !item.actionParams.seconds) return
+            var host = null
+            if (typeof shellRoot !== "undefined" && shellRoot && typeof shellRoot.activeIslandHost === "function")
+                host = shellRoot.activeIslandHost()
+            if (host && typeof host.startTimer === "function") {
+                host.startTimer(Number(item.actionParams.seconds))
+                recordRecentCommand(item)
+                lifecycle.requestClose("action")
+            } else {
+                root.launchError = "Island timer host is not available"
+            }
+            break
+        case "focus_tmux":
+            if (!item.actionParams || !item.actionParams.session) return
+            var attached = Config.Apps.invoke("terminal", ["-e", "tmux", "attach-session", "-t", String(item.actionParams.session)])
+            if (attached.ok) { recordRecentCommand(item); lifecycle.requestClose("action") }
+            else root.launchError = attached.reason
+            break
+        case "focus_chrome_tab":
+            windowFocusProcess.run(["hyprctl", "dispatch", "focuswindow", "class:^(google-chrome|google-chrome-stable|chromium|Chromium)$"])
+            recordRecentCommand(item)
+            lifecycle.requestClose("action")
+            break
+        case "open_power":
+            if (typeof shellRoot !== "undefined" && shellRoot) {
+                var powerFn = typeof shellRoot.openPowerOverlay === "function" ? shellRoot.openPowerOverlay
+                    : typeof shellRoot.togglePowerOverlay === "function" ? shellRoot.togglePowerOverlay : null
+                if (powerFn) { powerFn(); recordRecentCommand(item); lifecycle.requestClose("action"); break }
+            }
+            Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/noxctl", "panel", "toggle", "power"])
+            recordRecentCommand(item)
+            lifecycle.requestClose("action")
+            break
+        case "open_monitor":
+            Quickshell.execDetached([Quickshell.env("HOME") + "/.config/hypr/scripts/monitor-control.sh", "menu"])
+            recordRecentCommand(item)
+            lifecycle.requestClose("action")
+            break
+        case "toggle_flow":
+            if (typeof shellRoot !== "undefined" && shellRoot && typeof shellRoot.toggleFlowState === "function") {
+                shellRoot.toggleFlowState()
+            } else {
+                Quickshell.execDetached(["sh", "-c",
+                    'noxctl panel toggle flow >/dev/null 2>&1 || hyprctl eval "_G.NOX_HYPR_FLOW()"'])
+            }
+            recordRecentCommand(item)
+            lifecycle.requestClose("action")
+            break
+        case "demo_workspace":
+            Quickshell.execDetached(["hyprctl", "eval", "_G.NOX_HYPR_DEMO()"])
+            recordRecentCommand(item)
+            lifecycle.requestClose("action")
+            break
+        case "set_shader":
+            var shaderFile = item.actionParams && item.actionParams.file ? String(item.actionParams.file) : ""
+            var shaderPath = ""
+            if (shaderFile !== "") {
+                var candidates = [root.repoRootPath + "/hypr/shaders/" + shaderFile,
+                    Quickshell.env("HOME") + "/.config/hypr/shaders/" + shaderFile]
+                shaderPath = candidates[0]
+            }
+            launchTarget = "shader"
+            launchError = ""
+            launchProcess.label = "Screen shader"
+            launchProcess.run(["hyprctl", "keyword", "decoration:screen_shader", shaderPath])
+            break
+        case "theme_sync":
+            var args = item.actionParams && Array.isArray(item.actionParams.args) ? item.actionParams.args : []
+            launchTarget = "theme"
+            launchError = ""
+            launchProcess.label = "Theme sync"
+            if (!launchProcess.run([Quickshell.env("HOME") + "/.config/hypr/scripts/theme-sync.sh"].concat(args)))
+                launchError = "Theme sync is already running"
+            break
+        case "open_panel":
+            if (!item.actionParams || !item.actionParams.panel) return
+            Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/noxctl", "panel", "toggle", String(item.actionParams.panel)])
+            recordRecentCommand(item)
+            lifecycle.requestClose("action")
+            break
+        case "run_noxctl":
+            if (!item.actionParams || !Array.isArray(item.actionParams.args)) return
+            Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/noxctl"].concat(item.actionParams.args))
             recordRecentCommand(item)
             lifecycle.requestClose("action")
             break

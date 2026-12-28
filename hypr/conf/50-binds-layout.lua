@@ -14,12 +14,25 @@ bind(mainMod .. " + CTRL + Return", hl.dsp.layout("swapwithmaster master"))
 exec(mainMod .. " + SHIFT + G", home .. "/.config/hypr/scripts/layout-switcher.sh allfloat")
 exec(mainMod .. " + CTRL + G", home .. "/.config/hypr/scripts/layout-switcher.sh master")
 exec(mainMod .. " + CTRL + SHIFT + G", home .. "/.config/hypr/scripts/layout-switcher.sh dwindle")
-exec(mainMod .. " + CTRL + ALT + G", home .. "/.config/hypr/scripts/layout-switcher.sh scroll")
+-- Native 0.55+ scrolling layout; no third-party hyprscrolling plugin.
+exec(mainMod .. " + CTRL + ALT + G", "hyprctl eval 'hl.config({ general = { layout = \"scrolling\" } })'")
 exec(mainMod .. " + CTRL + ALT + SHIFT + G", home .. "/.config/hypr/scripts/layout-switcher.sh monocle")
 exec(mainMod .. " + ALT + F", home .. "/.config/hypr/scripts/layout-switcher.sh allfloat")
 exec(mainMod .. " + CTRL + ALT + P", home .. "/.config/hypr/scripts/layout-switcher.sh allpseudo")
 bind(mainMod .. " + CTRL + ALT + left", hl.dsp.layout("mfact -0.04"))
 bind(mainMod .. " + CTRL + ALT + right", hl.dsp.layout("mfact +0.04"))
+
+-- Native Lua scrolling layout controls. auto_consuming lets the key pass
+-- through to the client when the active workspace is not using scrolling.
+bind(mainMod .. " + ALT + left", hl.dsp.layout("move -col"), { auto_consuming = true, description = "Scrolling layout: previous column" })
+bind(mainMod .. " + ALT + right", hl.dsp.layout("move +col"), { auto_consuming = true, description = "Scrolling layout: next column" })
+bind(mainMod .. " + ALT + up", hl.dsp.layout("focus u"), { auto_consuming = true, description = "Scrolling layout: focus up" })
+bind(mainMod .. " + ALT + down", hl.dsp.layout("focus d"), { auto_consuming = true, description = "Scrolling layout: focus down" })
+bind(mainMod .. " + ALT + Return", hl.dsp.layout("fit_into_view"), { auto_consuming = true, description = "Scrolling layout: fit into view" })
+bind(mainMod .. " + ALT + bracketleft", hl.dsp.layout("expel"), { auto_consuming = true, description = "Scrolling layout: expel window" })
+bind(mainMod .. " + ALT + bracketright", hl.dsp.layout("consume"), { auto_consuming = true, description = "Scrolling layout: consume window" })
+bind(mainMod .. " + ALT + minus", hl.dsp.layout("colresize -conf"), { auto_consuming = true, description = "Scrolling layout: narrower column" })
+bind(mainMod .. " + ALT + equal", hl.dsp.layout("colresize +conf"), { auto_consuming = true, description = "Scrolling layout: wider column" })
 
 bind(mainMod .. " + left", hl.dsp.focus({ direction = "left" }))
 bind(mainMod .. " + right", hl.dsp.focus({ direction = "right" }))
@@ -68,3 +81,35 @@ bind(mainMod .. " + CTRL + T", hl.dsp.window.move({ out_of_group = true }))
 bind(mainMod .. " + ALT + period", hl.dsp.group.next())
 bind(mainMod .. " + ALT + semicolon", hl.dsp.group.prev())
 exec(mainMod .. " + period", home .. "/.config/hypr/scripts/dev-cheatsheet.sh")
+
+-- Native 0.55+ Lua events: Spatial Workspace Worlds.
+-- Workspace 2 (Code) automatically uses scrolling layout + smart gaps via
+-- 70-windowrules; on entry, fit the active column into view when scrolling.
+if hl.on then
+  hl.on("workspace.active", function(ws)
+    if not ws or ws.special then
+      return
+    end
+    if ws.id == 2 or ws.name == "Code" or ws.name == "code" then
+      if ws.tiled_layout == "scrolling" and (ws.windows or 0) > 0 then
+        hl.dispatch(hl.dsp.layout("fit_into_view"))
+      end
+    end
+  end)
+end
+
+-- 1:1 macOS-style 3/4-finger trackpad gestures using native hyprland gestures.
+if hl.gesture then
+  hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
+  hl.gesture({
+    fingers = 3,
+    direction = "up",
+    action = function()
+      hl.exec_cmd(home .. "/.local/bin/noxctl panel toggle atlas")
+    end,
+  })
+  hl.gesture({ fingers = 3, direction = "down", action = "fullscreen", mode = "maximized" })
+  hl.gesture({ fingers = 4, direction = "horizontal", action = "scroll_move", scale = 1.0 })
+  hl.gesture({ fingers = 4, direction = "up", action = "fullscreen", mode = "fullscreen" })
+  hl.gesture({ fingers = 4, direction = "down", action = "special", workspace_name = "term" })
+end

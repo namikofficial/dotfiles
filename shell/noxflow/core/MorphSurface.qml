@@ -350,9 +350,9 @@ PanelWindow {
 
         var height = Math.min(Theme.Tokens.scaled(720), available);
         if (name === "media") height = Math.min(Theme.Tokens.scaled(324), available);
-        else if (name === "calendar") height = Theme.Tokens.scaled(650);
+        else if (name === "calendar") height = Math.min(Theme.Tokens.scaled(650), available);
         else if (name === "launcher") height = Math.min(Theme.Tokens.scaled(Theme.Tokens.islandLauncherHeight), available);
-        else if (name === "sync") height = Theme.Tokens.scaled(680);
+        else if (name === "sync") height = Math.min(Theme.Tokens.scaled(680), available);
         else if (name === "ai-bridge") height = Math.min(Theme.Tokens.scaled(700), available);
         else if (name === "quick-settings") height = Math.min(Theme.Tokens.scaled(640), available);
         else if (name === "notifications") {

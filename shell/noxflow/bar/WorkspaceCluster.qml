@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import "../theme" as Theme
+import "../components" as Components
 import "." as Local
 
 // WorkspaceCluster.qml — the horizontally scrollable workspace strip.
@@ -18,6 +19,13 @@ Item {
     // bar so the cluster stays free of hyprland knowledge.
     required property var presentation
     required property var monitorName
+    // Optional context for the live hover preview and active-pill morph.
+    property var hyprland: null
+    property var screen: null
+    property string activeWorkspace: ""
+    property Item hoveredPill: null
+    property string hoveredWorkspace: ""
+    property var hoveredWindows: []
 
     signal activated(string name)
     signal cycled(int direction)
@@ -28,6 +36,8 @@ Item {
     // cap a heavily-used monitor pushes the right zone off screen.
     readonly property int railInset: Theme.Tokens.scaled(4)
     implicitWidth: Math.min(contents.implicitWidth + railInset * 2, Theme.Tokens.scaled(360))
+    readonly property int activeIndex: root.entries ? root.entries.indexOf(root.activeWorkspace) : -1
+    readonly property var previewWindows: root.hoveredWindows || []
 
     function revealActive() {
         for (var i = 0; i < workspaceRepeater.count; i++) {
@@ -43,15 +53,25 @@ Item {
         }
     }
 
-    // One quiet track gives workspace identity a home in the bar. Individual
-    // inactive workspaces remain unboxed; only the selected one gets a filled
-    // state in WorkspacePill.
-    Rectangle {
+    // One quiet Liquid Glass track gives workspace identity a home in the bar.
+    // Individual inactive workspaces remain unboxed; the animated morph pill
+    // carries the selected workspace.
+    Components.NoxLiquidGlass {
+        id: clusterGlass
         anchors.fill: parent
-        radius: Theme.Tokens.radiusMd
-        color: Theme.Tokens.surfaceSurfaceContainerLow
-        border.color: Theme.Tokens.outlineSubtle
-        border.width: 1
+        captureSource: root.screen
+        cornerRadius: Theme.Tokens.radiusMd
+        tint: Theme.Tokens.surfaceSurfaceContainerLow
+        glassAlpha: Theme.Tokens.glassPanelAlpha
+        elevationLevel: Theme.Tokens.elevationLow
+        screenWidth: root.screen && root.screen.width ? Number(root.screen.width) : 0
+        screenHeight: root.screen && root.screen.height ? Number(root.screen.height) : 0
+        backdropX: {
+            try { return clusterGlass.mapToItem(null, 0, 0).x; } catch (error) { return 0; }
+        }
+        backdropY: {
+            try { return clusterGlass.mapToItem(null, 0, 0).y; } catch (error) { return 0; }
+        }
     }
 
     // Wheel over the strip cycles workspaces. It lives on the cluster because
@@ -63,6 +83,29 @@ Item {
             root.cycled(event.angleDelta.y > 0 ? -1 : 1);
             event.accepted = true;
         }
+    }
+
+    // Animated active-workspace morphing pill. It slides underneath the active
+    // workspace and follows width changes so switching workspaces reads as one
+    // continuous motion instead of a hard repaint.
+    Item {
+        id: morphSlot
+        visible: root.activeIndex >= 0 && workspaceRepeater.itemAt(root.activeIndex) !== null
+        z: 1
+        property var targetPill: root.activeIndex >= 0 ? workspaceRepeater.itemAt(root.activeIndex) : null
+        x: targetPill ? contents.x + targetPill.x : 0
+        y: targetPill ? targetPill.y + Theme.Tokens.scaled(2) : 0
+        width: targetPill ? targetPill.width : 0
+        height: targetPill ? Math.max(0, targetPill.height - Theme.Tokens.scaled(4)) : 0
+        Rectangle {
+            anchors.fill: parent
+            radius: Theme.Tokens.radiusMd
+            color: Theme.Tokens.withAlpha(Theme.Tokens.tonalPrimary, 0.24)
+            border.color: Theme.Tokens.tonalPrimary
+            border.width: 1
+        }
+        Behavior on x { enabled: !Theme.Tokens.reducedMotion; NumberAnimation { duration: Theme.Tokens.motionSurface; easing.type: Easing.OutCubic } }
+        Behavior on width { enabled: !Theme.Tokens.reducedMotion; NumberAnimation { duration: Theme.Tokens.motionSurface; easing.type: Easing.OutCubic } }
     }
 
     Flickable {
@@ -109,6 +152,26 @@ Item {
                     onWidthChanged: if (isActive) Qt.callLater(root.revealActive)
 
                     hoverSource: function (name, isHovered, pill) {
+                        if (isHovered) {
+                            root.hoveredPill = pill;
+                            root.hoveredWorkspace = name;
+                            var out = [];
+                            var windows = root.hyprland && root.hyprland.windows ? root.hyprland.windows : [];
+                            for (var i = 0; i < windows.length; i++) {
+                                var client = windows[i];
+                                if (!client) continue;
+                                var ws = client.workspace;
+                                var wsName = ws && typeof ws === "object"
+                                    ? String(ws.name !== undefined && ws.name !== null ? ws.name : ws.id)
+                                    : String(ws === undefined || ws === null ? "" : ws);
+                                if (wsName === String(name)) out.push(client);
+                            }
+                            root.hoveredWindows = out;
+                        } else if (root.hoveredPill === pill) {
+                            root.hoveredPill = null;
+                            root.hoveredWorkspace = "";
+                            root.hoveredWindows = [];
+                        }
                         root.hovered(name, isHovered, pill);
                     }
                     onActivated: function (name) { root.activated(name); }
@@ -116,5 +179,13 @@ Item {
                 }
             }
         }
+    }
+
+    Local.WorkspaceHoverPreview {
+        target: root.hoveredPill
+        screen: root.screen
+        workspaceName: root.hoveredWorkspace
+        windows: root.previewWindows
+        active: root.hoveredPill !== null && root.hoveredWorkspace !== ""
     }
 }

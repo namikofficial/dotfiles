@@ -154,7 +154,7 @@ Item {
                     Layout.fillWidth: true
                 }
                 Components.IconButton {
-                    iconText: "✕"
+                    iconText: "\uF00D"
                     accessibleName: "Close control centre"
                     onClicked: lifecycle.requestClose("closeButton")
                 }

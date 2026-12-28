@@ -6,6 +6,7 @@ import "../components" as Components
 import "../theme" as Theme
 import "WorkspaceModel.js" as WorkspaceModel
 import "." as Local
+import "state" as State
 
 // bar/Bar.qml — NoxFlow top bar. Layout only.
 //
@@ -38,6 +39,7 @@ Item {
     required property var systemModel
     required property var syncthing
     required property var updates
+    required property var aiBridge
     property var islandHost: null
 
     // ── Derived ──
@@ -46,6 +48,19 @@ Item {
     property string updateLaunchMessage: ""
     readonly property bool providerDegraded: hasDegradedProvider()
     readonly property bool urgent: workspaces.urgentCount > 0
+    readonly property bool primaryScreen: !root.screen || !Quickshell.screens
+        || Quickshell.screens.length === 0
+        || root.screen.name === Quickshell.screens[0].name
+    readonly property bool fullscreenActive: !!(root.hyprland && root.hyprland.data
+        && root.hyprland.data.fullscreen === true)
+    readonly property bool minimalMode: State.ShellMode.flowActive || root.fullscreenActive
+    readonly property string barLayout: State.ShellMode.barLayout
+    readonly property string activeSpecialName: {
+        var ws = root.hyprland ? root.hyprland.activeWorkspace : null;
+        if (!ws) return "";
+        if (typeof ws === "object") return String(ws.name !== undefined && ws.name !== null ? ws.name : ws.id || "");
+        return String(ws);
+    }
 
     Local.WorkspaceState {
         id: workspaces
@@ -54,8 +69,10 @@ Item {
     }
 
     // ── Layout ──
-    readonly property int outerMargin: Theme.Tokens.scaled(Theme.Tokens.spacingMd)
-    readonly property int groupGap: Theme.Tokens.scaled(Theme.Tokens.spacingMd)
+    readonly property int outerMargin: Theme.Tokens.scaled(
+        root.barLayout === "rail" ? 0 : root.barLayout === "edge" ? Theme.Tokens.spacingXs : Theme.Tokens.spacingMd)
+    readonly property int groupGap: Theme.Tokens.scaled(
+        root.barLayout === "edge" ? Theme.Tokens.spacingSm : Theme.Tokens.spacingMd)
 
     // ── Geometry ──
     function chipRect(item) {
@@ -81,19 +98,91 @@ Item {
             { panel: "media",          monitor: root.monitorName, geometry: root.islandGeometry(), cornerRadius: radius },
             { panel: "notifications", monitor: root.monitorName, geometry: root.chipRect(notificationPill), cornerRadius: radius },
             { panel: "ai-bridge",     monitor: root.monitorName, geometry: root.chipRect(aiBridgePill), cornerRadius: radius },
+            // One quick-settings trigger entry per panel target: the default
+            // one (the audio/power capsule is the canonical anchor) plus the
+            // explicit deep-link trigger ids used by panel morphs. The
+            // duplicate audio-entry that used to register the same rect twice
+            // under "quick-settings" and "volume" was removed.
             { panel: "quick-settings", monitor: root.monitorName, geometry: root.chipRect(audioPowerCapsule.audioActionItem), cornerRadius: radius },
             { panel: "quick-settings", monitor: root.monitorName, geometry: root.chipRect(connectivityCapsule.networkActionItem), cornerRadius: radius, triggerId: "network" },
             { panel: "quick-settings", monitor: root.monitorName, geometry: root.chipRect(connectivityCapsule.bluetoothActionItem), cornerRadius: radius, triggerId: "bluetooth" },
-            { panel: "quick-settings", monitor: root.monitorName, geometry: root.chipRect(audioPowerCapsule.audioActionItem), cornerRadius: radius, triggerId: "volume" },
-            { panel: "quick-settings", monitor: root.monitorName, geometry: root.chipRect(audioPowerCapsule.powerActionItem), cornerRadius: radius, triggerId: "battery" }
+            { panel: "quick-settings", monitor: root.monitorName, geometry: root.chipRect(audioPowerCapsule.powerActionItem), cornerRadius: radius, triggerId: "battery" },
+            // Island source-kind triggers (used for click-away and morph
+            // origins). Without these a pinned dashboard's click-away test
+            // had no rect to compare against its own chip.
+            { panel: "quick-settings", monitor: root.monitorName, geometry: root.chipRect(cluster), cornerRadius: radius, triggerId: "workspace" },
+            { panel: "quick-settings", monitor: root.monitorName, geometry: root.chipRect(healthCapsule), cornerRadius: radius, triggerId: "health" },
+            { panel: "quick-settings", monitor: root.monitorName, geometry: root.chipRect(connectivityCapsule), cornerRadius: radius, triggerId: "connectivity" },
+            { panel: "quick-settings", monitor: root.monitorName, geometry: root.chipRect(audioPowerCapsule), cornerRadius: radius, triggerId: "audio-power" },
+            { panel: "notifications", monitor: root.monitorName, geometry: root.chipRect(notificationPill), cornerRadius: radius, triggerId: "notification-preview" },
+            { panel: "updates", monitor: root.monitorName, geometry: root.chipRect(updatePill), cornerRadius: radius, triggerId: "updates" },
+            { panel: "quick-settings", monitor: root.monitorName, geometry: root.chipRect(providerHealthDot), cornerRadius: radius, triggerId: "provider-health" }
         ];
+    }
+
+    // ── Flow State (Super+Shift+F) ──
+    // Focus profile + DND + ultra-minimal dimmed bar + optional Grayscale
+    // Focus shader + Island Pomodoro timer, restoring the previous state on
+    // exit. Only the primary monitor's bar performs the side effects.
+    function applyFlowEnter(recordPrevious) {
+        if (!root.primaryScreen) return;
+        if (recordPrevious) {
+            State.ShellMode.flowPrevDnd = root.notificationModel ? !!root.notificationModel.dnd : false;
+            State.ShellMode.flowPrevProfile = String(Theme.Tokens.currentProfile);
+            State.ShellMode.flowPrevShader = String(State.ShellMode.activeShader);
+            State.ShellMode.save();
+        }
+        if (root.notificationModel) root.notificationModel.setDnd(true);
+        if (!(Theme.Tokens.runtimeThemeActive && Theme.Tokens.lockedPalette))
+            Theme.Tokens.applyProfile("material-focus");
+        if (State.ShellMode.flowShaderEnabled && State.ShellMode.activeShader === "")
+            State.ShellMode.restoreShader("grayscale-focus");
+        if (root.islandHost && typeof root.islandHost.startTimer === "function"
+                && State.ShellMode.pomodoroMinutes > 0)
+            root.islandHost.startTimer(State.ShellMode.pomodoroMinutes * 60);
+    }
+    function applyFlowExit() {
+        if (!root.primaryScreen) return;
+        if (root.notificationModel) root.notificationModel.setDnd(!!State.ShellMode.flowPrevDnd);
+        if (State.ShellMode.flowPrevProfile !== ""
+                && !(Theme.Tokens.runtimeThemeActive && Theme.Tokens.lockedPalette))
+            Theme.Tokens.applyProfile(State.ShellMode.flowPrevProfile);
+        if (State.ShellMode.flowShaderEnabled) {
+            if (State.ShellMode.activeShader === "grayscale-focus"
+                    || State.ShellMode.flowPrevShader !== State.ShellMode.activeShader)
+                State.ShellMode.restoreShader(State.ShellMode.flowPrevShader || "");
+        }
+        if (root.islandHost && typeof root.islandHost.stopIslandTimer === "function")
+            root.islandHost.stopIslandTimer();
+    }
+    Connections {
+        target: State.ShellMode
+        function onFlowActiveChanged() {
+            if (State.ShellMode.flowActive) root.applyFlowEnter(true);
+            else root.applyFlowExit();
+        }
     }
 
     // Re-measure when anything that changes a capsule's width changes.
     onWidthChanged: morph.requestRegistration()
     onMonitorNameChanged: if (morph) morph.requestRegistration()
     onVisibleChanged: if (visible) morph.registerAll()
-    Component.onCompleted: { workspaces.refresh(); morph.requestRegistration(); }
+    onBarLayoutChanged: if (morph) morph.requestRegistration()
+    Component.onCompleted: {
+        workspaces.refresh();
+        morph.requestRegistration();
+        Qt.callLater(function() {
+            if (State.ShellMode.flowActive) root.applyFlowEnter(false);
+        });
+    }
+
+    // Auto-DND while fullscreen or screen-sharing (primary monitor only).
+    Local.AutoDnd {
+        hyprland: root.hyprland
+        notificationModel: root.notificationModel
+        screen: root.screen
+        primary: root.primaryScreen
+    }
 
     Connections {
         target: root.hyprland
@@ -172,11 +261,47 @@ Item {
             islandHost.sourceHoverChanged(kind, hovered, source);
     }
 
+    // Edge-to-edge sleek mode: one full-width glass slab behind the top bar.
+    Components.NoxLiquidGlass {
+        id: edgeGlass
+        anchors.fill: parent
+        visible: root.barLayout === "edge"
+        captureSource: root.screen
+        cornerRadius: 0
+        tint: Theme.Tokens.surfaceSurfaceContainerLow
+        glassAlpha: Theme.Tokens.glassPanelAlpha
+        elevationLevel: Theme.Tokens.elevationLow
+        screenWidth: root.screen && root.screen.width ? Number(root.screen.width) : 0
+        screenHeight: root.screen && root.screen.height ? Number(root.screen.height) : 0
+        backdropX: {
+            try { return edgeGlass.mapToItem(null, 0, 0).x; } catch (error) { return 0; }
+        }
+        backdropY: {
+            try { return edgeGlass.mapToItem(null, 0, 0).y; } catch (error) { return 0; }
+        }
+    }
+
+    // Vertical left rail layout is a separate left-anchored layer surface.
+    Local.RailWindow {
+        targetScreen: root.screen
+        active: root.barLayout === "rail"
+        noxd: root.noxd
+        hyprland: root.hyprland
+        audio: root.audio
+        battery: root.battery
+        network: root.network
+        bluetooth: root.bluetooth
+        notificationModel: root.notificationModel
+    }
+
     RowLayout {
         anchors.fill: parent
         anchors.leftMargin: root.outerMargin
         anchors.rightMargin: root.outerMargin
         spacing: root.groupGap
+        visible: root.barLayout !== "rail"
+        opacity: root.minimalMode ? 0.55 : 1.0
+        Behavior on opacity { NumberAnimation { duration: Theme.Tokens.durationShort; easing.type: Easing.OutCubic } }
 
         // ── LEFT ──
         RowLayout {
@@ -189,15 +314,27 @@ Item {
                 entries: workspaces.entries
                 presentation: function (name) { return workspaces.presentation(name); }
                 monitorName: root.monitorName
+                hyprland: root.hyprland
+                screen: root.screen
+                activeWorkspace: workspaces.activeWorkspace
                 onActivated: function (name) { workspaces.focus(name); }
                 onCycled: function (direction) { workspaces.cycle(direction); }
                 onHovered: function (name, hovered, pill) { root.islandHover("workspace", hovered, pill); }
+            }
+
+            Local.SpecialWorkspacePills {
+                id: specials
+                hyprland: root.hyprland
+                activeSpecial: root.activeSpecialName
+                Layout.alignment: Qt.AlignVCenter
+                visible: !root.minimalMode && specials.entries.length > 0
             }
 
             Components.HealthCapsule {
                 id: healthCapsule
                 systemModel: root.systemModel
                 Layout.alignment: Qt.AlignVCenter
+                visible: !root.minimalMode
                 onOpenSystem: root.toggleQuickSettings(healthCapsule, "system")
                 onHoveredChanged: function (hovered) {
                     root.islandHover("health", hovered, healthCapsule);
@@ -220,12 +357,25 @@ Item {
             onXChanged: morph.requestRegistration()
             onWidthChanged: morph.requestRegistration()
 
-            Rectangle {
+            // Right rail surface uses the shared Liquid Glass primitive so the
+            // bar follows the same Liquid/Frosted/Solid mode as the island.
+            Components.NoxLiquidGlass {
+                id: railGlass
                 anchors.fill: parent
-                radius: Theme.Tokens.radiusMd
-                color: Theme.Tokens.surfaceSurfaceContainerLow
-                border.color: Theme.Tokens.outlineSubtle
-                border.width: 1
+                visible: !root.minimalMode && root.barLayout !== "edge"
+                captureSource: root.screen
+                cornerRadius: Theme.Tokens.radiusMd
+                tint: Theme.Tokens.surfaceSurfaceContainerLow
+                glassAlpha: Theme.Tokens.glassPanelAlpha
+                elevationLevel: Theme.Tokens.elevationLow
+                screenWidth: root.screen && root.screen.width ? Number(root.screen.width) : 0
+                screenHeight: root.screen && root.screen.height ? Number(root.screen.height) : 0
+                backdropX: {
+                    try { return railGlass.mapToItem(null, 0, 0).x; } catch (error) { return 0; }
+                }
+                backdropY: {
+                    try { return railGlass.mapToItem(null, 0, 0).y; } catch (error) { return 0; }
+                }
             }
 
             RowLayout {
@@ -238,10 +388,11 @@ Item {
                 Local.TrayCapsule {
                     id: tray
                     Layout.alignment: Qt.AlignVCenter
+                    visible: !root.minimalMode
                 }
 
                 Rectangle {
-                    visible: tray.implicitWidth > 0
+                    visible: tray.implicitWidth > 0 && !root.minimalMode
                     Layout.alignment: Qt.AlignVCenter
                     width: 1
                     height: Theme.Tokens.scaled(16)
@@ -253,6 +404,7 @@ Item {
                     network: root.network
                     bluetooth: root.bluetooth
                     railMode: true
+                    visible: !root.minimalMode
                     Layout.alignment: Qt.AlignVCenter
                     onOpenNetwork: root.toggleQuickSettings(connectivityCapsule.networkActionItem, "network")
                     onOpenBluetooth: root.toggleQuickSettings(connectivityCapsule.bluetoothActionItem, "bluetooth")
@@ -262,10 +414,20 @@ Item {
                 }
 
                 Rectangle {
+                    visible: !root.minimalMode
                     Layout.alignment: Qt.AlignVCenter
                     width: 1
                     height: Theme.Tokens.scaled(16)
                     color: Theme.Tokens.outlineSubtle
+                }
+
+                Local.ContextPill {
+                    id: contextPill
+                    battery: root.battery
+                    systemModel: root.systemModel
+                    visible: !root.minimalMode
+                    Layout.alignment: Qt.AlignVCenter
+                    onOpenBattery: root.toggleQuickSettings(contextPill, "battery")
                 }
 
                 Components.AudioPowerCapsule {
@@ -273,6 +435,7 @@ Item {
                     audio: root.audio
                     battery: root.battery
                     railMode: true
+                    visible: !root.minimalMode
                     Layout.alignment: Qt.AlignVCenter
                     onToggleMute: root.toggleMute()
                     onAdjustVolume: function (delta) { root.adjustVolume(delta); }
@@ -283,6 +446,7 @@ Item {
                 }
 
                 Rectangle {
+                    visible: !root.minimalMode
                     Layout.alignment: Qt.AlignVCenter
                     width: 1
                     height: Theme.Tokens.scaled(16)
@@ -291,22 +455,27 @@ Item {
 
                 Local.MicIndicator {
                     id: micIndicator
+                    noxd: root.noxd
                     Layout.alignment: Qt.AlignVCenter
                 }
 
                 Local.CameraIndicator {
                     id: cameraIndicator
+                    noxd: root.noxd
                     Layout.alignment: Qt.AlignVCenter
                 }
 
                 Local.ScreenCaptureIndicator {
                     id: screenCaptureIndicator
                     notificationModel: root.notificationModel
+                    noxd: root.noxd
                     Layout.alignment: Qt.AlignVCenter
                 }
 
                 Local.AiBridgePill {
                     id: aiBridgePill
+                    aiBridge: root.aiBridge
+                    visible: !root.minimalMode && aiBridgePill.status !== null
                     Layout.alignment: Qt.AlignVCenter
                     onXChanged: morph.requestRegistration()
                     onWidthChanged: morph.requestRegistration()
@@ -315,6 +484,7 @@ Item {
 
                 Local.NotificationPill {
                     id: notificationPill
+                    visible: !root.minimalMode
                     onXChanged: morph.requestRegistration()
                     onWidthChanged: morph.requestRegistration()
                     count: !root.notificationModel || root.notificationModel.privacyRedacted ? 0
@@ -332,6 +502,7 @@ Item {
 
                 Local.UpdatePill {
                     id: updatePill
+                    visible: !root.minimalMode
                     launchState: root.updateLaunchState
                     launchMessage: root.updateLaunchMessage
                     checked: root.updates.checked
@@ -339,6 +510,8 @@ Item {
                     detailTooltip: root.updates.tooltip
                     railItem: true
                     Layout.alignment: Qt.AlignVCenter
+                    onXChanged: morph.requestRegistration()
+                    onWidthChanged: morph.requestRegistration()
                     onRunUpdate: root.runSystemUpdate()
                     onRefreshRequested: root.updates.refresh()
                     onHoverChangedToIsland: function (hovered) {
@@ -349,16 +522,20 @@ Item {
                 // Provider health dot — only visible when something is degraded.
                 Rectangle {
                     id: providerHealthDot
-                    visible: root.providerDegraded
+                    visible: root.providerDegraded && !root.minimalMode
                     width: Theme.Tokens.scaled(8)
                     height: Theme.Tokens.scaled(8)
                     radius: Theme.Tokens.scaled(4)
                     color: Theme.Tokens.stateWarning
                     Layout.alignment: Qt.AlignVCenter
+                    onXChanged: morph.requestRegistration()
+                    onWidthChanged: morph.requestRegistration()
+                    onVisibleChanged: morph.requestRegistration()
                     HoverHandler {
-                        onHoveredChanged: {
-                            if (hovered) root.islandHover("provider-health", true, providerHealthDot);
-                        }
+                        // Always forward both edges: forwarding only `true`
+                        // left the island's source-hover map stuck set after
+                        // the pointer left the dot.
+                        onHoveredChanged: root.islandHover("provider-health", hovered, providerHealthDot)
                     }
                 }
             }

@@ -38,7 +38,7 @@ Flickable {
             Layout.fillWidth: true
             spacing: Theme.Tokens.spacingMd
             Components.IconButton {
-                iconText: host.audio.outputMuted ? "⊘" : "◉"
+                iconText: host.audio.outputMuted ? "\uF026" : "\uF028"
                 accessibleName: "Toggle mute"
                 onClicked: { if (host.noxd.connected) { host.noxd.runAction({ audio_toggle_mute: { target: "output" } }); host.state.markAction("audio", host.audio.outputMuted ? "Unmuting…" : "Muting…"); } }
             }
@@ -65,7 +65,12 @@ Flickable {
                 RowLayout {
                     anchors.fill: parent
                     anchors.margins: Theme.Tokens.spacingSm
-                    Text { text: "◉"; color: modelData.active ? Theme.Tokens.tonalPrimary : Theme.Tokens.textMuted; font.pixelSize: Theme.Tokens.iconSm }
+                    Text {
+                        text: "\uF028"
+                        color: modelData.active ? Theme.Tokens.tonalPrimary : Theme.Tokens.textMuted
+                        font.family: Theme.Tokens.iconFont
+                        font.pixelSize: Theme.Tokens.iconSm
+                    }
                     Text {
                         text: modelData.description || modelData.name || "Unknown"
                         elide: Text.ElideRight; Layout.fillWidth: true
@@ -93,7 +98,7 @@ Flickable {
             Layout.fillWidth: true
             spacing: Theme.Tokens.spacingMd
             Components.IconButton {
-                iconText: host.audio.inputMuted ? "⊗" : "◌"
+                iconText: host.audio.inputMuted ? "\uF131" : "\uF130"
                 accessibleName: "Toggle mic mute"
                 onClicked: { if (host.noxd.connected) host.noxd.runAction({ audio_toggle_mute: { target: "input" } }) }
             }
@@ -120,7 +125,12 @@ Flickable {
                 RowLayout {
                     anchors.fill: parent
                     anchors.margins: Theme.Tokens.spacingSm
-                    Text { text: "◌"; color: modelData.active ? Theme.Tokens.tonalPrimary : Theme.Tokens.textMuted; font.pixelSize: Theme.Tokens.iconSm }
+                    Text {
+                        text: "\uF130"
+                        color: modelData.active ? Theme.Tokens.tonalPrimary : Theme.Tokens.textMuted
+                        font.family: Theme.Tokens.iconFont
+                        font.pixelSize: Theme.Tokens.iconSm
+                    }
                     Text {
                         text: modelData.description || modelData.name || "Unknown"
                         elide: Text.ElideRight; Layout.fillWidth: true

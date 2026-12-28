@@ -19,6 +19,7 @@ import "services" as Services
 import "config" as Config
 import "components" as Components
 import "core" as Core
+import "models" as Models
 
 ShellRoot {
     id: shellRoot
@@ -29,11 +30,25 @@ ShellRoot {
     AudioModel { id: audioModel }
     BrightnessModel { id: brightnessModel }
     PowerModel { id: powerModel }
-    SessionSecurityModel { id: sessionSecurity }
+    SessionSecurityModel { id: sessionSecurity; noxd: daemonClient }
     // noxd: the Wi-Fi connect flow lives in the model and issues the actions.
     NetworkModel { id: networkModel; noxd: daemonClient }
     BluetoothModel { id: bluetoothModel }
     MediaModel { id: mediaModel }
+    Models.AiBridgeModel {
+        id: aiBridgeModel
+        active: shellRoot.aiBridgeActive
+    }
+    Models.CavaModel {
+        id: cavaModel
+        mediaModel: mediaModel
+        audioModel: audioModel
+        active: shellRoot.cavaActive
+    }
+    property alias aiBridge: aiBridgeModel
+    property alias cava: cavaModel
+    property bool aiBridgeActive: true
+    property bool cavaActive: true
     // Named notifStore, not notificationModel: the id used to be
     // `notificationModel`, which silently shadowed the identically named
     // TopChrome/Bar property. `notificationModel: notificationModel` then
@@ -42,6 +57,7 @@ ShellRoot {
     // incapable of ever showing a count.
     NotificationModel {
         id: notifStore
+        noxd: daemonClient
         lockedRedacted: sessionSecurity.privacyRedacted
     }
 
@@ -53,6 +69,17 @@ ShellRoot {
         model: notifStore
     }
     property alias notificationBridge: notificationBridge
+    // Subtle micro-sounds (shutter, notifications, timers/build finish). The
+    // Settings panel toggles Tokens.soundEnabled, which this follows.
+    Components.NoxSound { id: soundEngine }
+    property alias sound: soundEngine
+    Connections {
+        target: notifStore
+        function onSigNotificationAdded(notification) {
+            if (notifStore.dnd || notifStore.privacyRedacted) return;
+            soundEngine.play("notification");
+        }
+    }
     CalendarModel { id: calendarModel; Component.onCompleted: start() }
     ClipboardModel { id: clipboardModel }
     SyncthingModel { id: syncthingModel; Component.onCompleted: start() }
@@ -64,7 +91,7 @@ ShellRoot {
     Component.onCompleted: {
         if (!Config.Apps.probed) Config.Apps.probe();
     }
-    WeatherModel { id: weatherModel; Component.onCompleted: start() }
+    WeatherModel { id: weatherModelInstance; Component.onCompleted: start() }
     SystemModel { id: systemModelInstance; Component.onCompleted: start() }
     UpdateModel { id: updateModel; Component.onCompleted: start() }
     CaptureSurface.QuickSnipSettings { id: quickSnipSettings; Component.onCompleted: load() }
@@ -89,11 +116,10 @@ ShellRoot {
     property alias ai: aiClientInstance
 
     // ── Per-screen instance trackers ──
-    InstanceTracker { id: ccTracker }
-    InstanceTracker { id: ncTracker }
-    InstanceTracker { id: calTracker }
+    // Only the radial wheel is per-screen and still needs a tracker; the
+    // Control Centre, notifications, calendar and media panels are registered
+    // with PanelController by their MorphSurface, so their trackers were dead.
     InstanceTracker { id: rwTracker }
-    InstanceTracker { id: mediaTracker }
     ActivityController { id: activityControllerInstance }
     Core.PanelController { id: panelController; triggerRegistry: morphRegistry }
     property alias coordinator: panelController
@@ -139,6 +165,11 @@ ShellRoot {
     Connections {
         target: daemonClient
         function onConnectionStateUpdated(state) {
+            // Privacy/lock models consume noxd state only. Reset them to
+            // fail-closed defaults while the socket is negotiating/reconnecting;
+            // no QML process polling is involved.
+            sessionSecurity.setConnectionState(state);
+            notifStore.setConnectionState(state);
             // Appearance and AI configuration both come from the daemon, so
             // refresh them once it is actually subscribed (phase 1.12, dec. 4).
             if (state === "subscribed") {
@@ -157,12 +188,19 @@ ShellRoot {
             for (var provider in snapshots) {
                 var snapshot = snapshots[provider];
                 if (provider === "hyprland") hyprlandModel.applySnapshot(snapshot);
-                else if (provider === "audio") audioModel.applySnapshot(snapshot);
+                else if (provider === "audio") {
+                    audioModel.applySnapshot(snapshot);
+                    notifStore.applyNoxdSnapshot(provider, snapshot);
+                }
                 else if (provider === "brightness") brightnessModel.applySnapshot(snapshot);
                 else if (provider === "power") powerModel.applySnapshot(snapshot)
                 else if (provider === "network") networkModel.applySnapshot(snapshot);
                 else if (provider === "bluetooth") bluetoothModel.applySnapshot(snapshot);
                 else if (provider === "media") mediaModel.applySnapshot(snapshot);
+                else if (provider === "privacy" || provider === "pipewire" || provider === "session" || provider === "session_lock" || provider === "lock") {
+                    sessionSecurity.applyNoxdSnapshot(provider, snapshot);
+                    notifStore.applyNoxdSnapshot(provider, snapshot);
+                }
             }
         }
         function onEventReceived(event) {
@@ -227,7 +265,7 @@ ShellRoot {
             }
             Component {
                 id: aiBridgeComponent
-                AiBridgeSurface.AiBridgePanel { screen: morphSurface.screen }
+                AiBridgeSurface.AiBridgePanel { screen: morphSurface.screen; aiBridge: aiBridgeModel }
             }
             Component.onCompleted: {
                 panelController.registerPanel("quick-settings", this);
@@ -344,41 +382,195 @@ ShellRoot {
     function openRadialWheel()   { var r = rwTracker.forScreen(null); if (r) r.open(); }
     function closeRadialWheel()  { var r = rwTracker.forScreen(null); if (r) r.close(); }
 
-    // ── Dashboard (full-screen modal, singleton) ──
-    DashboardSurface.Dashboard {
-        id: dashboard
-        noxd: daemonClient; hyprland: hyprlandModel
-        audio: audioModel; battery: powerModel; network: networkModel
-        calModel: calendarModel
-        weatherModel: weatherModel
-        systemModel: systemModelInstance
-        screen: Quickshell.activeScreen || null
-        onRequestCaptureAfterClose: shellRoot.openCapture()
-        Component.onCompleted: panelController.registerModal(this)
-        Component.onDestruction: panelController.unregisterModal(this)
+    // ── Lazy modal loaders ──
+    // A modal is created only while requested or while its own lifecycle is
+    // still running its close animation, then destroyed. The Loader keeps the
+    // public shell API and the PanelController modal registry unchanged.
+    function assignSurfaceProperty(surface, name, value) {
+        if (!surface) return;
+        try { surface[name] = value; } catch (error) {}
     }
-    function toggleDashboard() { panelController.toggleModal(dashboard); }
-    function openDashboard()   { panelController.openModal(dashboard); }
-    function closeDashboard()  { dashboard.close(); }
+    function configureExternalSurface(surface, kind) {
+        if (!surface) return;
+        assignSurfaceProperty(surface, "noxd", daemonClient);
+        assignSurfaceProperty(surface, "coordinator", panelController);
+        assignSurfaceProperty(surface, "screen", Quickshell.activeScreen || null);
+        if (kind === "power") {
+            assignSurfaceProperty(surface, "hyprland", hyprlandModel);
+            assignSurfaceProperty(surface, "battery", powerModel);
+            assignSurfaceProperty(surface, "power", powerModel);
+        } else if (kind === "wallpaper") {
+            assignSurfaceProperty(surface, "wallModel", wallpaperModel);
+            assignSurfaceProperty(surface, "hyprland", hyprlandModel);
+            assignSurfaceProperty(surface, "audio", audioModel);
+            assignSurfaceProperty(surface, "weatherModel", weatherModelInstance);
+        } else if (kind === "scratchpad") {
+            assignSurfaceProperty(surface, "clipboardModel", clipboardModel);
+            assignSurfaceProperty(surface, "hyprland", hyprlandModel);
+        } else if (kind === "overview") {
+            assignSurfaceProperty(surface, "hyprland", hyprlandModel);
+            assignSurfaceProperty(surface, "hyprlandModel", hyprlandModel);
+        } else if (kind === "lock") {
+            assignSurfaceProperty(surface, "audio", audioModel);
+            assignSurfaceProperty(surface, "media", mediaModel);
+            assignSurfaceProperty(surface, "cava", cavaModel);
+            assignSurfaceProperty(surface, "weatherModel", weatherModelInstance);
+            assignSurfaceProperty(surface, "calendarModel", calendarModel);
+            assignSurfaceProperty(surface, "sessionSecurity", sessionSecurity);
+        }
+    }
+
+    // ── Dashboard (full-screen modal, lazy-loaded singleton) ──
+    property bool dashboardOpen: false
+    property bool dashboardClosing: false
+    property string dashboardAction: ""
+    Loader {
+        id: dashboardLoader
+        active: shellRoot.dashboardOpen || shellRoot.dashboardClosing
+        sourceComponent: Component {
+            DashboardSurface.Dashboard {
+                noxd: daemonClient; hyprland: hyprlandModel
+                audio: audioModel; battery: powerModel; network: networkModel
+                calModel: calendarModel
+                weatherModel: weatherModelInstance
+                systemModel: systemModelInstance
+                screen: Quickshell.activeScreen || null
+                onRequestCaptureAfterClose: shellRoot.openCapture()
+            }
+        }
+        onLoaded: {
+            var surface = item;
+            if (!surface) return;
+            var action = shellRoot.dashboardAction;
+            shellRoot.dashboardAction = "";
+            if (action === "open" || action === "toggle")
+                panelController.openModal(surface);
+        }
+    }
+    Connections {
+        target: dashboardLoader.item
+        function onVisibleChanged() {
+            if (!dashboardLoader.item) return;
+            shellRoot.dashboardOpen = dashboardLoader.item.visible;
+            shellRoot.dashboardClosing = false;
+        }
+    }
+    function toggleDashboard() {
+        var surface = dashboardLoader.item;
+        if (surface) { panelController.toggleModal(surface); return; }
+        dashboardAction = "open";
+        dashboardOpen = true;
+    }
+    function openDashboard() {
+        var surface = dashboardLoader.item;
+        if (surface) {
+            dashboardOpen = true;
+            dashboardClosing = false;
+            panelController.openModal(surface);
+            return;
+        }
+        dashboardAction = "open";
+        dashboardOpen = true;
+    }
+    function closeDashboard() {
+        var surface = dashboardLoader.item;
+        dashboardAction = "";
+        if (!surface) { dashboardOpen = false; dashboardClosing = false; return; }
+        dashboardOpen = false;
+        dashboardClosing = true;
+        if (typeof surface.close === "function") surface.close();
+        else dashboardClosing = false;
+    }
 
     // Nox Atlas is the single visual window/workspace overview. It replaces
     // the external overview plugin and its Rofi fallback while using the
     // compositor's live toplevel model and screencopy path.
-    function toggleAtlas() { panelController.toggleModal(atlas); }
-    function openAtlas() { panelController.openModal(atlas); }
-    function closeAtlas() { atlas.close(); }
-
-    // ── Settings Panel (modal, singleton) ──
-    SettingsSurface.SettingsPanel {
-        id: settingsPanel
-        noxd: daemonClient
-        screen: Quickshell.activeScreen || null
-        Component.onCompleted: panelController.registerModal(this)
-        Component.onDestruction: panelController.unregisterModal(this)
+    property bool atlasOpen: false
+    property bool atlasClosing: false
+    property string atlasAction: ""
+    function toggleAtlas() {
+        var surface = atlasLoader.item;
+        if (surface) { panelController.toggleModal(surface); return; }
+        atlasAction = "open";
+        atlasOpen = true;
     }
-    function toggleSettings() { panelController.toggleModal(settingsPanel); }
-    function openSettings()   { panelController.openModal(settingsPanel); }
-    function closeSettings()  { settingsPanel.close(); }
+    function openAtlas() {
+        var surface = atlasLoader.item;
+        if (surface) {
+            atlasOpen = true;
+            atlasClosing = false;
+            panelController.openModal(surface);
+            return;
+        }
+        atlasAction = "open";
+        atlasOpen = true;
+    }
+    function closeAtlas() {
+        var surface = atlasLoader.item;
+        atlasAction = "";
+        if (!surface) { atlasOpen = false; atlasClosing = false; return; }
+        atlasOpen = false;
+        atlasClosing = true;
+        if (typeof surface.close === "function") surface.close();
+        else atlasClosing = false;
+    }
+
+    // ── Settings Panel (modal, lazy-loaded singleton) ──
+    property bool settingsPanelOpen: false
+    property bool settingsPanelClosing: false
+    property string settingsPanelAction: ""
+    Loader {
+        id: settingsPanelLoader
+        active: shellRoot.settingsPanelOpen || shellRoot.settingsPanelClosing
+        sourceComponent: Component {
+            SettingsSurface.SettingsPanel {
+                noxd: daemonClient
+                screen: Quickshell.activeScreen || null
+            }
+        }
+        onLoaded: {
+            var surface = item;
+            if (!surface) return;
+            var action = shellRoot.settingsPanelAction;
+            shellRoot.settingsPanelAction = "";
+            if (action === "open" || action === "toggle")
+                panelController.openModal(surface);
+        }
+    }
+    Connections {
+        target: settingsPanelLoader.item
+        function onVisibleChanged() {
+            if (!settingsPanelLoader.item) return;
+            shellRoot.settingsPanelOpen = settingsPanelLoader.item.visible;
+            shellRoot.settingsPanelClosing = false;
+        }
+    }
+    function toggleSettings() {
+        var surface = settingsPanelLoader.item;
+        if (surface) { panelController.toggleModal(surface); return; }
+        settingsPanelAction = "open";
+        settingsPanelOpen = true;
+    }
+    function openSettings() {
+        var surface = settingsPanelLoader.item;
+        if (surface) {
+            settingsPanelOpen = true;
+            settingsPanelClosing = false;
+            panelController.openModal(surface);
+            return;
+        }
+        settingsPanelAction = "open";
+        settingsPanelOpen = true;
+    }
+    function closeSettings() {
+        var surface = settingsPanelLoader.item;
+        settingsPanelAction = "";
+        if (!surface) { settingsPanelOpen = false; settingsPanelClosing = false; return; }
+        settingsPanelOpen = false;
+        settingsPanelClosing = true;
+        if (typeof surface.close === "function") surface.close();
+        else settingsPanelClosing = false;
+    }
 
     // ── DND / Night Light (IPC convenience) ──
     // DND is a property on notifStore, not a command. It used to shell out to
@@ -394,38 +586,92 @@ ShellRoot {
     function toggleDnd() { notifStore.toggleDnd(); }
     function toggleNightLight() { nightLightToggle.running = true; }
 
-    // ── Capture overlay (modal, singleton) ──
-    CaptureSurface.Capture {
-        id: capture
-        noxd: daemonClient
-        aiClient: aiClientInstance
-        screen: Quickshell.activeScreen || null
-        onFullScreenCaptureRequested: dest => {
-            // JSON.stringify does the shell quoting here. The previous version
-            // interpolated the path into a nested "$(dirname '...')" inside a
-            // QML string, which is where the quoting bugs came from.
-            var dir = dest.substring(0, dest.lastIndexOf("/"));
-            captureFullScreen.runShell(
-                "mkdir -p " + JSON.stringify(dir)
-                + " && grim " + JSON.stringify(dest)
-                + " && notify-send 'Screenshot saved' " + JSON.stringify(dest) + " -t 3000");
+    // ── Capture overlay (modal, lazy-loaded singleton) ──
+    property bool captureOpen: false
+    property bool captureClosing: false
+    property string captureAction: ""
+    Loader {
+        id: captureLoader
+        active: shellRoot.captureOpen || shellRoot.captureClosing
+        sourceComponent: Component {
+            CaptureSurface.Capture {
+                noxd: daemonClient
+                aiClient: aiClientInstance
+                screen: Quickshell.activeScreen || null
+                onFullScreenCaptureRequested: dest => {
+                    shellRoot.runFullScreenCapture(dest);
+                }
+            }
         }
-        Component.onCompleted: panelController.registerModal(this)
-        Component.onDestruction: panelController.unregisterModal(this)
+        onLoaded: {
+            var surface = item;
+            if (!surface) return;
+            var action = shellRoot.captureAction;
+            shellRoot.captureAction = "";
+            if (action === "open" || action === "toggle")
+                panelController.openModal(surface);
+        }
+    }
+    Connections {
+        target: captureLoader.item
+        function onVisibleChanged() {
+            if (!captureLoader.item) return;
+            shellRoot.captureOpen = captureLoader.item.visible;
+            shellRoot.captureClosing = false;
+        }
+    }
+    function runFullScreenCapture(dest) {
+        // JSON.stringify does the shell quoting here. The previous version
+        // interpolated the path into a nested "$(dirname '...')" inside a
+        // QML string, which is where the quoting bugs came from.
+        var dir = dest.substring(0, dest.lastIndexOf("/"));
+        captureFullScreen.runShell(
+            "mkdir -p " + JSON.stringify(dir)
+            + " && grim " + JSON.stringify(dest)
+            + " && notify-send 'Screenshot saved' " + JSON.stringify(dest) + " -t 3000");
+    }
+    function completeCapture(success) {
+        var surface = captureLoader.item;
+        if (surface && typeof surface.completeCapture === "function")
+            surface.completeCapture(success);
     }
     property Components.Command captureFullScreen: Components.Command {
         label: "Screenshot"
         onExited: function(code) {
-            capture.completeCapture(code === 0);
-            if (code !== 0) console.warn("screenshot failed:", captureFullScreen.failureText());
+            shellRoot.completeCapture(code === 0);
+            if (code === 0) soundEngine.play("shutter");
+            else console.warn("screenshot failed:", captureFullScreen.failureText());
         }
         // The grim failure notification moved into onExited above: one place
         // reports the real exit code instead of the shell string building a
         // second, always-identical "grim returned an error" message.
     }
-    function toggleCapture() { panelController.toggleModal(capture); }
-    function openCapture()   { panelController.openModal(capture); }
-    function closeCapture()  { capture.close(); }
+    function toggleCapture() {
+        var surface = captureLoader.item;
+        if (surface) { panelController.toggleModal(surface); return; }
+        captureAction = "open";
+        captureOpen = true;
+    }
+    function openCapture() {
+        var surface = captureLoader.item;
+        if (surface) {
+            captureOpen = true;
+            captureClosing = false;
+            panelController.openModal(surface);
+            return;
+        }
+        captureAction = "open";
+        captureOpen = true;
+    }
+    function closeCapture() {
+        var surface = captureLoader.item;
+        captureAction = "";
+        if (!surface) { captureOpen = false; captureClosing = false; return; }
+        captureOpen = false;
+        captureClosing = true;
+        if (typeof surface.close === "function") surface.close();
+        else captureClosing = false;
+    }
 
     // Launcher is mounted in the same per-monitor morph host as every other
     // shell surface. The public functions remain unchanged for IPC/keybinds.
@@ -476,6 +722,21 @@ ShellRoot {
         function toggleSettings() { shellRoot.toggleSettings(); }
         function openSettings()   { shellRoot.openSettings(); }
         function closeSettings()  { shellRoot.closeSettings(); }
+        function togglePowerOverlay() { shellRoot.togglePowerOverlay(); }
+        function openPowerOverlay()   { shellRoot.openPowerOverlay(); }
+        function closePowerOverlay()  { shellRoot.closePowerOverlay(); }
+        function toggleWallpaperCarousel() { shellRoot.toggleWallpaperCarousel(); }
+        function openWallpaperCarousel()   { shellRoot.openWallpaperCarousel(); }
+        function closeWallpaperCarousel()  { shellRoot.closeWallpaperCarousel(); }
+        function toggleScratchpadNote() { shellRoot.toggleScratchpadNote(); }
+        function openScratchpadNote()   { shellRoot.openScratchpadNote(); }
+        function closeScratchpadNote()  { shellRoot.closeScratchpadNote(); }
+        function toggleWorkspaceOverview() { shellRoot.toggleWorkspaceOverview(); }
+        function openWorkspaceOverview()   { shellRoot.openWorkspaceOverview(); }
+        function closeWorkspaceOverview()  { shellRoot.closeWorkspaceOverview(); }
+        function toggleLockScreen() { shellRoot.toggleLockScreen(); }
+        function openLockScreen()   { shellRoot.openLockScreen(); }
+        function closeLockScreen()  { shellRoot.closeLockScreen(); }
         function toggleDnd()      { shellRoot.toggleDnd(); }
         function toggleNightLight() { shellRoot.toggleNightLight(); }
         function handleEscape()     { return shellRoot.coordinator ? shellRoot.coordinator.handleEscape() : false; }
@@ -511,17 +772,348 @@ ShellRoot {
             media: mediaModel; notificationModel: notifStore
             systemModel: systemModelInstance; syncthing: syncthingModel
             brightness: brightnessModel; updates: updateModel
+            aiBridge: aiBridgeModel
             calModel: calendarModel; launcherComponent: launcherDefinition
             activityController: activityControllerInstance
         }
     }
 
-    // Declared after the per-screen chrome so the full-screen overlay stacks
-    // above the rail on compositors that order equal-layer surfaces by age.
-    AtlasSurface.Atlas {
-        id: atlas
-        screen: Quickshell.activeScreen || null
-        coordinator: panelController
-        hyprlandModel: hyprlandModel
+    // Declared after the per-screen chrome so full-screen overlays stack above
+    // the rail on compositors that order equal-layer surfaces by age.
+    Loader {
+        id: atlasLoader
+        active: shellRoot.atlasOpen || shellRoot.atlasClosing
+        sourceComponent: Component {
+            AtlasSurface.Atlas {
+                screen: Quickshell.activeScreen || null
+                coordinator: panelController
+                hyprlandModel: hyprlandModel
+            }
+        }
+        onLoaded: {
+            var surface = item;
+            if (!surface) return;
+            var action = shellRoot.atlasAction;
+            shellRoot.atlasAction = "";
+            if (action === "open" || action === "toggle")
+                panelController.openModal(surface);
+        }
+    }
+    Connections {
+        target: atlasLoader.item
+        function onVisibleChanged() {
+            if (!atlasLoader.item) return;
+            shellRoot.atlasOpen = atlasLoader.item.visible;
+            shellRoot.atlasClosing = false;
+        }
+    }
+
+    // ── Lazy full-screen overlays owned by Wave 2.5 surfaces ──
+    // These files may be added by a sibling task. A source Loader keeps this
+    // shell compiling while unmounted and loads each surface only on demand.
+    property bool powerOverlayOpen: false
+    property bool powerOverlayClosing: false
+    property string powerOverlayAction: ""
+    Loader {
+        id: powerOverlayLoader
+        active: shellRoot.powerOverlayOpen || shellRoot.powerOverlayClosing
+        source: Qt.resolvedUrl("surfaces/power/PowerOverlay.qml")
+        onLoaded: {
+            var surface = item;
+            if (!surface) return;
+            shellRoot.configureExternalSurface(surface, "power");
+            var action = shellRoot.powerOverlayAction;
+            shellRoot.powerOverlayAction = "";
+            if (action === "open" || action === "toggle")
+                panelController.openModal(surface);
+        }
+        onStatusChanged: {
+            if (status !== Loader.Error) return;
+            console.warn("shell: PowerOverlay surface unavailable");
+            shellRoot.powerOverlayOpen = false;
+            shellRoot.powerOverlayClosing = false;
+            shellRoot.powerOverlayAction = "";
+        }
+    }
+    Connections {
+        target: powerOverlayLoader.item
+        function onVisibleChanged() {
+            if (!powerOverlayLoader.item) return;
+            shellRoot.powerOverlayOpen = powerOverlayLoader.item.visible;
+            shellRoot.powerOverlayClosing = false;
+        }
+    }
+    function togglePowerOverlay() {
+        var surface = powerOverlayLoader.item;
+        if (surface) { panelController.toggleModal(surface); return; }
+        powerOverlayAction = "open";
+        powerOverlayOpen = true;
+    }
+    function openPowerOverlay() {
+        var surface = powerOverlayLoader.item;
+        if (surface) {
+            powerOverlayOpen = true;
+            powerOverlayClosing = false;
+            panelController.openModal(surface);
+            return;
+        }
+        powerOverlayAction = "open";
+        powerOverlayOpen = true;
+    }
+    function closePowerOverlay() {
+        var surface = powerOverlayLoader.item;
+        powerOverlayAction = "";
+        if (!surface) { powerOverlayOpen = false; powerOverlayClosing = false; return; }
+        powerOverlayOpen = false;
+        powerOverlayClosing = true;
+        if (typeof surface.close === "function") surface.close();
+        else powerOverlayClosing = false;
+    }
+
+    property bool wallpaperCarouselOpen: false
+    property bool wallpaperCarouselClosing: false
+    property string wallpaperCarouselAction: ""
+    Loader {
+        id: wallpaperCarouselLoader
+        active: shellRoot.wallpaperCarouselOpen || shellRoot.wallpaperCarouselClosing
+        source: Qt.resolvedUrl("surfaces/wallpaper/WallpaperCarousel.qml")
+        onLoaded: {
+            var surface = item;
+            if (!surface) return;
+            shellRoot.configureExternalSurface(surface, "wallpaper");
+            var action = shellRoot.wallpaperCarouselAction;
+            shellRoot.wallpaperCarouselAction = "";
+            if (action === "open" || action === "toggle")
+                panelController.openModal(surface);
+        }
+        onStatusChanged: {
+            if (status !== Loader.Error) return;
+            console.warn("shell: WallpaperCarousel surface unavailable");
+            shellRoot.wallpaperCarouselOpen = false;
+            shellRoot.wallpaperCarouselClosing = false;
+            shellRoot.wallpaperCarouselAction = "";
+        }
+    }
+    Connections {
+        target: wallpaperCarouselLoader.item
+        function onVisibleChanged() {
+            if (!wallpaperCarouselLoader.item) return;
+            shellRoot.wallpaperCarouselOpen = wallpaperCarouselLoader.item.visible;
+            shellRoot.wallpaperCarouselClosing = false;
+        }
+    }
+    function toggleWallpaperCarousel() {
+        var surface = wallpaperCarouselLoader.item;
+        if (surface) { panelController.toggleModal(surface); return; }
+        wallpaperCarouselAction = "open";
+        wallpaperCarouselOpen = true;
+    }
+    function openWallpaperCarousel() {
+        var surface = wallpaperCarouselLoader.item;
+        if (surface) {
+            wallpaperCarouselOpen = true;
+            wallpaperCarouselClosing = false;
+            panelController.openModal(surface);
+            return;
+        }
+        wallpaperCarouselAction = "open";
+        wallpaperCarouselOpen = true;
+    }
+    function closeWallpaperCarousel() {
+        var surface = wallpaperCarouselLoader.item;
+        wallpaperCarouselAction = "";
+        if (!surface) { wallpaperCarouselOpen = false; wallpaperCarouselClosing = false; return; }
+        wallpaperCarouselOpen = false;
+        wallpaperCarouselClosing = true;
+        if (typeof surface.close === "function") surface.close();
+        else wallpaperCarouselClosing = false;
+    }
+
+    property bool scratchpadNoteOpen: false
+    property bool scratchpadNoteClosing: false
+    property string scratchpadNoteAction: ""
+    Loader {
+        id: scratchpadNoteLoader
+        active: shellRoot.scratchpadNoteOpen || shellRoot.scratchpadNoteClosing
+        source: Qt.resolvedUrl("surfaces/scratchpad/ScratchpadNote.qml")
+        onLoaded: {
+            var surface = item;
+            if (!surface) return;
+            shellRoot.configureExternalSurface(surface, "scratchpad");
+            var action = shellRoot.scratchpadNoteAction;
+            shellRoot.scratchpadNoteAction = "";
+            if (action === "open" || action === "toggle")
+                panelController.openModal(surface);
+        }
+        onStatusChanged: {
+            if (status !== Loader.Error) return;
+            console.warn("shell: ScratchpadNote surface unavailable");
+            shellRoot.scratchpadNoteOpen = false;
+            shellRoot.scratchpadNoteClosing = false;
+            shellRoot.scratchpadNoteAction = "";
+        }
+    }
+    Connections {
+        target: scratchpadNoteLoader.item
+        function onVisibleChanged() {
+            if (!scratchpadNoteLoader.item) return;
+            shellRoot.scratchpadNoteOpen = scratchpadNoteLoader.item.visible;
+            shellRoot.scratchpadNoteClosing = false;
+        }
+    }
+    function toggleScratchpadNote() {
+        var surface = scratchpadNoteLoader.item;
+        if (surface) { panelController.toggleModal(surface); return; }
+        scratchpadNoteAction = "open";
+        scratchpadNoteOpen = true;
+    }
+    function openScratchpadNote() {
+        var surface = scratchpadNoteLoader.item;
+        if (surface) {
+            scratchpadNoteOpen = true;
+            scratchpadNoteClosing = false;
+            panelController.openModal(surface);
+            return;
+        }
+        scratchpadNoteAction = "open";
+        scratchpadNoteOpen = true;
+    }
+    function closeScratchpadNote() {
+        var surface = scratchpadNoteLoader.item;
+        scratchpadNoteAction = "";
+        if (!surface) { scratchpadNoteOpen = false; scratchpadNoteClosing = false; return; }
+        scratchpadNoteOpen = false;
+        scratchpadNoteClosing = true;
+        if (typeof surface.close === "function") surface.close();
+        else scratchpadNoteClosing = false;
+    }
+
+    property bool workspaceOverviewOpen: false
+    property bool workspaceOverviewClosing: false
+    property string workspaceOverviewAction: ""
+    Loader {
+        id: workspaceOverviewLoader
+        active: shellRoot.workspaceOverviewOpen || shellRoot.workspaceOverviewClosing
+        source: Qt.resolvedUrl("surfaces/overview/WorkspaceOverview.qml")
+        onLoaded: {
+            var surface = item;
+            if (!surface) return;
+            shellRoot.configureExternalSurface(surface, "overview");
+            var action = shellRoot.workspaceOverviewAction;
+            shellRoot.workspaceOverviewAction = "";
+            if (action === "open" || action === "toggle")
+                panelController.openModal(surface);
+        }
+        onStatusChanged: {
+            if (status !== Loader.Error) return;
+            console.warn("shell: WorkspaceOverview surface unavailable");
+            shellRoot.workspaceOverviewOpen = false;
+            shellRoot.workspaceOverviewClosing = false;
+            shellRoot.workspaceOverviewAction = "";
+        }
+    }
+    Connections {
+        target: workspaceOverviewLoader.item
+        function onVisibleChanged() {
+            if (!workspaceOverviewLoader.item) return;
+            shellRoot.workspaceOverviewOpen = workspaceOverviewLoader.item.visible;
+            shellRoot.workspaceOverviewClosing = false;
+        }
+    }
+    function toggleWorkspaceOverview() {
+        var surface = workspaceOverviewLoader.item;
+        if (surface) { panelController.toggleModal(surface); return; }
+        workspaceOverviewAction = "open";
+        workspaceOverviewOpen = true;
+    }
+    function openWorkspaceOverview() {
+        var surface = workspaceOverviewLoader.item;
+        if (surface) {
+            workspaceOverviewOpen = true;
+            workspaceOverviewClosing = false;
+            panelController.openModal(surface);
+            return;
+        }
+        workspaceOverviewAction = "open";
+        workspaceOverviewOpen = true;
+    }
+    function closeWorkspaceOverview() {
+        var surface = workspaceOverviewLoader.item;
+        workspaceOverviewAction = "";
+        if (!surface) { workspaceOverviewOpen = false; workspaceOverviewClosing = false; return; }
+        workspaceOverviewOpen = false;
+        workspaceOverviewClosing = true;
+        if (typeof surface.close === "function") surface.close();
+        else workspaceOverviewClosing = false;
+    }
+
+    property bool lockScreenOpen: false
+    property bool lockScreenClosing: false
+    property string lockScreenAction: ""
+    Loader {
+        id: lockScreenLoader
+        active: shellRoot.lockScreenOpen || shellRoot.lockScreenClosing
+        source: Qt.resolvedUrl("surfaces/lockscreen/LockScreen.qml")
+        onLoaded: {
+            var surface = item;
+            if (!surface) return;
+            shellRoot.configureExternalSurface(surface, "lock");
+            var action = shellRoot.lockScreenAction;
+            shellRoot.lockScreenAction = "";
+            if (action === "open" || action === "toggle") {
+                if (typeof surface.open === "function") surface.open();
+                else if (typeof surface.toggle === "function") surface.toggle();
+            }
+        }
+        onStatusChanged: {
+            if (status !== Loader.Error) return;
+            console.warn("shell: LockScreen surface unavailable");
+            shellRoot.lockScreenOpen = false;
+            shellRoot.lockScreenClosing = false;
+            shellRoot.lockScreenAction = "";
+        }
+    }
+    Connections {
+        target: lockScreenLoader.item
+        function onVisibleChanged() {
+            if (!lockScreenLoader.item) return;
+            shellRoot.lockScreenOpen = lockScreenLoader.item.visible;
+            shellRoot.lockScreenClosing = false;
+        }
+    }
+    function toggleLockScreen() {
+        var surface = lockScreenLoader.item;
+        if (surface) {
+            if (surface.visible) {
+                if (typeof surface.close === "function") surface.close();
+            } else if (typeof surface.toggle === "function") {
+                surface.toggle();
+            } else if (typeof surface.open === "function") {
+                surface.open();
+            }
+            return;
+        }
+        lockScreenAction = "open";
+        lockScreenOpen = true;
+    }
+    function openLockScreen() {
+        var surface = lockScreenLoader.item;
+        lockScreenOpen = true;
+        lockScreenClosing = false;
+        if (!surface) {
+            lockScreenAction = "open";
+            return;
+        }
+        if (typeof surface.open === "function") surface.open();
+        else if (typeof surface.toggle === "function") surface.toggle();
+    }
+    function closeLockScreen() {
+        var surface = lockScreenLoader.item;
+        lockScreenAction = "";
+        if (!surface) { lockScreenOpen = false; lockScreenClosing = false; return; }
+        lockScreenOpen = false;
+        lockScreenClosing = true;
+        if (typeof surface.close === "function") surface.close();
+        else lockScreenClosing = false;
     }
 }

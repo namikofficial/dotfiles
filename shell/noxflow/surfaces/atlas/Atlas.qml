@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
 import Quickshell
+import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import "../../theme" as Theme
@@ -9,6 +10,7 @@ import "../../components" as Components
 import "." as Local
 import "AtlasHistory.js" as AtlasHistory
 import "AtlasLayout.js" as AtlasLayout
+import "KeybindParser.js" as KeybindParser
 
 PanelWindow {
     id: root
@@ -20,6 +22,30 @@ PanelWindow {
     property alias openProgress: lifecycle.openProgress
     property bool previewsActive: false
     property var focusHistory: []
+
+    // ── Keybind HUD (Super+? / "?" inside Atlas) ──
+    // Parsed from hypr/conf/*.lua, tmux.conf and nvim keymaps.lua on open, so
+    // the HUD always reflects the live configuration rather than a stale list.
+    property string mode: "workspace"       // workspace | keybinds
+    property var keybinds: []
+    property bool keybindBusy: false
+    property bool keybindScanStarted: false
+    property string keybindError: ""
+    property string keybindFilter: ""
+    property int keybindSelected: 0
+    readonly property var filteredKeybinds: {
+        var out = [];
+        for (var i = 0; i < root.keybinds.length; i++) {
+            if (KeybindParser.matches(root.keybinds[i], root.keybindFilter))
+                out.push(root.keybinds[i]);
+        }
+        return out;
+    }
+    readonly property string repoRootPath: {
+        var url = String(Qt.resolvedUrl("../../../../"));
+        if (url.indexOf("file://") === 0) url = url.slice(7);
+        return decodeURIComponent(url).replace(/\/$/, "");
+    }
 
     anchors.top: true
     anchors.bottom: true
@@ -46,10 +72,66 @@ PanelWindow {
         lifecycle.open();
         Qt.callLater(selectFocusedWorkspace);
     }
+    function openKeybinds() {
+        mode = "keybinds";
+        lifecycle.open();
+        scanKeybinds();
+        Qt.callLater(function() { if (keybindSearch) keybindSearch.forceActiveFocus(); });
+    }
     function close() { lifecycle.requestClose("close"); }
     function toggle() {
         if (lifecycle.active) close();
         else open();
+    }
+    function toggleMode() {
+        if (root.mode === "keybinds") {
+            root.mode = "workspace";
+            Qt.callLater(selectFocusedWorkspace);
+        } else {
+            root.mode = "keybinds";
+            if (!root.keybindScanStarted) root.scanKeybinds();
+            Qt.callLater(function() { if (keybindSearch) keybindSearch.forceActiveFocus(); });
+        }
+    }
+
+    function shellQuote(value) {
+        return "'" + String(value).replace(/'/g, "'\\''") + "'";
+    }
+
+    property Components.Command keybindScanner: Components.Command {
+        label: "Parse live keybinds"
+        onStarted: { root.keybindBusy = true; root.keybindError = ""; }
+        onExited: function(code) {
+            root.keybindBusy = false;
+            if (code !== 0) {
+                root.keybindError = root.keybindScanner.failureText();
+                return;
+            }
+            root.keybinds = KeybindParser.parseBundle(root.keybindScanner.output);
+            root.keybindSelected = 0;
+        }
+    }
+
+    function scanKeybinds() {
+        if (keybindScanner.running) return;
+        keybindScanStarted = true;
+        keybindError = "";
+        var home = Quickshell.env("HOME") || "";
+        var repo = root.repoRootPath;
+        var script = [
+            'emit() { [ -f "$1" ] || return 0; printf "@@FILE:%s\\n" "$2"; cat "$1"; printf "\\n"; }',
+            'for f in ' + shellQuote(repo + "/hypr/conf") + '/*.lua; do '
+                + 'emit "$f" "hypr/$(basename "$f")"; done',
+            'if [ ! -e ' + shellQuote(repo + "/hypr/conf") + ' ]; then '
+                + 'for f in "$HOME/.config/hypr/conf"/*.lua; do '
+                + 'emit "$f" "hypr/$(basename "$f")"; done; fi',
+            'emit "$HOME/.tmux.conf" "tmux.conf"',
+            'emit "$HOME/.config/tmux/tmux.conf" "tmux.conf"',
+            'emit ' + shellQuote(repo + "/tmux/tmux.conf") + ' "tmux.conf"',
+            'emit "$HOME/.config/nvim/lua/noxflow/core/keymaps.lua" "nvim/keymaps.lua"',
+            'emit ' + shellQuote(repo + "/nvim/lua/noxflow/core/keymaps.lua") + ' "nvim/keymaps.lua"'
+        ].join("; ");
+        keybindScanner.run(["sh", "-c", script]);
     }
 
     function selectFocusedWorkspace() {
@@ -129,13 +211,56 @@ PanelWindow {
             + ",address:" + address);
     }
 
+    function openKeybindEntry(entry) {
+        if (!entry) return;
+        // Copy the key sequence so it can be pasted into a cheatsheet or prompt.
+        if (entry.keys) {
+            copyKeybindProcess.stdinEnabled = true;
+            copyKeybindProcess.run(["wl-copy"]);
+            Qt.callLater(function() {
+                if (copyKeybindProcess.running) {
+                    copyKeybindProcess.process.write(String(entry.keys));
+                    copyKeybindProcess.stdinEnabled = false;
+                }
+            });
+        }
+    }
+    property Components.Command copyKeybindProcess: Components.Command {
+        label: "Copy keybinding"
+    }
+    function moveKeybind(delta) {
+        if (root.filteredKeybinds.length === 0) return;
+        root.keybindSelected = Math.max(0, Math.min(root.filteredKeybinds.length - 1,
+            root.keybindSelected + delta));
+        keybindList.positionViewAtIndex(root.keybindSelected, ListView.Contain);
+    }
+
     FocusScope {
         id: focusRoot
         anchors.fill: parent
         focus: lifecycle.interactive
         Keys.onEscapePressed: root.close()
-        Keys.onTabPressed: root.stepWorkspace(1)
-        Keys.onBacktabPressed: root.stepWorkspace(-1)
+        Keys.onTabPressed: {
+            if (root.mode === "keybinds") return;
+            root.stepWorkspace(1);
+        }
+        Keys.onBacktabPressed: {
+            if (root.mode === "keybinds") return;
+            root.stepWorkspace(-1);
+        }
+        Keys.onPressed: function(event) {
+            if (event.key === Qt.Key_Question || event.key === Qt.Key_F1) {
+                root.toggleMode();
+                event.accepted = true;
+            } else if (root.mode === "keybinds") {
+                if (event.key === Qt.Key_Down) { root.moveKeybind(1); event.accepted = true; }
+                else if (event.key === Qt.Key_Up) { root.moveKeybind(-1); event.accepted = true; }
+                else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                    root.openKeybindEntry(root.filteredKeybinds[root.keybindSelected]);
+                    event.accepted = true;
+                }
+            }
+        }
 
         Rectangle {
             anchors.fill: parent
@@ -180,8 +305,34 @@ PanelWindow {
 
                 Item { Layout.fillWidth: true }
 
+                Rectangle {
+                    Layout.preferredHeight: Theme.Tokens.scaled(30)
+                    Layout.alignment: Qt.AlignVCenter
+                    radius: Theme.Tokens.radiusPill
+                    color: root.mode === "keybinds"
+                        ? Theme.Tokens.tonalPrimaryContainer
+                        : Theme.Tokens.glass(Theme.Tokens.surfaceSurfaceContainerHigh, 0.7)
+                    border.color: root.mode === "keybinds"
+                        ? Theme.Tokens.tonalPrimary : Theme.Tokens.outlineSubtle
+                    border.width: 1
+                    implicitWidth: keybindToggleLabel.implicitWidth + Theme.Tokens.spacingLg
+                    Text {
+                        id: keybindToggleLabel
+                        anchors.centerIn: parent
+                        text: "\uF11C  Keybinds  ?"
+                        color: root.mode === "keybinds"
+                            ? Theme.Tokens.tonalOnPrimaryContainer : Theme.Tokens.textSecondary
+                        font.family: Theme.Tokens.iconFont
+                        font.pixelSize: Theme.Tokens.typographyLabelSmall
+                    }
+                    TapHandler { onTapped: root.toggleMode() }
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                }
+
                 Text {
-                    text: "↑ ↓ ← → choose a window     Tab next space     ↵ focus     Esc close"
+                    text: root.mode === "keybinds"
+                        ? "↑ ↓ browse     ↵ copy keys     ? back     Esc close"
+                        : "↑ ↓ ← → choose a window     Tab next space     ↵ focus     ? keybinds     Esc close"
                     color: Theme.Tokens.textMuted
                     font.family: Theme.Tokens.typographyFontFamily
                     font.pixelSize: Theme.Tokens.typographyLabelMedium
@@ -247,10 +398,147 @@ PanelWindow {
                 color: Theme.Tokens.outlineSubtle
             }
 
+            // ── Keybind HUD ──
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: Theme.Tokens.spacingSm
+                visible: root.mode === "keybinds"
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.Tokens.spacingSm
+
+                    Components.TextField {
+                        id: keybindSearch
+                        Layout.fillWidth: true
+                        label: ""
+                        placeholderText: "Filter keybinds (source, key, description)\u2026"
+                        text: root.keybindFilter
+                        onTextChanged: { root.keybindFilter = text; root.keybindSelected = 0; }
+                        Keys.onEscapePressed: root.toggleMode()
+                    }
+
+                    Text {
+                        visible: root.keybindBusy
+                        text: "Parsing\u2026"
+                        color: Theme.Tokens.textMuted
+                        font.pixelSize: Theme.Tokens.typographyLabelSmall
+                    }
+                    Text {
+                        visible: !root.keybindBusy && root.keybinds.length > 0
+                        text: root.filteredKeybinds.length + " / " + root.keybinds.length
+                        color: Theme.Tokens.textMuted
+                        font.family: Theme.Tokens.typographyFontFamily
+                        font.pixelSize: Theme.Tokens.typographyLabelSmall
+                    }
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    visible: root.keybindError !== ""
+                    text: root.keybindError
+                    color: Theme.Tokens.stateDanger
+                    font.pixelSize: Theme.Tokens.typographyLabelSmall
+                    wrapMode: Text.Wrap
+                }
+
+                ListView {
+                    id: keybindList
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    spacing: Theme.Tokens.scaled(4)
+                    model: root.filteredKeybinds
+                    currentIndex: root.keybindSelected
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                    delegate: Rectangle {
+                        required property var modelData
+                        required property int index
+                        width: keybindList.width
+                        height: Theme.Tokens.scaled(40)
+                        radius: Theme.Tokens.radiusSm
+                        color: index === root.keybindSelected
+                            ? Theme.Tokens.tonalPrimaryContainer
+                            : index % 2 === 0
+                                ? Theme.Tokens.glass(Theme.Tokens.surfaceSurfaceContainer, 0.55)
+                                : "transparent"
+                        border.color: index === root.keybindSelected
+                            ? Theme.Tokens.tonalPrimary : "transparent"
+                        border.width: 1
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: Theme.Tokens.spacingMd
+                            anchors.rightMargin: Theme.Tokens.spacingMd
+                            spacing: Theme.Tokens.spacingMd
+
+                            Rectangle {
+                                Layout.preferredWidth: Math.min(Theme.Tokens.scaled(280),
+                                    Math.max(Theme.Tokens.scaled(110), keyLabel.implicitWidth + Theme.Tokens.spacingMd))
+                                height: Theme.Tokens.scaled(26)
+                                radius: Theme.Tokens.radiusXs
+                                color: Theme.Tokens.surfaceSurfaceContainerHighest
+                                Text {
+                                    id: keyLabel
+                                    anchors.centerIn: parent
+                                    width: Math.min(implicitWidth, parent.width - Theme.Tokens.scaled(8))
+                                    text: modelData.keys
+                                    color: index === root.keybindSelected
+                                        ? Theme.Tokens.tonalOnPrimaryContainer : Theme.Tokens.tonalPrimary
+                                    font.family: Theme.Tokens.iconFont
+                                    font.pixelSize: Theme.Tokens.typographyLabelSmall
+                                    elide: Text.ElideRight
+                                }
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: modelData.description
+                                color: index === root.keybindSelected
+                                    ? Theme.Tokens.tonalOnPrimaryContainer : Theme.Tokens.textPrimary
+                                font.family: Theme.Tokens.typographyFontFamily
+                                font.pixelSize: Theme.Tokens.typographyLabelMedium
+                                elide: Text.ElideRight
+                            }
+                            Text {
+                                text: modelData.source
+                                color: index === root.keybindSelected
+                                    ? Theme.Tokens.tonalOnPrimaryContainer : Theme.Tokens.textMuted
+                                font.family: Theme.Tokens.typographyFontFamily
+                                font.pixelSize: Theme.Tokens.typographyLabelSmall
+                                elide: Text.ElideRight
+                            }
+                        }
+                        TapHandler {
+                            onTapped: {
+                                root.keybindSelected = index;
+                                root.openKeybindEntry(modelData);
+                            }
+                        }
+                        HoverHandler {
+                            cursorShape: Qt.PointingHandCursor
+                            onHoveredChanged: if (hovered) root.keybindSelected = index
+                        }
+                    }
+
+                    Text {
+                        anchors.centerIn: parent
+                        visible: !root.keybindBusy && root.filteredKeybinds.length === 0
+                        text: root.keybinds.length === 0 ? "No keybinds parsed" : "No matching keybinds"
+                        color: Theme.Tokens.textMuted
+                        font.family: Theme.Tokens.typographyDisplayFamily
+                        font.pixelSize: Theme.Tokens.typographyTitleMedium
+                    }
+                }
+            }
+
             GridView {
                 id: workspaceGrid
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                visible: root.mode === "workspace"
                 clip: true
                 model: Hyprland.workspaces
                 readonly property var gridMetrics: AtlasLayout.computeGrid(
@@ -320,12 +608,17 @@ PanelWindow {
     Connections {
         target: lifecycle
         function onOpened() {
-            root.previewsActive = true;
+            root.previewsActive = root.mode === "workspace";
             root.rememberFocusedWindow(root.hyprlandModel.activeWindow);
-            Qt.callLater(root.selectFocusedWorkspace);
+            if (root.mode === "keybinds") root.scanKeybinds();
+            else Qt.callLater(root.selectFocusedWorkspace);
         }
         function onClosing() { root.previewsActive = false; }
-        function onClosed() { root.previewsActive = false; }
+        function onClosed() {
+            root.previewsActive = false;
+            root.mode = "workspace";
+            root.keybindFilter = "";
+        }
     }
 
     Component.onCompleted: root.coordinator.registerModal(root)

@@ -1,7 +1,9 @@
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import "../../../theme" as Theme
 import "../../../components" as Components
+import "../../../bar/state" as State
 
 // Quick — summary tiles with network, Bluetooth, DND, brightness and volume.
 //
@@ -27,6 +29,63 @@ Flickable {
         anchors.left: parent.left
         anchors.right: parent.right
         spacing: Theme.Tokens.spacingMd
+
+        WeatherAgendaCard {
+            Layout.fillWidth: true
+        }
+
+        // Flow State + Demo Workspace quick actions.
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Theme.Tokens.spacingSm
+
+            Components.ControlTile {
+                Layout.fillWidth: true
+                icon: "\uF06E"
+                label: State.ShellMode.flowActive ? "Flow State · ON" : "Flow State"
+                subtitle: State.ShellMode.flowActive
+                    ? "Focus profile, DND, minimal bar, Pomodoro"
+                    : "Focus + DND + minimal bar + Pomodoro"
+                active: State.ShellMode.flowActive
+                toggleChecked: State.ShellMode.flowActive
+                showToggle: true
+                statusColor: State.ShellMode.flowActive
+                    ? Theme.Tokens.tonalPrimary : Theme.Tokens.textSecondary
+                Accessible.name: "Flow State"
+                onToggleChanged: function(value) {
+                    State.ShellMode.setFlowActive(value);
+                }
+            }
+            Components.TextButton {
+                text: "Demo"
+                accessibleName: "Demo Workspace privacy preset"
+                onClicked: {
+                    Quickshell.execDetached(["hyprctl", "eval", "_G.NOX_HYPR_DEMO()"]);
+                    if (host.notificationModel) host.notificationModel.setDnd(true);
+                }
+            }
+        }
+
+        PowerConservationCard {
+            Layout.fillWidth: true
+        }
+
+        MonitorLayoutCard {
+            Layout.fillWidth: true
+        }
+
+        NightLightCard {
+            Layout.fillWidth: true
+        }
+
+        ShaderCard {
+            Layout.fillWidth: true
+        }
+
+        PhoneCard {
+            Layout.fillWidth: true
+            hyprland: host.hyprland
+        }
 
         Components.ControlTile {
             // The same wifi codepoint ConnectivityCapsule uses, so this matches
@@ -92,7 +151,12 @@ Flickable {
         RowLayout {
             Layout.fillWidth: true
             spacing: Theme.Tokens.spacingMd
-            Text { text: "☼"; color: Theme.Tokens.tonalPrimary; font.pixelSize: Theme.Tokens.iconMd }
+            Text {
+                text: "\uF185"
+                color: Theme.Tokens.tonalPrimary
+                font.family: Theme.Tokens.iconFont
+                font.pixelSize: Theme.Tokens.iconMd
+            }
             Components.Slider {
                 Layout.fillWidth: true
                 accessibleName: "Screen brightness"

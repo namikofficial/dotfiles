@@ -45,7 +45,9 @@ QtObject {
 
     // ── Settings (from env or config) ──
     readonly property string weatherLocation: Quickshell.env("NOXFLOW_WEATHER_LOCATION") || ""
-    readonly property int fetchInterval: 600000  // 10 min
+    // Keep weather data cached for at least 30 minutes between network fetches.
+    readonly property int fetchInterval: 1800000
+    property double lastFetchMs: 0
     // Exponential backoff. The delay used to be a flat 60 s forever, so a
     // machine with no network retried once a minute for the entire session and
     // wrote one journal line each time — the model was the loudest thing in the
@@ -88,12 +90,15 @@ QtObject {
                 root.status = "available";
                 root.retryAttempt = 0;
                 root.reportRecovery();
-                // Cache
+                root.lastFetchMs = Date.now();
+                // Cache with its fetch timestamp so a restart cannot refetch
+                // before the 30-minute cache window has elapsed.
                 try {
-                    cacheFile.setText(JSON.stringify(json));
+                    cacheFile.setText(JSON.stringify({ fetchedAt: root.lastFetchMs, data: json }));
                 } catch (e) {
                     // noop
                 }
+                scheduleFetch(root.fetchInterval);
             } catch (e) {
                 root.lastError = "Weather parse failed: " + e
                     + (root.fetchProcess.errorOutput.trim() ? " (" + root.fetchProcess.errorOutput.trim() + ")" : "");
@@ -147,19 +152,31 @@ QtObject {
         watchChanges: false
         onLoaded: {
             try {
-                var json = JSON.parse(cacheFile.text());
+                var payload = JSON.parse(cacheFile.text());
+                var json = payload && payload.data && typeof payload.fetchedAt === "number"
+                    ? payload.data : payload;
+                var fetchedAt = payload && typeof payload.fetchedAt === "number"
+                    ? payload.fetchedAt : 0;
                 root.parseWeather(json);
                 // Cache loaded successfully means we have data
                 if (root.status !== "available") {
                     root.status = "available";
                 }
+                root.lastFetchMs = fetchedAt > 0 ? fetchedAt : Date.now();
+                var elapsed = Math.max(0, Date.now() - root.lastFetchMs);
+                if (elapsed >= root.fetchInterval) {
+                    root.scheduleFetch(0);
+                } else {
+                    root.scheduleFetch(root.fetchInterval - elapsed);
+                }
             } catch (e) {
-                // Cache parse failed — wait for network fetch
+                // Cache parse failed — fetch now instead of waiting.
+                root.scheduleFetch(0);
             }
         }
         onLoadFailed: function(error) {
-            // No cache yet — trigger a fetch
-            root.fetch();
+            // No cache yet — trigger a fetch.
+            root.scheduleFetch(0);
         }
     }
 
@@ -172,13 +189,20 @@ QtObject {
         }
     }
 
-    // ── Persistent fetch timer — always running, provides regular refresh ──
+    // ── Cache-aware refresh timer ──
+    // Started by the cache load path so the 30-minute window is measured from
+    // the cached fetch time (or from now for a legacy cache without metadata).
     property Timer fetchTimer: Timer {
         id: fetchTimer
         interval: root.fetchInterval
-        repeat: true
-        running: true
+        repeat: false
+        running: false
         onTriggered: root.fetch()
+    }
+
+    function scheduleFetch(delayMs) {
+        fetchTimer.interval = Math.max(1, Math.round(delayMs));
+        fetchTimer.restart();
     }
 
     // ── Map wttr.in condition string to an emoji icon ──

@@ -55,6 +55,8 @@ Item {
             root.host.activityLabel = "Timer " + root.formatTime(root.timerRemainingSeconds);
             if (root.timerRemainingSeconds <= 0) {
                 root.timerActive = false;
+                if (typeof shellRoot !== "undefined" && shellRoot && shellRoot.sound)
+                    shellRoot.sound.play("timer");
                 if (root.deactivate) root.deactivate();
             }
         }

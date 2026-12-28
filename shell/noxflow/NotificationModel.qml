@@ -12,10 +12,7 @@
 
 import QtQml
 import Quickshell
-import Quickshell.Io
 import "ModelUtils.js" as Utils
-import "PipewirePrivacy.js" as PipewirePrivacy
-import "components" as Components
 
 QtObject {
     id: root
@@ -38,41 +35,106 @@ QtObject {
     property bool screenCaptureStatusKnown: false
     readonly property bool privacyRedacted: lockedRedacted
         || !screenCaptureStatusKnown || screenCaptureActive
+    // Privacy/pipewire state comes from noxd snapshots only. While noxd is
+    // connecting or reconnecting the model keeps fail-closed defaults:
+    // unknown capture status redacts content instead of guessing.
+    property var noxd: null
+    property string noxdConnectionState: "connecting"
     property var notifications: []      // active notifications
     property var history: []            // dismissed/expired (max 50)
     property int maxActive: 20
     property int maxHistory: 50
     property int nextId: 1
 
-    function pollScreenCapture() {
-        if (screenCaptureProbe.running) return;
-        screenCaptureProbe.run(["pw-dump"]);
-    }
-
-    Component.onCompleted: Qt.callLater(root.pollScreenCapture)
-
-    property Components.Command screenCaptureProbe: Components.Command {
-        label: "Screen capture privacy probe"
-        onExited: function(code) {
-            if (code === 0) {
-                try {
-                    root.screenCaptureActive = PipewirePrivacy.screenCaptureActive(root.screenCaptureProbe.output);
-                    root.screenCaptureStatusKnown = true;
-                } catch (error) {
-                    root.screenCaptureStatusKnown = false;
-                }
-            } else {
-                root.screenCaptureStatusKnown = false;
-            }
-            root.screenCapturePollTimer.restart();
+    function setConnectionState(state) {
+        root.noxdConnectionState = state || "disconnected";
+        if (root.noxdConnectionState !== "subscribed") {
+            root.screenCaptureActive = false;
+            root.screenCaptureStatusKnown = false;
         }
     }
 
-    property Timer screenCapturePollTimer: Timer {
-        interval: 1000
-        repeat: true
-        running: true
-        onTriggered: root.pollScreenCapture()
+    function privacyValue(data, keys) {
+        if (!data || typeof data !== "object") return undefined;
+        for (var i = 0; i < keys.length; i++) {
+            var value = data[keys[i]];
+            if (value !== undefined && value !== null) return value;
+        }
+        return undefined;
+    }
+
+    function booleanValue(value) {
+        if (typeof value === "boolean") return value;
+        if (typeof value === "number") return value !== 0;
+        if (typeof value === "string") {
+            var lower = value.toLowerCase();
+            return lower === "active" || lower === "true" || lower === "yes"
+                || lower === "running" || lower === "1";
+        }
+        if (value && typeof value === "object") {
+            if (typeof value.active === "boolean") return value.active;
+            if (typeof value.running === "boolean") return value.running;
+            if (typeof value.enabled === "boolean") return value.enabled;
+        }
+        return undefined;
+    }
+
+    function applyPrivacyRecord(record) {
+        if (!record || typeof record !== "object") return false;
+        var privacy = record.privacy && typeof record.privacy === "object" ? record.privacy : record;
+        var active = root.booleanValue(root.privacyValue(privacy, [
+            "screen_capture_active", "screen_capture", "screen_share_active",
+            "screen_share", "screen_sharing", "sharing_screen",
+            "screencast_active", "screen_capture_running"
+        ]));
+        if (active !== undefined) {
+            root.screenCaptureActive = active;
+            root.screenCaptureStatusKnown = true;
+            return true;
+        }
+        var known = root.privacyValue(privacy, [
+            "screen_capture_known", "screen_share_known", "privacy_known"
+        ]);
+        if (typeof known === "boolean") {
+            root.screenCaptureStatusKnown = known;
+            if (!known) root.screenCaptureActive = false;
+            return true;
+        }
+        var status = root.privacyValue(privacy, ["screen_capture_status", "privacy_status"]);
+        if (typeof status === "string") {
+            var lower = status.toLowerCase();
+            if (lower === "available" || lower === "ok" || lower === "none" || lower === "inactive") {
+                root.screenCaptureActive = false;
+                root.screenCaptureStatusKnown = true;
+                return true;
+            }
+            if (lower === "active" || lower === "sharing" || lower === "capturing") {
+                root.screenCaptureActive = true;
+                root.screenCaptureStatusKnown = true;
+                return true;
+            }
+            if (lower === "unknown" || lower === "unavailable" || lower === "error") {
+                root.screenCaptureActive = false;
+                root.screenCaptureStatusKnown = false;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function applyNoxdSnapshot(provider, snapshot) {
+        if (!snapshot || typeof snapshot !== "object") return false;
+        var isPrivacyProvider = provider === "privacy" || provider === "pipewire";
+        if (!isPrivacyProvider && provider !== "audio") return false;
+        if (snapshot.status === "unavailable" || snapshot.status === "error") {
+            if (!isPrivacyProvider) return false;
+            root.screenCaptureActive = false;
+            root.screenCaptureStatusKnown = false;
+            return true;
+        }
+        var data = snapshot.data && typeof snapshot.data === "object" ? snapshot.data : null;
+        if (!data) return false;
+        return root.applyPrivacyRecord(data);
     }
 
     // ── Signals (names prefixed to avoid clashing with property change signals) ──

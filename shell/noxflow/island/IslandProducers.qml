@@ -29,6 +29,7 @@ Item {
     property var audio: bridge.host.audio
     property var brightness: bridge.host.brightness
     property var media: bridge.host.media
+    property var battery: bridge.host.battery
     property var activityController: bridge.host.activityController
 
     // ── Outputs: producers -> host ──
@@ -54,8 +55,16 @@ Item {
         audio: bridge.audio
         brightness: bridge.brightness
         media: bridge.media
+        battery: bridge.battery
         enqueue: bridge.host.enqueue
         deactivate: bridge.host.deactivate
+    }
+
+    // ── Live agent/build activity + voice dictation pill ──
+    Local.IslandAgentActivity {
+        id: agentActivity
+        host: bridge.host
+        noxd: bridge.noxd
     }
 
     // ── Clocks ──

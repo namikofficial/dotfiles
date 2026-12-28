@@ -1,5 +1,6 @@
 local ctx = assert(NOX_HYPR, "NOX_HYPR context missing")
 local rule = ctx.rule
+local home = ctx.home
 
 -- Layer rules
 -- Quickshell's major-panel layer spans the full monitor for morph geometry.
@@ -20,11 +21,71 @@ hl.layer_rule({
   blur = false,
 })
 
+-- Spatial Workspace Worlds: named/dedicated 0.55+ workspaces.
+hl.workspace_rule({ workspace = "1", default_name = "Docs", layout = "dwindle" })
+hl.workspace_rule({ workspace = "2", default_name = "Code", layout = "scrolling", gaps_in = 6, gaps_out = 12 })
+hl.workspace_rule({ workspace = "3", default_name = "AI", layout = "dwindle" })
+hl.workspace_rule({ workspace = "4", default_name = "Comms", layout = "dwindle" })
+hl.workspace_rule({ workspace = "5", default_name = "Demo", layout = "dwindle", persistent = true })
+
+-- Smart gaps on single-window workspaces (including coding workspace 2).
+hl.workspace_rule({ workspace = "w[tv1]", gaps_in = 0, gaps_out = 0 })
+hl.workspace_rule({ workspace = "f[1]", gaps_in = 0, gaps_out = 0 })
+
 -- Window rules
 rule({
   name = "suppress-maximize-events",
   match = { class = ".*" },
   suppress_event = "maximize",
+})
+
+-- 0.57 Window Wobble is enabled globally in 10-general; tiled surfaces opt out
+-- so only floating windows and PiP wobble.
+rule({
+  name = "no-wobble-tiled",
+  match = { float = false },
+  no_wobble = true,
+})
+
+rule({
+  name = "smart-gaps-wtv1",
+  match = { float = false, workspace = "w[tv1]" },
+  border_size = 0,
+  rounding = 0,
+})
+
+rule({
+  name = "smart-gaps-f1",
+  match = { float = false, workspace = "f[1]" },
+  border_size = 0,
+  rounding = 0,
+})
+
+-- App-aware per-workspace routing.
+-- Specific AI-browser rules below intentionally appear later so they win for
+-- the [NOX-AI-WINDOW] Chrome instance.
+rule({
+  name = "app-workspace-docs",
+  match = { class = "^(google-chrome|google-chrome-stable|chromium|Chromium|zathura|evince|org\\.gnome\\.Evince|org\\.gnome\\.evince|obsidian)$" },
+  workspace = "1",
+})
+
+rule({
+  name = "app-workspace-code",
+  match = { class = "^(kitty|nvim|neovide|org\\.neovide\\.neovide)$" },
+  workspace = "2",
+})
+
+rule({
+  name = "app-workspace-ai",
+  match = { class = "^(opencode|OpenCode|codex|Codex|claude|Claude|antigravity|Antigravity|ChatGPT|chatgpt|com\\.openai\\.ChatGPT|Cursor|cursor)$" },
+  workspace = "3",
+})
+
+rule({
+  name = "app-workspace-comms",
+  match = { class = "^(discord|Discord|vesktop|Vesktop|Signal|signal|org\\.telegram\\.desktop|TelegramDesktop|Slack|slack|Element|element|spotify|Spotify|com\\.spotify\\.Client|rhythmbox)$" },
+  workspace = "4",
 })
 
 rule({
@@ -68,6 +129,88 @@ rule({
   name = "utility-motion",
   match = { class = "^(pavucontrol|blueman-manager|nm-connection-editor|nm-applet)$" },
   animation = "popin 90%",
+})
+
+-- Centered, softly translucent floating dialogs and file pickers.
+rule({
+  name = "centered-modal-dialogs",
+  match = { modal = true },
+  float = true,
+  center = true,
+  size = "60% 68%",
+  dim_around = true,
+  opacity = "0.97 0.94",
+  animation = "popin 92%",
+})
+
+rule({
+  name = "centered-file-pickers",
+  match = {
+    class = "(?i)^(xdg-desktop-portal-gtk|xdg-desktop-portal-kde|xdg-desktop-portal-wlr|xdg-desktop-portal-hyprland|org\\.gtk\\.FileChooser|GtkFileChooserDialog|zenity|yad|kdialog)$",
+  },
+  float = true,
+  center = true,
+  size = "58% 66%",
+  dim_around = true,
+  opacity = "0.97 0.94",
+  animation = "popin 92%",
+})
+
+rule({
+  name = "centered-document-dialogs",
+  match = {
+    title = "(?i)^(open|save|choose|select|upload|export|import|pick) .*(file|folder|directory|document|image|photo|video|project).*$",
+  },
+  float = true,
+  center = true,
+  size = "58% 66%",
+  dim_around = true,
+  opacity = "0.97 0.94",
+  animation = "popin 92%",
+})
+
+-- Native 0.57 privacy shield: these windows render black (and are excluded
+-- from workspace capture) while screenshare/recording is active.
+rule({
+  name = "privacy-noscreenshare-titles",
+  match = {
+    title = "(?i).*(\\.env(\\..*)?|sops|secrets?\\.(env|ya?ml|json)|dotenv|passw(or)?d|passwd|vault|recovery codes|seed phrase|bank|banking|chase|wells fargo|citi|hdfc|icici|sbi|paypal|venmo|amex|american express|capital one|robinhood|fidelity|schwab|vanguard|stripe|wise).*",
+  },
+  no_screen_share = true,
+})
+
+rule({
+  name = "privacy-noscreenshare-classes",
+  match = {
+    class = "(?i)^(obsidian|bitwarden|keepassxc|keepass|1password|seahorse|org\\.gnome\\.Secrets|gnome-passwords|enpass|protonpass|passwords)$",
+  },
+  no_screen_share = true,
+})
+
+rule({
+  name = "privacy-noscreenshare-banking",
+  match = { class = "(?i)^(.*bank.*|chase|paypal|venmo|.*finance.*|.*credit.*)$" },
+  no_screen_share = true,
+})
+
+rule({
+  name = "privacy-noscreenshare-obsidian",
+  match = { class = "(?i)^obsidian$" },
+  no_screen_share = true,
+})
+
+-- Cinema media presentation rules. Opening a media player also engages the
+-- warm-reading shader through the guarded hl.on hook below.
+rule({
+  name = "cinema-media",
+  match = { class = "(?i)^(mpv|vlc|org\\.videolan\\.vlc|celluloid|io\\.github\\.celluloid)$" },
+  no_blur = true,
+  no_shadow = true,
+  no_glow = true,
+  rounding = 0,
+  border_size = 0,
+  opacity = "1.0 1.0",
+  idle_inhibit = "always",
 })
 
 rule({
@@ -163,24 +306,35 @@ rule({
   animation = "popin 88%",
 })
 
+-- Special scratchpads: term, ai, music, phone.
 rule({
   name = "scratch-terminal",
-  match = { class = "^(noxflow%-scratch%-terminal)$" },
-  workspace = "special:scratch_spatial silent",
+  match = { class = "^(noxflow%-scratch%-term|noxflow%-scratch%-terminal)$" },
+  workspace = "special:term silent",
   float = true,
-  size = "64% 36%",
-  move = "0% 0%",
-  animation = "popin",
+  size = "68% 52%",
+  center = true,
+  animation = "popin 92%",
 })
 
 rule({
   name = "scratch-music",
   match = { class = "^(noxflow%-scratch%-music)$" },
-  workspace = "special:scratch_spatial silent",
+  workspace = "special:music silent",
   float = true,
-  size = "30% 100%",
-  move = "0% 0%",
-  animation = "popin",
+  size = "42% 72%",
+  center = true,
+  animation = "popin 92%",
+})
+
+rule({
+  name = "scratch-ai",
+  match = { class = "^(noxflow%-scratch%-ai)$" },
+  workspace = "special:ai silent",
+  float = true,
+  size = "50% 82%",
+  center = true,
+  animation = "popin 92%",
 })
 
 rule({
@@ -200,16 +354,6 @@ rule({
   float = true,
   size = "32% 36%",
   move = "32% 36%",
-  animation = "popin",
-})
-
-rule({
-  name = "scratch-ai",
-  match = { class = "^(noxflow%-scratch%-ai)$" },
-  workspace = "special:scratch_spatial silent",
-  float = true,
-  size = "36% 72%",
-  move = "64% 0%",
   animation = "popin",
 })
 
@@ -274,3 +418,93 @@ rule({
   size = "48% 55%",
   center = true,
 })
+
+-- Native Lua automation hooks (0.57 events).
+local share_sessions = 0
+local dnd_for_share = false
+local media_windows = {}
+local media_previous_shader = nil
+
+local function script_shader_path(name)
+  local info = debug.getinfo(1, "S")
+  local source = info and info.source or ""
+  if source:sub(1, 1) == "@" then
+    source = source:sub(2)
+  end
+  local dir = source:match("(.+)/[^/]+$")
+  local candidates = {}
+  if dir then
+    candidates[#candidates + 1] = dir .. "/../shaders/" .. name
+  end
+  candidates[#candidates + 1] = home .. "/Documents/code/dotfiles/hypr/shaders/" .. name
+  for _, path in ipairs(candidates) do
+    local handle = io.open(path, "rb")
+    if handle then
+      handle:close()
+      return path
+    end
+  end
+  return nil
+end
+
+local function is_media_window(window)
+  if not window then
+    return false
+  end
+  local class = string.lower(window.class or "")
+  return class == "mpv" or class == "vlc" or class == "org.videolan.vlc" or class == "celluloid" or class == "io.github.celluloid"
+end
+
+if hl.on then
+  -- Screen-share auto-DND. Privacy rules above keep noscreenshare surfaces
+  -- black for the entire session regardless of which workspace is shared.
+  hl.on("screenshare.state", function(active)
+    if active then
+      share_sessions = share_sessions + 1
+    else
+      share_sessions = math.max(0, share_sessions - 1)
+    end
+    if active and share_sessions == 1 and not dnd_for_share then
+      dnd_for_share = true
+      hl.exec_cmd(home .. "/.local/bin/noxctl panel toggle dnd")
+    elseif not active and share_sessions == 0 and dnd_for_share then
+      dnd_for_share = false
+      hl.exec_cmd(home .. "/.local/bin/noxctl panel toggle dnd")
+    end
+  end)
+
+  -- Media auto cinema/warm rules: static cinema rules apply on map; this hook
+  -- coordinates the warm-reading shader only when the user has no other shader.
+  hl.on("window.open", function(window)
+    if not window or not is_media_window(window) then
+      return
+    end
+    local address = window.address or ""
+    media_windows[address] = true
+    if media_previous_shader == nil then
+      local current = hl.get_config("decoration.screen_shader") or ""
+      if current == "" then
+        local shader = script_shader_path("warm-reading.glsl")
+        if shader then
+          media_previous_shader = current
+          hl.config({ decoration = { screen_shader = shader } })
+        end
+      end
+    end
+  end)
+
+  hl.on("window.close", function(window)
+    if not window then
+      return
+    end
+    local address = window.address or ""
+    if not media_windows[address] then
+      return
+    end
+    media_windows[address] = nil
+    if next(media_windows) == nil and media_previous_shader ~= nil then
+      hl.config({ decoration = { screen_shader = media_previous_shader } })
+      media_previous_shader = nil
+    end
+  end)
+end

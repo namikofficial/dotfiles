@@ -24,6 +24,7 @@ PanelWindow {
     required property var syncthing
     required property var brightness
     required property var updates
+    required property var aiBridge
     required property var calModel
     required property var launcherComponent
     required property var activityController
@@ -63,6 +64,7 @@ PanelWindow {
         media: root.media; notificationModel: root.notificationModel
         systemModel: root.systemModel; syncthing: root.syncthing
         updates: root.updates
+        aiBridge: root.aiBridge
         islandHost: island
     }
 

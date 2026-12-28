@@ -190,6 +190,26 @@ function parseDetail(text) {
         }
     }
 
+    var tabs = [];
+    if (Array.isArray(data.tabs)) {
+        for (var t = 0; t < data.tabs.length; t++) {
+            var tab = data.tabs[t];
+            if (!isObject(tab)) continue;
+            var tabId = asOptionalNumber(tab.id !== undefined ? tab.id : tab.tabId);
+            if (tabId === null) continue;
+            tabs.push({
+                id: tabId,
+                title: asString(tab.title, "Untitled tab"),
+                url: sanitizeUrl(tab.url),
+                active: tab.active === true,
+                isAiWindow: tab.isAiWindow === true,
+                windowId: asOptionalNumber(tab.windowId),
+                groupTitle: asString(tab.groupTitle, ""),
+                groupColor: asString(tab.groupColor, "")
+            });
+        }
+    }
+
     var awaitingHuman = [];
     if (Array.isArray(data.awaitingHuman)) {
         for (var k = 0; k < data.awaitingHuman.length; k++) {
@@ -218,7 +238,8 @@ function parseDetail(text) {
         aiWindowId: asOptionalNumber(data.aiWindowId),
         clients: clients,
         locks: locks,
-        awaitingHuman: awaitingHuman
+        awaitingHuman: awaitingHuman,
+        tabs: tabs
     };
 }
 

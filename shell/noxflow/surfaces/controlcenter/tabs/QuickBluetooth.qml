@@ -162,7 +162,7 @@ ColumnLayout {
             Layout.fillWidth: true
             Text { text: "Audio device connected"; color: Theme.Tokens.stateSuccess; font.pixelSize: Theme.Tokens.typographyLabelSmall; Layout.fillWidth: true }
             Components.TextButton {
-                text: "Use for host.audio"
+                text: "Use as output"
                 onClicked: {
                     var device = host.bluetooth.devices.filter(function(item) { return item.connected && item.device_type === "audio"; })[0];
                     if (device && host.noxd.connected) host.noxd.runAction({ audio_set_default: { target: "output", selector: device.name || device.id } });

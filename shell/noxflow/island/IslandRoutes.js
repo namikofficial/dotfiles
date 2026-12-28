@@ -25,11 +25,14 @@ var ROUTES = {
     },
 
     // ── Kinds produced by the bar's hover bridge ──
+    // Every kind routes to a panel that shell.qml actually registers in
+    // MorphSurface. The old "workspace" panel did not exist, so pressing
+    // "Open full panel" on these four dashboards opened nothing.
     "workspace": {
         label: "Workspaces",
         icon: "",
         trigger: "workspace",
-        panel: "workspace",
+        panel: "quick-settings",
         section: "",
         dashboard: true
     },
@@ -37,24 +40,24 @@ var ROUTES = {
         label: "System Health",
         icon: "",
         trigger: "health",
-        panel: "workspace",
-        section: "health",
+        panel: "quick-settings",
+        section: "system",
         dashboard: true
     },
     "connectivity": {
         label: "Connectivity",
         icon: "",
         trigger: "connectivity",
-        panel: "workspace",
-        section: "connectivity",
+        panel: "quick-settings",
+        section: "network",
         dashboard: true
     },
     "provider-health": {
         label: "Provider Health",
         icon: "",
         trigger: "provider-health",
-        panel: "workspace",
-        section: "provider-health",
+        panel: "quick-settings",
+        section: "system",
         dashboard: true
     },
     "audio-power": {
@@ -145,6 +148,48 @@ var ROUTES = {
         icon: "",
         trigger: "notification-preview",
         panel: "notifications",
+        section: "",
+        dashboard: false
+    },
+
+    // ── Live OSD pills & persistent activity indicators (W2.6) ──
+    "caps-lock": {
+        label: "Caps Lock",
+        icon: "",
+        trigger: null,
+        panel: null,
+        section: "",
+        dashboard: false
+    },
+    "keyboard-backlight": {
+        label: "Keyboard Backlight",
+        icon: "",
+        trigger: null,
+        panel: null,
+        section: "",
+        dashboard: false
+    },
+    "power-profile": {
+        label: "Power Profile",
+        icon: "",
+        trigger: "audio-power",
+        panel: "quick-settings",
+        section: "battery",
+        dashboard: false
+    },
+    "agent-activity": {
+        label: "Agent Activity",
+        icon: "",
+        trigger: null,
+        panel: null,
+        section: "",
+        dashboard: false
+    },
+    "dictation": {
+        label: "Dictation",
+        icon: "",
+        trigger: null,
+        panel: null,
         section: "",
         dashboard: false
     }

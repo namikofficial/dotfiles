@@ -130,13 +130,15 @@ QtObject {
     // property could only ever lag behind this one and never be read.
     property string requestedState: stateIdle
 
-    // Panels that map to semantic states.
+    // Panels that map to semantic states. Every value must name a panel that
+    // MorphSurface registers; "system-monitor" was never mounted, so
+    // panelForState("system") resolved to a surface that could not open.
     property var statePanels: ({
         "media": "media",
         "calendar": "calendar",
         "control-center": "quick-settings",
         "notifications": "notifications",
-        "system": "system-monitor",
+        "system": "quick-settings",
         "wallpaper": "wallpaper",
         "clipboard": "clipboard"
     })
@@ -337,13 +339,15 @@ QtObject {
     }
 
     function closeAll() {
+        var was = activePanel;
         closeModals(null);
         for (var key in panels) closeSurface(key);
         activePanel = "";
-        previousPanel = "";
+        previousPanel = was;
         isInteractive = false;
         requestedState = stateIdle;
         state = PanelController.State.Hidden;
+        if (was !== "") panelChanged("", was);
     }
 
     // Keep controller state synchronized when a child surface closes itself.

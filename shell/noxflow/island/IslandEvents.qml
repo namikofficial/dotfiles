@@ -1,5 +1,8 @@
 import QtQuick
+import Quickshell
+import Quickshell.Io
 import "../ModelUtils.js" as Utils
+import "../components" as Components
 
 // IslandEvents.qml — daemon events and model signals become island activities.
 //
@@ -32,6 +35,7 @@ Item {
     property var audio: null
     property var brightness: null
     property var media: null
+    property var battery: null
 
     /// Called with an activity descriptor. The host owns the queue.
     property var enqueue: null
@@ -44,20 +48,19 @@ Item {
     property bool suppressStartupEvents: true
     property real guardVolume: -1
     property real guardBrightness: -1
-    property bool guardsSeeded: false
+    property int guardCaps: -1
+    property int guardBacklight: -1
+    property string guardProfile: ""
 
     /// Adopt the models' current values as the baseline, so the first change
     /// the user makes is the first OSD. Each guard is seeded independently and
-    /// only while it is still unset: the old version latched `guardsSeeded`
-    /// as soon as both models reported `hasSynced`, which happens before their
-    /// snapshot values land, so both guards froze at 0 and the guard stopped
-    /// meaning anything.
+    /// only while it is still unset, so a snapshot that lands after hasSynced
+    /// still becomes the baseline instead of freezing both guards at 0.
     function seedGuards() {
         if (root.audio && root.audio.hasSynced && root.guardVolume < 0)
             root.guardVolume = root.audio.outputVolume;
         if (root.brightness && root.brightness.hasSynced && root.guardBrightness < 0)
             root.guardBrightness = root.brightness.percentage;
-        root.guardsSeeded = root.guardVolume >= 0 && root.guardBrightness >= 0;
     }
 
     // ── Media state (read by the host) ──
@@ -73,6 +76,9 @@ Item {
     readonly property int priBrightness: 3
     readonly property int priOutputMute: 4
     readonly property int priInputMute: 4
+    readonly property int priCaps: 7
+    readonly property int priBacklight: 6
+    readonly property int priProfile: 6
 
     function submit(kind, label, icon, value, maximum, priority, timeout) {
         if (root.enqueue) root.enqueue(kind, label, icon, value, maximum, priority, timeout);
@@ -171,4 +177,78 @@ Item {
         }
         function onHasSyncedChanged() { root.seedGuards(); }
     }
+
+    // ── Power profile OSD ──
+    Connections {
+        target: root.battery
+        function onActiveProfileChanged() {
+            if (!root.battery || !root.battery.profilesAvailable) return;
+            var profile = String(root.battery.activeProfile || "");
+            if (profile === "") return;
+            if (root.suppressStartupEvents || root.guardProfile === "") {
+                root.guardProfile = profile;
+                return;
+            }
+            if (profile === root.guardProfile) return;
+            root.guardProfile = profile;
+            root.submit("power-profile", "Profile · " + profile, "\uF0E7", 0, 1, root.priProfile, 2000);
+        }
+    }
+
+    // ── Caps Lock & keyboard backlight LEDs ──
+    // One tiny sysfs read per interval; values are only turned into an OSD on
+    // a real edge so the pill stays quiet.
+    property Components.Command ledProbe: Components.Command {
+        label: "Keyboard LED probe"
+        onExited: function(code) {
+            if (code === 0) {
+                var parts = String(root.ledProbe.output || "").trim().split("|");
+                var cap = parts.length > 0 ? String(parts[0]).trim() : "";
+                var kb = parts.length > 1 ? parseInt(parts[1], 10) : NaN;
+                var kbMax = parts.length > 2 ? parseInt(parts[2], 10) : NaN;
+                if (cap === "0" || cap === "1") {
+                    var capValue = cap === "1" ? 1 : 0;
+                    if (root.guardCaps < 0) root.guardCaps = capValue;
+                    else if (capValue !== root.guardCaps) {
+                        root.guardCaps = capValue;
+                        if (!root.suppressStartupEvents)
+                            root.submit("caps-lock", capValue ? "Caps Lock On" : "Caps Lock Off",
+                                        "\uF11C", 0, 1, root.priCaps, 1600);
+                    }
+                }
+                if (!isNaN(kb) && !isNaN(kbMax) && kbMax > 0) {
+                    var maxValue = Math.max(1, kbMax);
+                    if (root.guardBacklight < 0) root.guardBacklight = kb;
+                    else if (kb !== root.guardBacklight) {
+                        root.guardBacklight = kb;
+                        if (!root.suppressStartupEvents) {
+                            var pct = Math.round(kb / maxValue * 100);
+                            root.submit("keyboard-backlight", "Keyboard " + pct + "%",
+                                        "\uF11C", kb, maxValue, root.priBacklight, 1800);
+                        }
+                    }
+                }
+            }
+            ledTimer.restart();
+        }
+    }
+    property Timer ledTimer: Timer {
+        id: ledTimer
+        interval: 1500
+        repeat: false
+        running: true
+        onTriggered: root.pollLeds()
+    }
+    function pollLeds() {
+        if (root.ledProbe.busy) return;
+        root.ledProbe.runShell(
+            "cap=''; kb=''; kbmax=''; "
+            + "for f in /sys/class/leds/*capslock*/brightness; do "
+            + "[ -r \"$f\" ] && cap=$(cat \"$f\" 2>/dev/null) && break; done; "
+            + "for f in /sys/class/leds/*kbd*backlight/brightness /sys/class/leds/*::kbd_backlight/brightness; do "
+            + "if [ -r \"$f\" ]; then kb=$(cat \"$f\" 2>/dev/null); "
+            + "kbmax=$(cat \"${f%/*}/max_brightness\" 2>/dev/null); break; fi; done; "
+            + "printf '%s|%s|%s' \"$cap\" \"$kb\" \"$kbmax\"");
+    }
+    Component.onCompleted: Qt.callLater(root.pollLeds)
 }

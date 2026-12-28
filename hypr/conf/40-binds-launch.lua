@@ -7,6 +7,21 @@ local mainMod = ctx.mainMod
 -- AI browser bridge CLI (P2.5)
 local ctl = "node " .. home .. "/Documents/code/nox-browser-bridge/dist/server/ctl.js"
 
+local scratchpad_cmd = "sh -lc 'if ! \""
+  .. home
+  .. "/.local/bin/noxctl\" panel toggle scratchpad >/dev/null 2>&1; then exec \""
+  .. home
+  .. "/.config/hypr/scripts/scratchpad-manager.sh\" launch notes; fi'"
+local power_cmd = "sh -lc 'if ! \""
+  .. home
+  .. "/.local/bin/noxctl\" panel toggle power >/dev/null 2>&1; then exec \""
+  .. home
+  .. "/.config/hypr/scripts/power-menu.sh\"; fi'"
+local flow_cmd = "sh -lc 'if ! \""
+  .. home
+  .. "/.local/bin/noxctl\" panel toggle flow >/dev/null 2>&1; then hyprctl eval \"_G.NOX_HYPR_FLOW()\" >/dev/null 2>&1; fi'"
+local whisper_cmd = "sh -lc 'p=\"$HOME/.local/bin/nox-whisper\"; if [ ! -x \"$p\" ]; then p=\"$HOME/Documents/code/dotfiles/system/ai/nox-whisper\"; fi; if [ -x \"$p\" ]; then exec \"$p\"; fi'"
+
 -- Launch / session
 exec(mainMod .. " + Return", ctx.terminal)
 exec(mainMod .. " + Space", home .. "/.local/bin/noxctl panel toggle launcher")
@@ -22,13 +37,19 @@ exec(mainMod .. " + ALT + O", home .. "/.local/bin/noxctl panel toggle ai-bridge
 -- NoxFlow feature keybinds (canonical)
 -- SUPER+TAB (overview) is owned by hypr/conf/95-plugins.lua (Nox Atlas).
 -- SUPER+SPACE (launcher) above. SUPER+C → control centre, SUPER+M → media,
--- SUPER+V → Author Clipboard picker,
--- SUPER+W → wallpaper/theme.
+-- SUPER+V → Author Clipboard picker (strictly preserved),
+-- SUPER+W → wallpaper carousel, SUPER+N → quick scratchpad,
+-- SUPER+X → power overlay, SUPER+SHIFT+SLASH = SUPER+? → Atlas HUD,
+-- SUPER+SHIFT+D → Demo Workspace preset.
 exec(mainMod .. " + C", home .. "/.local/bin/noxctl panel toggle control")
-exec(mainMod .. " + N", home .. "/.local/bin/noxctl panel toggle notifications")
+exec(mainMod .. " + N", scratchpad_cmd)
+exec(mainMod .. " + CTRL + N", home .. "/.local/bin/noxctl panel toggle notifications")
 exec(mainMod .. " + M", home .. "/.local/bin/noxctl panel toggle media")
 exec(mainMod .. " + V", home .. "/.config/hypr/scripts/cliphist-rofi.sh")
 exec(mainMod .. " + W", home .. "/.local/bin/noxctl panel toggle wallpaper")
+exec(mainMod .. " + X", power_cmd)
+exec(mainMod .. " + SHIFT + slash", home .. "/.local/bin/noxctl panel toggle atlas")
+exec(mainMod .. " + SHIFT + D", "hyprctl eval '_G.NOX_HYPR_DEMO()'")
 exec(mainMod .. " + SHIFT + S", home .. "/.local/bin/noxctl panel toggle capture")
 exec(mainMod .. " + comma", home .. "/.local/bin/noxctl panel toggle settings")
 exec(mainMod .. " + D", home .. "/.local/bin/noxctl panel toggle dashboard")
@@ -79,12 +100,18 @@ exec(mainMod .. " + SHIFT + O", home .. "/.config/hypr/scripts/set-wallpaper.sh 
 exec(mainMod .. " + ALT + N", home .. "/.local/bin/noxctl panel toggle dnd")
 exec(mainMod .. " + SHIFT + N", home .. "/.config/hypr/scripts/open-notes.sh")
 exec(mainMod .. " + ALT + E", home .. "/.config/hypr/scripts/open-notes.sh")
+-- Push-to-talk local dictation. Super+V stays Clipboard Manager.
+exec(mainMod .. " + ALT + V", whisper_cmd)
 bind(mainMod .. " + SHIFT + Q", hl.dsp.window.close())
 exec(mainMod .. " + SHIFT + M", home .. "/.config/hypr/scripts/minimize-window.sh minimize")
 exec(mainMod .. " + F", home .. "/.config/hypr/scripts/float-toggle-smart.sh")
-bind(mainMod .. " + SHIFT + F", hl.dsp.window.fullscreen({ mode = "maximized" }))
+-- Flow State lives on SUPER+SHIFT+F; maximized fullscreen moved to SUPER+CTRL+SHIFT+F.
+exec(mainMod .. " + SHIFT + F", flow_cmd)
+bind(mainMod .. " + CTRL + SHIFT + F", hl.dsp.window.fullscreen({ mode = "maximized" }))
 bind(mainMod .. " + CTRL + F", hl.dsp.window.fullscreen({ mode = "fullscreen" }))
--- SUPER+M is media panel (canonical). Maximized fullscreen lives on SUPER+SHIFT+F.
-bind(mainMod .. " + SHIFT + P", hl.dsp.window.pseudo())
+-- SUPER+M is media panel (canonical). Maximized fullscreen lives on SUPER+CTRL+SHIFT+F.
+-- 1-key Picture-in-Picture (floating, pinned, bottom-right 16:9); pseudo moved to SUPER+SHIFT+U.
+bind(mainMod .. " + SHIFT + P", hl.dsp.exec_cmd("hyprctl eval '_G.NOX_HYPR_TOGGLE_PIP()'"))
+bind(mainMod .. " + SHIFT + U", hl.dsp.window.pseudo())
 -- SUPER+C is control centre (canonical). Window center moved to SUPER+CTRL+C.
 bind(mainMod .. " + CTRL + C", hl.dsp.window.center())

@@ -65,6 +65,8 @@ Rectangle {
     signal closeClicked()
     // A dashboard row asked to open a specific panel.
     signal contextClicked(string panel)
+    // The agent/build pill was clicked: jump to the matching tmux pane.
+    signal agentJumpRequested()
 
     // ── Derived ──
     readonly property string label: {
@@ -78,6 +80,8 @@ Rectangle {
     readonly property string subLabel: root.islandState === "idle" ? root.idleSubLabel() : ""
     readonly property string icon: root.iconForState(root.islandState)
     readonly property bool canOpen: !!Routes.panel(root.islandState)
+    readonly property bool agentKind: root.islandState === "agent-activity"
+    readonly property bool dictationKind: root.islandState === "dictation"
 
     /// Whether this kind reports a measurable value (a progress bar). Kinds
     /// that do not — idle, the clock, dashboard bodies, media titles — must not
@@ -125,15 +129,44 @@ Rectangle {
             : root.pillWidth
     height: parent.height
     radius: root.launcherVisible || root.visualExpanded ? Theme.Tokens.radiusXl : Theme.Tokens.radiusPill
-    color: root.launcherVisible ? Theme.Tokens.surfaceSurfaceContainerLow
-        : Theme.Tokens.glass(Theme.Tokens.surfaceSurfaceContainerHigh, Theme.Tokens.glassPanelAlpha)
-    border.color: Theme.Tokens.glass(Theme.Tokens.outlineDefault, Theme.Tokens.glassBorderAlpha)
-    border.width: 1
+    // The glass body is NoxLiquidGlass so Liquid/Frosted/Solid and the full
+    // shader fallback chain apply to the Dynamic Island too. The Rectangle root
+    // keeps owning geometry (width/height/radius animations); colour/border are
+    // transparent so only the glass child paints.
+    color: "transparent"
+    border.color: "transparent"
+    border.width: 0
     Accessible.role: Accessible.Button
     Accessible.name: root.label + (root.pinned ? ", pinned. Activate to unpin" : ". Activate to pin")
 
-    Behavior on width { enabled: !root.reducedMotion; NumberAnimation { duration: Theme.Tokens.islandExpandDuration; easing.type: Easing.OutCubic } }
-    Behavior on radius { enabled: !root.reducedMotion; NumberAnimation { duration: Theme.Tokens.islandExpandDuration; easing.type: Easing.OutCubic } }
+    // Spring morph: a controlled overshoot on width/radius makes the island
+    // feel elastic without overshooting its layout cell.
+    Behavior on width {
+        enabled: !root.reducedMotion
+        NumberAnimation { duration: Theme.Tokens.islandExpandDuration; easing.type: Easing.OutBack; easing.overshoot: 0.65 }
+    }
+    Behavior on radius {
+        enabled: !root.reducedMotion
+        NumberAnimation { duration: Theme.Tokens.islandExpandDuration; easing.type: Easing.OutBack; easing.overshoot: 0.4 }
+    }
+
+    Components.NoxLiquidGlass {
+        id: glassBody
+        anchors.fill: parent
+        captureSource: root.screen
+        cornerRadius: root.radius
+        tint: root.launcherVisible ? Theme.Tokens.surfaceSurfaceContainerLow : Theme.Tokens.surfaceSurfaceContainerHigh
+        glassAlpha: Theme.Tokens.glassPanelAlpha
+        elevationLevel: Theme.Tokens.elevationMedium
+        screenWidth: root.screen && root.screen.width ? Number(root.screen.width) : 0
+        screenHeight: root.screen && root.screen.height ? Number(root.screen.height) : 0
+        backdropX: {
+            try { return root.mapToItem(null, 0, 0).x; } catch (error) { return 0; }
+        }
+        backdropY: {
+            try { return root.mapToItem(null, 0, 0).y; } catch (error) { return 0; }
+        }
+    }
 
     // ── Compact activity row ──
     RowLayout {
@@ -202,6 +235,54 @@ Rectangle {
                 fillColor: root.islandState === "brightness" ? Theme.Tokens.stateWarning
                     : root.islandState === "battery-warning" ? Theme.Tokens.stateDanger
                     : Theme.Tokens.tonalPrimary
+            }
+
+            // Softly pulsing indeterminate bar while an agent/build runs.
+            Rectangle {
+                id: agentPulse
+                Layout.fillWidth: true
+                Layout.preferredHeight: 2
+                radius: 1
+                color: Theme.Tokens.withAlpha(Theme.Tokens.tonalPrimary, 0.25)
+                visible: root.agentKind && !root.visualExpanded
+                clip: true
+                Rectangle {
+                    id: agentPulseFill
+                    width: Math.max(Theme.Tokens.scaled(18), agentPulse.width * 0.32)
+                    height: parent.height
+                    radius: 1
+                    color: Theme.Tokens.tonalPrimary
+                    SequentialAnimation on x {
+                        loops: Animation.Infinite
+                        running: agentPulse.visible
+                        NumberAnimation { from: 0; to: Math.max(0, agentPulse.width - agentPulseFill.width); duration: 1150; easing.type: Easing.InOutSine }
+                        NumberAnimation { from: Math.max(0, agentPulse.width - agentPulseFill.width); to: 0; duration: 1150; easing.type: Easing.InOutSine }
+                    }
+                }
+            }
+
+            // Live voice-dictation waveform when push-to-talk is held.
+            Row {
+                Layout.alignment: Qt.AlignHCenter
+                visible: root.dictationKind
+                spacing: Theme.Tokens.scaled(2)
+                Repeater {
+                    model: 7
+                    delegate: Rectangle {
+                        required property int index
+                        width: Theme.Tokens.scaled(2)
+                        height: Theme.Tokens.scaled(12)
+                        radius: 1
+                        color: Theme.Tokens.stateSuccess
+                        transformOrigin: Item.Bottom
+                        SequentialAnimation on scale {
+                            loops: Animation.Infinite
+                            running: root.dictationKind
+                            NumberAnimation { from: 0.35; to: 1.0; duration: 240 + index * 55; easing.type: Easing.InOutSine }
+                            NumberAnimation { from: 1.0; to: 0.35; duration: 240 + index * 55; easing.type: Easing.InOutSine }
+                        }
+                    }
+                }
             }
         }
 
@@ -309,11 +390,17 @@ Rectangle {
     // ── Input ──
     HoverHandler {
         cursorShape: Qt.PointingHandCursor
-        onHoveredChanged: if (hovered) root.hoverEntered(); else root.hoverLeft()
+        onHoveredChanged: {
+            glassBody.hovered = hovered;
+            if (hovered) root.hoverEntered(); else root.hoverLeft();
+        }
     }
 
     TapHandler {
         enabled: !root.launcherVisible && !root.dashboardVisible
-        onTapped: root.cardTapped()
+        onTapped: {
+            if (root.agentKind) root.agentJumpRequested();
+            else root.cardTapped();
+        }
     }
 }

@@ -1,28 +1,23 @@
 import QtQuick
-import Quickshell
-import Quickshell.Io
 import Quickshell._Window
 import "../theme" as Theme
-import "../components" as Components
 import "." as Local
-import "AiBridgeStatus.js" as AiBridgeStatus
 
 // AiBridgePill.qml — nox-browser-bridge state in the bar's right zone.
 //
-// One `ctl status --json` poll per interval. When the CLI/daemon is offline the
+// Reads the shared AiBridgeModel in shell.qml instead of spawning a
+// `node ctl.js status` process per monitor. When the daemon is offline the
 // pill hides; when online it shows AI (idle), AI <n> (active tabs), amber
 // AI !<n> (awaiting human) or red CU LOCK (DesktopLock held).
 Local.BarStatusPill {
     id: root
 
-    property var status: null
+    property var aiBridge: null
     property bool menuOpen: false
     signal activated()
 
-    readonly property string ctlPath: Quickshell.env("HOME")
-        + "/Documents/code/nox-browser-bridge/dist/server/ctl.js"
-    readonly property int pollIntervalMs: 3000
-    readonly property string state: AiBridgeStatus.stateOf(root.status)
+    readonly property var status: root.aiBridge ? root.aiBridge.status : null
+    readonly property string state: root.aiBridge ? root.aiBridge.state : "offline"
 
     visible: root.status !== null
     occupied: true
@@ -31,7 +26,7 @@ Local.BarStatusPill {
     horizontalPadding: Theme.Tokens.scaled(10)
     active: root.state === "locked" || root.state === "awaiting" || root.state === "active"
 
-    readonly property string label: AiBridgeStatus.labelFor(root.status)
+    readonly property string label: root.aiBridge ? root.aiBridge.label : "AI"
     readonly property color labelColor: {
         if (root.state === "locked") return Theme.Tokens.stateDanger;
         if (root.state === "awaiting") return Theme.Tokens.stateWarning;
@@ -51,35 +46,13 @@ Local.BarStatusPill {
         return base + " · click: AI control center · right-click: actions";
     }
 
-    function runCtl(command) {
-        Quickshell.execDetached(["node", root.ctlPath, command]);
-    }
-
-    function poll() {
-        if (probe.busy) return;
-        probe.run(["node", root.ctlPath, "status", "--json"]);
+    function runAction(command) {
+        if (!root.aiBridge || typeof root.aiBridge.runAction !== "function") return;
+        root.aiBridge.runAction(command, "", function() {});
     }
 
     onTapped: root.activated()
     onSecondaryTapped: root.menuOpen = !root.menuOpen
-
-    property Components.Command probe: Components.Command {
-        label: "AI browser bridge status"
-        onExited: function (code) {
-            root.status = code === 0 ? AiBridgeStatus.parseStatus(root.probe.output) : null;
-            pollTimer.restart();
-        }
-    }
-
-    Component.onCompleted: Qt.callLater(root.poll)
-
-    Timer {
-        id: pollTimer
-        interval: root.pollIntervalMs
-        repeat: true
-        running: true
-        onTriggered: root.poll()
-    }
 
     Rectangle {
         width: Theme.Tokens.scaled(7)
@@ -160,7 +133,7 @@ Local.BarStatusPill {
                         }
                         TapHandler {
                             onTapped: {
-                                root.runCtl(row.modelData.command);
+                                root.runAction(row.modelData.command);
                                 root.menuOpen = false;
                             }
                         }

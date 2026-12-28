@@ -19,6 +19,7 @@ import Quickshell.Wayland
 import "../../theme" as Theme
 import "../../config" as Config
 import "../../components" as Components
+import "." as Local
 
 PanelWindow {
     id: root
@@ -161,6 +162,15 @@ PanelWindow {
         root.noxd.setSetting(key, value, cb, ecb);
     }
 
+    // Shell-local appearance keys (glass mode, Matugen mode/variant, palette
+    // lock, soundscape) are not yet in noxd's setting schema. Persist and apply
+    // them through Config.Appearance so they survive restarts without sending
+    // keys the daemon would reject.
+    function writeLocalPreference(key, value, displayLabel) {
+        Config.Appearance.savePreference(key, value);
+        reportStatus("saved", key, displayLabel + " saved");
+    }
+
     function capturePrevious(key) {
         return Config.Appearance.currentValue(key);
     }
@@ -217,7 +227,12 @@ PanelWindow {
                 "appearance.profile": String(Theme.Tokens.currentProfile),
                 "appearance.density": String(Theme.Tokens.activeDensity),
                 "shell.reduced_motion": !!Theme.Tokens.reducedMotion,
-                "appearance.radius": Number(Theme.Tokens.appearanceRadius)
+                "appearance.radius": Number(Theme.Tokens.appearanceRadius),
+                "appearance.glass_mode": String(Theme.Tokens.glassMode),
+                "appearance.theme_mode": String(Theme.Tokens.appearanceMode),
+                "appearance.theme_variant": String(Theme.Tokens.appearanceVariant),
+                "appearance.locked_palette": !!Theme.Tokens.lockedPalette,
+                "shell.sound_enabled": !!Theme.Tokens.soundEnabled
             };
             clearStatus();
             hydrateFromDaemon();
@@ -426,9 +441,8 @@ PanelWindow {
                 contentWidth: width
                 contentHeight: contentColumn.implicitHeight + Theme.Tokens.spacingXs
                 clip: true; interactive: contentHeight > height
-                ScrollBar.vertical: ScrollBar {
+                ScrollBar.vertical: Components.NoxScrollBar {
                     id: settingsScrollBar
-                    policy: ScrollBar.AsNeeded
                 }
 
                 ColumnLayout {
@@ -576,6 +590,11 @@ PanelWindow {
 
                                     function applyTheme() {
                                         if (isActive && !root.pendingWrites["appearance.profile"]) return;
+                                        if (Theme.Tokens.runtimeThemeActive && Theme.Tokens.lockedPalette) {
+                                            root.reportStatus("rejected", "appearance.profile",
+                                                "Palette locked: unlock wallpaper palette first");
+                                            return;
+                                        }
                                         Theme.Tokens.applyProfile(modelData);
                                         root.writeSetting("appearance.profile", modelData, "Profile " + modelData);
                                     }
@@ -772,7 +791,116 @@ PanelWindow {
                                         }
                                     }
                                 }
+
+                                Components.Divider { Layout.fillWidth: true }
+
+                                Components.SettingRow {
+                                    Layout.fillWidth: true
+                                    label: "Glass surface"
+                                    description: "Liquid shader, frosted card, or clean solid"
+                                    Components.NoxSegmented {
+                                        options: [
+                                            { value: "liquid", label: "Liquid" },
+                                            { value: "frosted", label: "Frosted" },
+                                            { value: "solid", label: "Solid" }
+                                        ]
+                                        current: Theme.Tokens.glassMode
+                                        accessibleName: "Glass surface"
+                                        onSelected: function(value) {
+                                            if (Theme.Tokens.glassMode === value) return;
+                                            root.writeLocalPreference("appearance.glass_mode", value, "Glass mode");
+                                        }
+                                    }
+                                }
+
+                                Components.Divider { Layout.fillWidth: true }
+
+                                Components.SettingRow {
+                                    Layout.fillWidth: true
+                                    label: "Matugen mode"
+                                    description: "Dark, light, or OLED palette family"
+                                    Components.NoxSegmented {
+                                        options: [
+                                            { value: "dark", label: "Dark" },
+                                            { value: "light", label: "Light" },
+                                            { value: "oled", label: "OLED" }
+                                        ]
+                                        current: Theme.Tokens.appearanceMode
+                                        accessibleName: "Matugen mode"
+                                        onSelected: function(value) {
+                                            if (Theme.Tokens.appearanceMode === value) return;
+                                            root.writeLocalPreference("appearance.theme_mode", value, "Theme mode");
+                                        }
+                                    }
+                                }
+
+                                Components.Divider { Layout.fillWidth: true }
+
+                                Components.SettingRow {
+                                    Layout.fillWidth: true
+                                    label: "Scheme variant"
+                                    description: "Matugen tonal scheme personality"
+                                    Components.NoxSegmented {
+                                        options: [
+                                            { value: "tonal-spot", label: "Tonal Spot" },
+                                            { value: "vibrant", label: "Vibrant" },
+                                            { value: "fidelity", label: "Fidelity" },
+                                            { value: "monochrome", label: "Monochrome" }
+                                        ]
+                                        current: Theme.Tokens.appearanceVariant
+                                        accessibleName: "Scheme variant"
+                                        onSelected: function(value) {
+                                            if (Theme.Tokens.appearanceVariant === value) return;
+                                            root.writeLocalPreference("appearance.theme_variant", value, "Theme variant");
+                                        }
+                                    }
+                                }
+
+                                Components.Divider { Layout.fillWidth: true }
+
+                                Components.SettingRow {
+                                    Layout.fillWidth: true
+                                    label: "Lock wallpaper palette"
+                                    description: "Keep Matugen colours when settings reconnect or profiles switch"
+                                    valueText: Theme.Tokens.lockedPalette ? "On" : "Off"
+                                    valueWidth: Theme.Tokens.scaled(36)
+                                    Components.Toggle {
+                                        accessibleName: "Lock wallpaper palette"
+                                        checked: Theme.Tokens.lockedPalette
+                                        onToggled: function(value) {
+                                            if (Theme.Tokens.lockedPalette === value) return;
+                                            root.writeLocalPreference("appearance.locked_palette", value, "Palette lock");
+                                        }
+                                    }
+                                }
+
+                                Components.Divider { Layout.fillWidth: true }
+
+                                Components.SettingRow {
+                                    Layout.fillWidth: true
+                                    label: "Soundscape"
+                                    description: "Subtle shutter, notification and timer micro-sounds"
+                                    valueText: Theme.Tokens.soundEnabled ? "On" : "Off"
+                                    valueWidth: Theme.Tokens.scaled(36)
+                                    Components.Toggle {
+                                        accessibleName: "Soundscape"
+                                        checked: Theme.Tokens.soundEnabled
+                                        onToggled: function(value) {
+                                            if (Theme.Tokens.soundEnabled === value) return;
+                                            root.writeLocalPreference("shell.sound_enabled", value, "Soundscape");
+                                        }
+                                    }
+                                }
                             }
+                        }
+                    }
+
+                    // ── Section: Live Hyprland Tuner & Flow State ──
+                    Local.HyprTuner {
+                        Layout.fillWidth: true
+                        noxd: root.noxd
+                        writeSettingCb: function(key, value, label) {
+                            root.writeSetting(key, value, label);
                         }
                     }
 

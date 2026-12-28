@@ -1,11 +1,10 @@
 // AiBridgePanel — interactive AI Control Center for nox-browser-bridge.
 //
 // Toggled by `noxctl panel toggle ai-bridge` (SUPER+ALT+O) or the bar's
-// AiBridgePill. Every control maps to a real nox-bridge-ctl command from
-// nox-browser-bridge/src/server/ctl.ts (status, resume, abort, peek-ws9,
-// pull-ai-tab, send-active-tab, kill-all). Status is polled once a second only
-// while the panel is open, and the panel degrades to an offline banner when
-// the bridge control socket is unreachable.
+// AiBridgePill. Status and control actions share shellRoot.aiBridge
+// (AiBridgeModel) over the local control socket, so opening this panel does
+// not spawn `node ctl.js` every second. Playbooks still use the CLI because
+// the control socket does not expose playbook execution.
 
 import QtQuick
 import QtQuick.Controls
@@ -19,6 +18,7 @@ Item {
     id: root
 
     property var screen
+    property var aiBridge: null
     property string initialSection: ""
 
     Components.SurfaceLifecycle { id: lifecycle }
@@ -51,22 +51,66 @@ Item {
         "growth-draft-pipeline"
     ]
 
-    property var detail: null
-    property bool probed: false
-    property string pollError: ""
+    readonly property var detail: root.aiBridge ? root.aiBridge.detail : null
+    readonly property bool probed: root.aiBridge ? root.aiBridge.probed : false
+    readonly property string pollError: root.aiBridge ? String(root.aiBridge.lastError || "") : ""
+    readonly property bool restarting: !!(root.aiBridge && root.aiBridge.restarting)
     property string actionStatus: ""
     property bool actionFailed: false
     property string lastCommandLabel: ""
 
-    readonly property bool online: root.detail !== null
+    readonly property bool online: !!(root.aiBridge && root.aiBridge.statusAvailable && root.detail)
     readonly property var clients: root.detail ? root.detail.clients : []
     readonly property var locks: root.detail ? root.detail.locks : []
     readonly property var awaiting: root.detail ? root.detail.awaitingHuman : []
-    readonly property bool busy: root.actionCmd.busy
+    readonly property bool busy: !!((root.aiBridge && root.aiBridge.actionBusy)
+        || root.restarting || root.copyCmd.busy || root.playbookCmd.busy)
+    readonly property var tabs: {
+        var d = root.detail;
+        if (!d) return [];
+        if (Array.isArray(d.tabs) && d.tabs.length > 0) return d.tabs;
+        var out = [];
+        var seen = {};
+        var lockList = d.locks || [];
+        for (var i = 0; i < lockList.length; i++) {
+            var lock = lockList[i];
+            if (!lock || lock.tabId === undefined || lock.tabId === null) continue;
+            var key = String(lock.tabId);
+            if (seen[key]) continue;
+            seen[key] = true;
+            out.push({
+                id: lock.tabId,
+                title: String(lock.agentName || "agent") + " lock",
+                url: root.tabUrlFor(lock.tabId),
+                active: false,
+                agent: String(lock.agentName || ""),
+                lease: lock.lease === true,
+                awaiting: false
+            });
+        }
+        var waitList = d.awaitingHuman || [];
+        for (var j = 0; j < waitList.length; j++) {
+            var wait = waitList[j];
+            if (!wait || wait.tabId === null || wait.tabId === undefined) continue;
+            var waitKey = String(wait.tabId);
+            if (seen[waitKey]) continue;
+            seen[waitKey] = true;
+            out.push({
+                id: wait.tabId,
+                title: String(wait.agentName || "agent") + " · " + String(wait.kind || "approval"),
+                url: String(wait.url || ""),
+                active: true,
+                agent: String(wait.agentName || ""),
+                lease: false,
+                awaiting: true
+            });
+        }
+        return out;
+    }
     readonly property color connectionColor: {
         if (!root.probed) return Theme.Tokens.textMuted;
         if (!root.online) return Theme.Tokens.stateDanger;
-        if (root.detail && root.detail.chromeConnected) return Theme.Tokens.stateSuccess;
+        if (root.aiBridge && root.aiBridge.chromeConnected) return Theme.Tokens.stateSuccess;
         return Theme.Tokens.stateWarning;
     }
     readonly property string connectionText: {
@@ -86,27 +130,57 @@ Item {
     function close() { lifecycle.requestClose("close"); }
     function toggle() { lifecycle.toggle(); }
 
-    function poll() {
-        if (!lifecycle.active || root.probe.busy) return;
-        root.probe.run(["node", root.ctlPath, "status", "--json"]);
+    function setPanelActive(active) {
+        if (!root.aiBridge) return;
+        root.aiBridge.fastPoll = !!active;
+        if (active && typeof root.aiBridge.refresh === "function") root.aiBridge.refresh();
     }
 
-    function runCtl(args, label) {
-        if (root.actionCmd.busy || !root.online) return;
+    function refresh() {
+        if (root.aiBridge && typeof root.aiBridge.refresh === "function") root.aiBridge.refresh();
+    }
+
+    function tabUrlFor(tabId) {
+        var waiting = root.awaiting;
+        for (var i = 0; i < waiting.length; i++) {
+            if (waiting[i] && waiting[i].tabId !== null && waiting[i].tabId !== undefined
+                    && Number(waiting[i].tabId) === Number(tabId))
+                return String(waiting[i].url || "");
+        }
+        return "";
+    }
+
+    function describeAction(label, success, error) {
+        root.actionFailed = !success;
+        if (success) {
+            root.actionStatus = (label || "Action") + " completed";
+            return;
+        }
+        var message = String(error || "bridge action failed");
+        if (message.length > 240) message = message.substring(0, 237) + "...";
+        root.actionStatus = message;
+    }
+
+    function sendAction(command, id, label) {
+        if (root.busy || !root.online || !root.aiBridge
+                || typeof root.aiBridge.runAction !== "function") return;
         root.lastCommandLabel = label || "Action";
-        var argv = ["node", root.ctlPath];
-        for (var i = 0; i < args.length; i++) argv.push(String(args[i]));
-        root.actionCmd.run(argv);
+        root.actionFailed = false;
+        var accepted = root.aiBridge.runAction(command, id, function(success, result, error) {
+            root.describeAction(label, success, error);
+        });
+        if (!accepted) {
+            root.actionFailed = true;
+            root.actionStatus = "AI bridge is offline";
+        }
     }
 
     function runRequest(command, label) {
-        root.runCtl([command], label);
+        root.sendAction(command, "", label);
     }
 
     function resolveHandoff(id, action, label) {
-        var args = [action];
-        if (id && String(id).length > 0) args.push(String(id));
-        root.runCtl(args, label);
+        root.sendAction(action, id, label);
     }
 
     function resumeHandoff(item) {
@@ -119,8 +193,54 @@ Item {
             item && item.kind === "approval" ? "Deny" : "Abort");
     }
 
+    function markdownFor(tab) {
+        if (!tab) return "";
+        var url = String(tab.url || "");
+        if (url === "") return "";
+        var title = String(tab.title
+            || ("Tab " + (tab.id !== undefined && tab.id !== null ? tab.id : "")));
+        title = title.replace(/\\/g, "\\\\").replace(/\[/g, "\\[").replace(/\]/g, "\\]");
+        return "[" + title + "](" + url + ")";
+    }
+
+    function copyMarkdown(tab) {
+        if (root.copyCmd.busy) return;
+        var text = root.markdownFor(tab);
+        if (text === "") {
+            root.actionFailed = true;
+            root.actionStatus = "No URL available to copy as Markdown";
+            return;
+        }
+        root.lastCommandLabel = "Copy Markdown link";
+        root.actionFailed = false;
+        root.copyCmd.stdinEnabled = true;
+        if (!root.copyCmd.run(["wl-copy"])) {
+            root.copyCmd.stdinEnabled = false;
+            root.actionFailed = true;
+            root.actionStatus = "Clipboard writer is busy";
+            return;
+        }
+        Qt.callLater(function() {
+            if (!root.copyCmd.running) return;
+            try { root.copyCmd.process.write(text); } catch (error) {}
+            root.copyCmd.stdinEnabled = false;
+        });
+    }
+
+    function copyAwaitingMarkdown(item) {
+        if (!item) return;
+        root.copyMarkdown({
+            id: item.tabId !== null && item.tabId !== undefined ? item.tabId : item.id,
+            title: String(item.agentName || "agent") + " · " + String(item.kind || "approval"),
+            url: item.url || ""
+        });
+    }
+
     function runPlaybook(name) {
-        root.runCtl(["playbook", "run", name], "Playbook " + name);
+        if (!root.online || root.playbookCmd.busy) return;
+        root.lastCommandLabel = "Playbook " + name;
+        root.actionFailed = false;
+        root.playbookCmd.run(["node", root.ctlPath, "playbook", "run", String(name)]);
     }
 
     function openPendingDocument() {
@@ -128,34 +248,42 @@ Item {
         root.openDocCmd.run(["xdg-open", root.pendingDocPath]);
     }
 
-    property Components.Command probe: Components.Command {
-        label: "AI bridge status"
+    function restartBridge() {
+        if (!root.aiBridge || typeof root.aiBridge.restartBridge !== "function") return;
+        root.actionFailed = false;
+        root.actionStatus = "Restarting Nox Browser Bridge…";
+        if (!root.aiBridge.restartBridge()) {
+            root.actionFailed = true;
+            root.actionStatus = "Bridge restart is already in progress";
+        }
+    }
+
+    property Components.Command copyCmd: Components.Command {
+        label: "Copy Markdown link"
         onExited: function (code) {
-            root.probed = true;
+            root.actionFailed = code !== 0;
             if (code === 0) {
-                var parsed = AiBridgeStatus.parseDetail(root.probe.output);
-                root.detail = parsed;
-                root.pollError = parsed ? "" : "Unexpected status response";
+                root.actionStatus = (root.lastCommandLabel || "Copied") + " completed";
             } else {
-                root.detail = null;
-                root.pollError = root.probe.errorOutput.trim()
-                    || "nox-browser-bridge is not running";
+                var message = root.copyCmd.failureText();
+                if (message.length > 240) message = message.substring(0, 237) + "...";
+                root.actionStatus = message;
             }
         }
     }
 
-    property Components.Command actionCmd: Components.Command {
-        label: "AI bridge action"
+    property Components.Command playbookCmd: Components.Command {
+        label: "AI bridge playbook"
         onExited: function (code) {
             root.actionFailed = code !== 0;
             if (code === 0) {
-                root.actionStatus = (root.lastCommandLabel || "Action") + " completed";
+                root.actionStatus = (root.lastCommandLabel || "Playbook") + " completed";
             } else {
-                var message = root.actionCmd.failureText();
+                var message = root.playbookCmd.failureText();
                 if (message.length > 240) message = message.substring(0, 237) + "...";
                 root.actionStatus = message;
             }
-            root.poll();
+            root.refresh();
         }
     }
 
@@ -173,20 +301,25 @@ Item {
         }
     }
 
-    Timer {
-        id: pollTimer
-        interval: 1000
-        repeat: true
-        running: lifecycle.interactive
-        onTriggered: root.poll()
+    Connections {
+        target: lifecycle
+        function onOpened() { root.setPanelActive(true); }
+        function onClosed() { root.setPanelActive(false); }
     }
 
     Connections {
-        target: lifecycle
-        function onOpened() { root.poll(); }
+        target: root.aiBridge
+        function onStatusAvailableChanged() {
+            if (root.aiBridge && root.aiBridge.statusAvailable
+                    && root.actionStatus.indexOf("Restarting") === 0) {
+                root.actionFailed = false;
+                root.actionStatus = "Bridge restarted";
+            }
+        }
     }
 
-    Component.onCompleted: if (lifecycle.active) root.poll()
+    Component.onCompleted: if (lifecycle.active) root.setPanelActive(true)
+    Component.onDestruction: if (root.aiBridge) root.aiBridge.fastPoll = false
 
     FocusScope {
         id: focusRoot
@@ -239,11 +372,17 @@ Item {
                         font.pixelSize: Theme.Tokens.typographyLabelSmall
                         elide: Text.ElideRight
                     }
+                    Components.TextButton {
+                        text: root.restarting ? "Restarting…" : "Restart bridge"
+                        accessibleName: "Restart Nox Browser Bridge"
+                        enabled: !root.restarting && !root.busy
+                        onClicked: root.restartBridge()
+                    }
                     Components.IconButton {
                         iconText: "\uF021"
                         accessibleName: "Refresh AI bridge status"
-                        enabled: !root.probe.busy
-                        onClicked: root.poll()
+                        enabled: !root.busy
+                        onClicked: root.refresh()
                     }
                     Components.IconButton {
                         iconText: "\uF00D"
@@ -310,7 +449,111 @@ Item {
                         width: scroll.width - Theme.Tokens.spacingSm
                         spacing: Theme.Tokens.spacingMd
 
-                        // ── 1. Live agents & WS 9 tabs ──
+                        // ── 1. Live Chrome tabs ──
+                        Text {
+                            text: "LIVE CHROME TABS"
+                            color: Theme.Tokens.tonalPrimary
+                            font.family: Theme.Tokens.typographyFontFamily
+                            font.pixelSize: Theme.Tokens.typographyLabelSmall
+                            font.bold: true
+                            font.letterSpacing: 1.1
+                        }
+
+                        Text {
+                            visible: root.online && root.tabs.length === 0
+                            text: "No live Chrome tabs reported."
+                            color: Theme.Tokens.textMuted
+                            font.family: Theme.Tokens.typographyFontFamily
+                            font.pixelSize: Theme.Tokens.typographyBodySmall
+                            Layout.fillWidth: true
+                        }
+
+                        Repeater {
+                            model: root.tabs
+                            delegate: Rectangle {
+                                id: tabRowCard
+                                required property var modelData
+                                readonly property string tabTitle: String(modelData.title
+                                    || ("Tab " + modelData.id))
+                                readonly property string tabUrl: String(modelData.url || "")
+                                readonly property string tabAgent: String(modelData.agent || "")
+                                Layout.fillWidth: true
+                                implicitHeight: tabRow.implicitHeight + Theme.Tokens.spacingSm * 2
+                                radius: Theme.Tokens.radiusMd
+                                color: Theme.Tokens.glass(Theme.Tokens.surfaceSurfaceContainer, Theme.Tokens.glassCardAlpha)
+                                border.color: Theme.Tokens.glass(Theme.Tokens.outlineSubtle, Theme.Tokens.glassBorderAlpha)
+                                border.width: 1
+
+                                RowLayout {
+                                    id: tabRow
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    anchors.margins: Theme.Tokens.spacingSm
+                                    spacing: Theme.Tokens.spacingSm
+
+                                    Rectangle {
+                                        Layout.alignment: Qt.AlignVCenter
+                                        width: Theme.Tokens.scaled(8)
+                                        height: Theme.Tokens.scaled(8)
+                                        radius: width / 2
+                                        color: tabRowCard.modelData.active === true
+                                            ? Theme.Tokens.stateSuccess
+                                            : tabRowCard.modelData.awaiting === true
+                                                ? Theme.Tokens.stateWarning
+                                                : Theme.Tokens.textMuted
+                                    }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 0
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: Theme.Tokens.spacingXs
+
+                                            Text {
+                                                text: "tab " + tabRowCard.modelData.id
+                                                color: Theme.Tokens.textMuted
+                                                font.family: Theme.Tokens.typographyFontFamily
+                                                font.pixelSize: Theme.Tokens.typographyLabelSmall
+                                            }
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: tabRowCard.tabTitle
+                                                color: Theme.Tokens.textPrimary
+                                                font.family: Theme.Tokens.typographyFontFamily
+                                                font.pixelSize: Theme.Tokens.typographyBodySmall
+                                                elide: Text.ElideRight
+                                            }
+                                            Text {
+                                                visible: tabRowCard.tabAgent !== ""
+                                                text: tabRowCard.tabAgent
+                                                color: Theme.Tokens.textSecondary
+                                                font.family: Theme.Tokens.typographyFontFamily
+                                                font.pixelSize: Theme.Tokens.typographyLabelSmall
+                                            }
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            visible: tabRowCard.tabUrl !== ""
+                                            text: tabRowCard.tabUrl
+                                            color: Theme.Tokens.stateInfo
+                                            font.family: Theme.Tokens.typographyFontFamily
+                                            font.pixelSize: Theme.Tokens.typographyLabelSmall
+                                            elide: Text.ElideMiddle
+                                        }
+                                    }
+                                    Components.TextButton {
+                                        text: "Copy Markdown"
+                                        accessibleName: "Copy Markdown link for " + tabRowCard.tabTitle
+                                        enabled: tabRowCard.tabUrl !== "" && !root.busy
+                                        onClicked: root.copyMarkdown(tabRowCard.modelData)
+                                    }
+                                }
+                            }
+                        }
+
+                        // ── 1b. Live agents & WS 9 tabs ──
                         Text {
                             text: "AGENTS & WS 9 TABS"
                             color: Theme.Tokens.tonalSecondary
@@ -512,25 +755,32 @@ Item {
                                             text: pendingCard.modelData.kind === "approval" ? "Approve" : "Resume"
                                             accessibleName: (pendingCard.modelData.kind === "approval" ? "Approve " : "Resume ")
                                                 + pendingCard.modelData.agentName
-                                            enabled: root.online && !root.actionCmd.busy
+                                            enabled: root.online && !root.busy
                                             onClicked: root.resumeHandoff(pendingCard.modelData)
                                         }
                                         Components.TextButton {
                                             text: pendingCard.modelData.kind === "approval" ? "Deny" : "Abort"
                                             accessibleName: (pendingCard.modelData.kind === "approval" ? "Deny " : "Abort ")
                                                 + pendingCard.modelData.agentName
-                                            enabled: root.online && !root.actionCmd.busy
+                                            enabled: root.online && !root.busy
                                             onClicked: root.abortHandoff(pendingCard.modelData)
+                                        }
+                                        Components.TextButton {
+                                            visible: pendingCard.modelData.url !== ""
+                                            text: "Copy Markdown"
+                                            accessibleName: "Copy Markdown link for " + pendingCard.modelData.agentName
+                                            enabled: !root.busy
+                                            onClicked: root.copyAwaitingMarkdown(pendingCard.modelData)
                                         }
                                         Item { Layout.fillWidth: true }
                                         Components.TextButton {
                                             text: "Jump to WS 9"
-                                            enabled: root.online && !root.actionCmd.busy
+                                            enabled: root.online && !root.busy
                                             onClicked: root.runRequest("peek-ws9", "Jump to WS 9")
                                         }
                                         Components.TextButton {
                                             text: "Pull Tab Here"
-                                            enabled: root.online && !root.actionCmd.busy
+                                            enabled: root.online && !root.busy
                                             onClicked: root.runRequest("pull-ai-tab", "Pull Tab Here")
                                         }
                                     }
@@ -567,7 +817,7 @@ Item {
                                 Components.TextButton {
                                     text: "Run"
                                     accessibleName: "Run playbook " + playbookRow.modelData
-                                    enabled: root.online && !root.actionCmd.busy
+                                    enabled: root.online && !root.busy
                                     onClicked: root.runPlaybook(playbookRow.modelData)
                                 }
                             }
@@ -621,13 +871,13 @@ Item {
                                 Layout.fillWidth: true
                                 text: "Send Active Tab → WS 9"
                                 accessibleName: "Send active Chrome tab to workspace 9"
-                                enabled: root.online && !root.actionCmd.busy
+                                enabled: root.online && !root.busy
                                 onClicked: root.runRequest("send-active-tab", "Send Active Tab")
                             }
                             Components.TextButton {
                                 Layout.fillWidth: true
                                 text: "Pull AI Tab Here"
-                                enabled: root.online && !root.actionCmd.busy
+                                enabled: root.online && !root.busy
                                 onClicked: root.runRequest("pull-ai-tab", "Pull AI Tab Here")
                             }
                         }
@@ -635,7 +885,7 @@ Item {
                         Components.TextButton {
                             Layout.fillWidth: true
                             text: "Jump to WS 9"
-                            enabled: root.online && !root.actionCmd.busy
+                            enabled: root.online && !root.busy
                             onClicked: root.runRequest("peek-ws9", "Jump to WS 9")
                         }
 
@@ -647,7 +897,7 @@ Item {
                             property bool pressed: false
                             activeFocusOnTab: true
                             focus: false
-                            enabled: root.online && !root.actionCmd.busy
+                            enabled: root.online && !root.busy
                             opacity: enabled ? 1.0 : Theme.Tokens.opacityDisabled
                             scale: pressed ? 0.98 : hovered ? 1.01 : 1.0
                             Accessible.role: Accessible.Button

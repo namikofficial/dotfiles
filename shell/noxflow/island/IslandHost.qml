@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "../theme" as Theme
+import "../bar" as Bar
 import "../HoverEngagement.js" as HoverEngagement
 import "IslandRoutes.js" as Routes
 import "." as Local
@@ -82,6 +83,11 @@ Item {
     readonly property bool hoverEngaged: engagementState.hoverEngaged
     readonly property string activeWin: state.activeWin
     readonly property string activeApp: state.activeApp
+
+    // ── Live agent/build activity (click-to-jump) ──
+    property string agentPane: ""
+    property string agentCommand: ""
+    property int agentElapsedSeconds: 0
 
     // ── Activity state ──
     property string activityLabel: ""
@@ -337,6 +343,39 @@ Item {
     function openLauncher() { layers.openLauncher() }
     function closeLauncher() { layers.closeLauncher() }
     function toggleLauncher() { layers.toggleLauncher() }
+
+    // Rootless mouse-wheel volume/brightness scrub over the island card.
+    // The handler lives in bar/ so the island directory stays free of wheel
+    // pointer handlers (the island contract keeps hover/click only).
+    Bar.IslandWheelScrub {
+        x: islandCard.x
+        y: islandCard.y
+        width: islandCard.width
+        height: islandCard.height
+        z: 30
+        audio: root.audio
+        brightness: root.brightness
+        noxd: root.noxd
+    }
+
+    /// Click-to-jump: focus the tmux pane running the detected agent/build.
+    function jumpToAgent() {
+        var pane = String(root.agentPane || "").trim();
+        if (pane !== "" && !/^[%A-Za-z0-9_.:-]+$/.test(pane)) pane = "";
+        Quickshell.execDetached(["sh", "-c",
+            "if [ -n \"$1\" ]; then "
+            + "tmux switch-client -t \"$1\" >/dev/null 2>&1 "
+            + "|| tmux select-window -t \"$1\" >/dev/null 2>&1 || true; fi; "
+            + "hyprctl dispatch focuswindow class:kitty >/dev/null 2>&1 "
+            + "|| hyprctl dispatch focuswindow class:foot >/dev/null 2>&1 || true",
+            "sh", pane]);
+    }
+
+    /// Stop the Island Pomodoro timer (Flow State exit).
+    function stopIslandTimer() {
+        producers.clearTimer();
+        if (root.currentKind === "timer") root.deactivate();
+    }
 
     function islandGeometry() {
         var p = islandCard.mapToItem(null, 0, 0);

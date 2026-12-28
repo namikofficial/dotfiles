@@ -34,8 +34,9 @@ Flickable {
         RowLayout {
             Layout.fillWidth: true; spacing: Theme.Tokens.spacingMd
             Text {
-                text: host.audio.inputMuted ? "⊗" : "◌"
+                text: host.audio.inputMuted ? "\uF131" : "\uF130"
                 color: host.audio.inputMuted ? Theme.Tokens.stateWarning : Theme.Tokens.tonalPrimary
+                font.family: Theme.Tokens.iconFont
                 font.pixelSize: Theme.Tokens.iconMd
                 TapHandler { onTapped: { if (host.noxd.connected) host.noxd.runAction({ audio_toggle_mute: { target: "input" } }) } }
             }
@@ -64,7 +65,12 @@ Flickable {
                 border.width: modelData.active ? 1 : 0
                 RowLayout {
                     anchors.fill: parent; anchors.margins: Theme.Tokens.spacingSm
-                    Text { text: "◌"; color: modelData.active ? Theme.Tokens.tonalPrimary : Theme.Tokens.textMuted; font.pixelSize: Theme.Tokens.iconSm }
+                    Text {
+                        text: "\uF130"
+                        color: modelData.active ? Theme.Tokens.tonalPrimary : Theme.Tokens.textMuted
+                        font.family: Theme.Tokens.iconFont
+                        font.pixelSize: Theme.Tokens.iconSm
+                    }
                     Text {
                         text: modelData.description || modelData.name || "Unknown"
                         elide: Text.ElideRight; Layout.fillWidth: true
@@ -83,7 +89,12 @@ Flickable {
         // Keyboard layout
         RowLayout {
             Layout.fillWidth: true; spacing: Theme.Tokens.spacingMd
-            Text { text: "⌨"; color: Theme.Tokens.tonalPrimary; font.pixelSize: Theme.Tokens.iconMd }
+            Text {
+                text: "\uF11C"
+                color: Theme.Tokens.tonalPrimary
+                font.family: Theme.Tokens.iconFont
+                font.pixelSize: Theme.Tokens.iconMd
+            }
             Text {
                 text: host.systemModel ? host.systemModel.keyboardLayout || "us" : "us"
                 color: Theme.Tokens.textPrimary; font.pixelSize: Theme.Tokens.typographyBodyMedium

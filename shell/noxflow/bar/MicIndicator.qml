@@ -5,42 +5,44 @@ import "../theme" as Theme
 import "." as Local
 import "../components" as Components
 
-// MicIndicator.qml — shows when an application is capturing from a microphone.
-//
-// There was no indicator at all: a screen recorder, a call or a voice assistant
-// could open the mic with nothing on the bar to say so.
-//
-// Detection is a single `pactl list sources` read: a source an application is
-// currently capturing from reports State: RUNNING.
-//
-// Two traps this had to avoid:
-//   - A monitor source (`*.monitor`) reports RUNNING whenever playback is
-//     active, so matching on State alone lit the indicator for ordinary audio
-//     output. Monitors are filtered out.
-//   - The block's friendly label is on `Name:`, not on the `Source #NN` line
-//     the state is attached to, so the state has to be buffered and matched
-//     after the name is seen.
-
-
-
+// MicIndicator.qml — pulsing amber privacy dot while an application captures
+// the microphone. Reads noxd's PipeWire privacy state when the daemon exposes
+// it; until then it falls back to the running-source probe.
 Local.BarStatusPill {
     id: root
 
-    // A microphone that is merely present is not news; only a capture in
-    // progress gets a permanent slot in the bar.
     visible: root.micInUse
     occupied: true
     railItem: true
-    minimumWidth: Theme.Tokens.scaled(40)
-    horizontalPadding: Theme.Tokens.scaled(10)
+    minimumWidth: Theme.Tokens.scaled(30)
+    horizontalPadding: Theme.Tokens.scaled(8)
     tooltipText: "Microphone in use" + (root.captureNames.length > 0 ? " by " + root.captureNames.join(", ") : "")
 
+    property var noxd: null
     property bool micInUse: false
     property var captureNames: []
 
     readonly property int pollIntervalMs: 4000
 
+    function noxdFlag() {
+        var cache = root.noxd && root.noxd.snapshotCache ? root.noxd.snapshotCache : null;
+        if (!cache) return null;
+        var provider = cache.pipewire || cache.privacy || cache.audio;
+        if (!provider || !provider.data) return null;
+        var data = provider.data;
+        if (data.mic_active !== undefined) return !!data.mic_active;
+        if (data.privacy && data.privacy.mic_active !== undefined) return !!data.privacy.mic_active;
+        return null;
+    }
+
     function poll() {
+        var known = root.noxdFlag();
+        if (known !== null) {
+            root.micInUse = known;
+            if (!known) root.captureNames = [];
+            pollTimer.restart();
+            return;
+        }
         if (probe.running) return;
         captureNames = [];
         probe.runShell(
@@ -50,23 +52,17 @@ Local.BarStatusPill {
             + "/^\\s*Name:/ { if (state == \"RUNNING\" && $2 !~ /\\.monitor$/) print $2 }'");
     }
 
-    // Deferred: the poll restarts `pollTimer`, which is declared after this
-    // component. Calling poll() synchronously from onCompleted ran against an
-    // undefined timer ("Cannot call method 'restart' of undefined").
     Component.onCompleted: Qt.callLater(root.poll)
 
     property Components.Command probe: Components.Command {
         label: "Microphone probe"
         onExited: function (code) {
             if (code === 0) {
-                // The awk output is a newline-separated list of source names.
                 root.captureNames = root.probe.output.split("\n")
                     .map(function(line) { return String(line).trim() })
                     .filter(function(line) { return line !== ""; });
                 root.micInUse = root.captureNames.length > 0;
             } else {
-                // No pactl, or no audio server. Hide rather than show a
-                // permanently wrong "in use" dot.
                 root.micInUse = false;
                 root.captureNames = [];
             }
@@ -82,10 +78,22 @@ Local.BarStatusPill {
         onTriggered: root.poll()
     }
 
+    Rectangle {
+        width: Theme.Tokens.scaled(8)
+        height: Theme.Tokens.scaled(8)
+        radius: 4
+        color: Theme.Tokens.stateWarning
+        SequentialAnimation on opacity {
+            loops: Animation.Infinite
+            running: root.micInUse
+            NumberAnimation { from: 1.0; to: 0.3; duration: 650; easing.type: Easing.InOutSine }
+            NumberAnimation { from: 0.3; to: 1.0; duration: 650; easing.type: Easing.InOutSine }
+        }
+    }
     Text {
-        text: ""
-        color: Theme.Tokens.stateDanger
+        text: "\uF130"
+        color: Theme.Tokens.stateWarning
         font.family: Theme.Tokens.iconFont
-        font.pixelSize: Theme.Tokens.iconSm
+        font.pixelSize: Theme.Tokens.typographyLabelMedium
     }
 }

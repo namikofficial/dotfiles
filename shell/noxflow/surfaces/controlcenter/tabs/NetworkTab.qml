@@ -57,12 +57,28 @@ Flickable {
             RowLayout {
                 anchors.fill: parent
                 anchors.margins: Theme.Tokens.spacingMd
-                Text { text: "⌁"; color: Theme.Tokens.tonalPrimary; font.pixelSize: Theme.Tokens.iconMd }
+                Text {
+                    text: "\uF1EB"
+                    color: Theme.Tokens.tonalPrimary
+                    font.family: Theme.Tokens.iconFont
+                    font.pixelSize: Theme.Tokens.iconMd
+                }
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 0
                     Text { text: host.network.connectedSsid; color: Theme.Tokens.tonalOnPrimaryContainer; font.pixelSize: Theme.Tokens.typographyBodyMedium; font.bold: true; elide: Text.ElideRight; Layout.fillWidth: true }
-                    Text { text: "Connected" + (host.network.signalStrength !== null ? " · " + host.network.signalStrength + "% signal" : ""); color: Theme.Tokens.tonalOnPrimaryContainer; font.pixelSize: Theme.Tokens.typographyLabelSmall }
+                    Text { text: "Connected" + (host.network.signalStrength !== null ? " · " + Math.round(host.network.signalStrength) + "% signal" : ""); color: Theme.Tokens.tonalOnPrimaryContainer; font.pixelSize: Theme.Tokens.typographyLabelSmall }
+                }
+                SignalBars { strength: host.network.signalStrength !== null ? host.network.signalStrength : 0 }
+                Components.TextButton {
+                    text: "Reconnect"
+                    accessibleName: "Reconnect to " + (host.network.connectedSsid || "Wi-Fi")
+                    enabled: host.noxd.connected && host.network.connectedSsid !== ""
+                    onClicked: {
+                        if (!host.noxd.connected) return;
+                        host.noxd.runAction({ network_connect_saved: { ssid: String(host.network.connectedSsid) } });
+                        host.state.markAction("wifi", "Reconnecting…");
+                    }
                 }
             }
         }
@@ -71,7 +87,7 @@ Flickable {
         RowLayout {
             Layout.fillWidth: true
             Text { text: "Available Networks"; color: Theme.Tokens.textSecondary; font.pixelSize: Theme.Tokens.typographyLabelLarge; Layout.fillWidth: true }
-            Components.IconButton { iconText: host.network.wifiScanPending ? "…" : "↻"; accessibleName: "Rescan Wi‑Fi networks"; enabled: !host.network.wifiScanPending && host.noxd.connected; onClicked: host.network.requestWifiScan() }
+            Components.IconButton { iconText: host.network.wifiScanPending ? "…" : "\uF021"; accessibleName: "Rescan Wi‑Fi networks"; enabled: !host.network.wifiScanPending && host.noxd.connected; onClicked: host.network.requestWifiScan() }
         }
         Text {
             visible: host.state.wifiError !== ""
@@ -91,7 +107,7 @@ Flickable {
             RowLayout {
                 anchors.fill: parent
                 anchors.margins: Theme.Tokens.spacingSm
-                Text { text: host.state.wifiBackgroundStatus.indexOf("Connected") === 0 ? "✓" : "◌"; color: host.state.wifiBackgroundStatus.indexOf("Connected") === 0 ? Theme.Tokens.stateSuccess : Theme.Tokens.tonalPrimary; font.pixelSize: Theme.Tokens.iconSm }
+                Text { text: host.state.wifiBackgroundStatus.indexOf("Connected") === 0 ? "\uF00C" : "\uF021"; color: host.state.wifiBackgroundStatus.indexOf("Connected") === 0 ? Theme.Tokens.stateSuccess : Theme.Tokens.tonalPrimary; font.family: Theme.Tokens.iconFont; font.pixelSize: Theme.Tokens.iconSm }
                 Text { text: host.state.wifiBackgroundStatus; color: Theme.Tokens.textSecondary; font.pixelSize: Theme.Tokens.typographyBodySmall; elide: Text.ElideRight; Layout.fillWidth: true }
                 Components.TextButton { text: "Dismiss"; onClicked: host.state.dismissWifiBackground() }
             }
@@ -141,6 +157,10 @@ Flickable {
             }
         }
 
+        Components.Divider { Layout.fillWidth: true }
+        TailscaleCard {
+            Layout.fillWidth: true
+        }
         Components.Divider { Layout.fillWidth: true }
         Text { text: "VPN"; color: Theme.Tokens.textSecondary; font.pixelSize: Theme.Tokens.typographyLabelLarge }
         Repeater {

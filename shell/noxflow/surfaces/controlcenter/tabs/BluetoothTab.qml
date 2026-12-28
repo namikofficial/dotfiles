@@ -45,7 +45,7 @@ Flickable {
             }
         }
         Components.IconButton {
-            iconText: host.bluetooth.discovering ? "◉" : "◌"
+            iconText: host.bluetooth.discovering ? "\uF021" : "\uF002"
             accessibleName: "Discover devices"
             enabled: host.bluetooth.powered
             onClicked: { if (host.noxd.connected) host.noxd.runAction({ bluetooth_set_discovering: { discovering: !host.bluetooth.discovering } }) }
@@ -72,11 +72,24 @@ Flickable {
                 RowLayout {
                     anchors.fill: parent
                     anchors.margins: Theme.Tokens.spacingSm
-                    Text { text: modelData.icon || "◈"; color: modelData.connected ? Theme.Tokens.tonalPrimary : Theme.Tokens.textMuted; font.pixelSize: Theme.Tokens.iconSm }
+                    Text {
+                        text: modelData.device_type === "audio" ? "\uF025" : "\uF294"
+                        color: modelData.connected ? Theme.Tokens.tonalPrimary : Theme.Tokens.textMuted
+                        font.family: Theme.Tokens.iconFont
+                        font.pixelSize: Theme.Tokens.iconSm
+                    }
                     ColumnLayout {
                         Layout.fillWidth: true; spacing: 0
                         Text { text: modelData.name || "Unknown"; color: Theme.Tokens.textPrimary; font.pixelSize: Theme.Tokens.typographyBodySmall; elide: Text.ElideRight }
-                        Text { text: modelData.connected ? "Connected" : modelData.paired ? "Paired" : ""; color: modelData.connected ? Theme.Tokens.stateSuccess : Theme.Tokens.textMuted; font.pixelSize: Theme.Tokens.typographyLabelSmall }
+                        Text {
+                            text: (modelData.connected ? "Connected"
+                                : modelData.paired ? "Paired" : "")
+                                + (modelData.battery !== undefined && modelData.battery !== null
+                                    ? " · \uF240 " + Math.round(modelData.battery) + "%" : "")
+                            color: modelData.connected ? Theme.Tokens.stateSuccess : Theme.Tokens.textMuted
+                            font.family: Theme.Tokens.typographyFontFamily
+                            font.pixelSize: Theme.Tokens.typographyLabelSmall
+                        }
                     }
                     Rectangle {
                         height: Theme.Tokens.scaled(Theme.Tokens.heightChip - 8)
