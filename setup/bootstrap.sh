@@ -486,6 +486,7 @@ link_path "$REPO_DIR/hypr/hypridle.conf" "$HOME/.config/hypr/hypridle.conf"
 link_path "$REPO_DIR/hypr/hyprpaper.conf" "$HOME/.config/hypr/hyprpaper.conf"
 link_path "$REPO_DIR/hypr/recovery.conf" "$HOME/.config/hypr/recovery.conf"
 link_path "$REPO_DIR/hypr/scripts" "$HOME/.config/hypr/scripts"
+link_path "$REPO_DIR/hypr/shaders" "$HOME/.config/hypr/shaders"
 link_path "$REPO_DIR/xdg/applications/chatgpt.desktop" "$HOME/.local/share/applications/chatgpt.desktop"
 link_path "$REPO_DIR/shell/noxflow" "$HOME/.config/noxflow/shell"
 # The daemon loads ~/.config/noxflow/config.toml (core/noxflow-config

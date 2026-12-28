@@ -18,10 +18,11 @@ use std::{
         mpsc, Arc,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 pub const PROVIDER: &str = "audio";
+const REFRESH_COOLDOWN: Duration = Duration::from_millis(300);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AudioDevice {
@@ -199,6 +200,8 @@ fn run(
             }
         };
         let _ = refresh_and_publish(&bus, max_volume, "state_changed");
+        let mut last_refresh = Instant::now();
+        let mut pending_refresh: Option<&'static str> = None;
         if let Some(stdout) = child.stdout.take() {
             set_nonblocking(stdout.as_raw_fd());
             let mut reader = BufReader::new(stdout);
@@ -209,10 +212,22 @@ fn run(
                     Ok(0) => break,
                     Ok(_) => {
                         if let Some(event) = subscribed_event_type(&line) {
-                            let _ = refresh_and_publish(&bus, max_volume, event);
+                            pending_refresh = Some(event);
                         }
+                        flush_audio_refresh(
+                            &bus,
+                            max_volume,
+                            &mut last_refresh,
+                            &mut pending_refresh,
+                        );
                     }
                     Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                        flush_audio_refresh(
+                            &bus,
+                            max_volume,
+                            &mut last_refresh,
+                            &mut pending_refresh,
+                        );
                         thread::sleep(Duration::from_millis(100))
                     }
                     Err(_) => break,
@@ -221,7 +236,30 @@ fn run(
         }
         let _ = child.kill();
         let _ = child.wait();
+        if !stop.load(Ordering::Relaxed) {
+            thread::sleep(Duration::from_secs(1));
+        }
     }
+}
+
+/// Coalesce subscription bursts into at most one refresh per cooldown window.
+/// Each refresh spawns six `pactl` processes, so unthrottled event bursts
+/// amplify into process-spawn storms.
+fn flush_audio_refresh(
+    bus: &EventBus,
+    max_volume: u8,
+    last_refresh: &mut Instant,
+    pending: &mut Option<&'static str>,
+) {
+    let Some(event) = *pending else {
+        return;
+    };
+    if last_refresh.elapsed() < REFRESH_COOLDOWN {
+        return;
+    }
+    let _ = refresh_and_publish(bus, max_volume, event);
+    *last_refresh = Instant::now();
+    *pending = None;
 }
 
 /// Map only audio-state events to provider refreshes.

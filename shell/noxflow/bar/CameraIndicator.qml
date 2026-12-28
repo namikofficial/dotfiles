@@ -1,13 +1,9 @@
 import QtQuick
-import QtQuick.Layouts
-import Quickshell
-import Quickshell.Io
 import "../theme" as Theme
 import "." as Local
-import "../components" as Components
 
-// Pulsing amber camera privacy dot. Uses noxd's PipeWire privacy snapshot
-// when present and otherwise falls back to the running-camera probe.
+// Pulsing amber camera privacy dot. Reads noxd's PipeWire privacy snapshot;
+// no idle timer or pw-dump probe runs in the shell.
 Local.BarStatusPill {
     id: root
 
@@ -19,54 +15,21 @@ Local.BarStatusPill {
     tooltipText: "Camera in use"
 
     property var noxd: null
-    property bool cameraInUse: false
-    readonly property int pollIntervalMs: 4000
 
-    function noxdFlag() {
+    function noxdData() {
         var cache = root.noxd && root.noxd.snapshotCache ? root.noxd.snapshotCache : null;
         if (!cache) return null;
         var provider = cache.pipewire || cache.privacy;
         if (!provider || !provider.data) return null;
-        var data = provider.data;
+        return provider.data;
+    }
+
+    readonly property bool cameraInUse: {
+        var data = root.noxdData();
+        if (!data) return false;
         if (data.camera_active !== undefined) return !!data.camera_active;
         if (data.privacy && data.privacy.camera_active !== undefined) return !!data.privacy.camera_active;
-        return null;
-    }
-
-    function poll() {
-        var known = root.noxdFlag();
-        if (known !== null) {
-            root.cameraInUse = known;
-            pollTimer.restart();
-            return;
-        }
-        if (probe.running) return;
-        probe.runShell(
-            "pw-dump 2>/dev/null | jq -r "
-            + "'.[] | select(.type == \"PipeWire:Interface:Node\") "
-            + "| select(.info.state == \"running\") "
-            + "| .info.props as $p "
-            + "| select($p[\"media.class\"] == \"Video/Source\" "
-            + "and $p[\"media.role\"] == \"Camera\") | \"in-use\"' "
-            + "| head -n 1");
-    }
-
-    Component.onCompleted: Qt.callLater(root.poll)
-
-    property Components.Command probe: Components.Command {
-        label: "Camera activity probe"
-        onExited: function (code) {
-            root.cameraInUse = code === 0 && root.probe.output.trim() === "in-use";
-            pollTimer.restart();
-        }
-    }
-
-    Timer {
-        id: pollTimer
-        interval: root.pollIntervalMs
-        repeat: true
-        running: true
-        onTriggered: root.poll()
+        return false;
     }
 
     Rectangle {

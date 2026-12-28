@@ -64,10 +64,10 @@ enum CommandGroup {
     /// Manage the NoxOrigin studio workstation.
     #[command(alias = "s")]
     Studio(studio::StudioArgs),
-    /// Read and update strongly-typed runtime settings.
+    /// Toggle the Settings panel, or read/update strongly-typed runtime settings.
     Settings {
         #[command(subcommand)]
-        command: settings::SettingsCommand,
+        command: Option<settings::SettingsCommand>,
     },
     /// Subscribe to live noxd events.
     Watch(tools::WatchArgs),
@@ -1156,7 +1156,10 @@ fn execute(cli: Cli) -> Result<(), CliError> {
     let json_output = cli.json;
     match cli.command {
         CommandGroup::Studio(args) => studio::run(args, json_output),
-        CommandGroup::Settings { command } => settings::run(&c, json_output, command),
+        CommandGroup::Settings {
+            command: Some(command),
+        } => settings::run(&c, json_output, command),
+        CommandGroup::Settings { command: None } => toggle_direct_surface("settings", json_output),
         CommandGroup::Watch(args) => tools::run_watch(&c, json_output, args),
         CommandGroup::Ai { command } => tools::run_ai(&c, json_output, command),
         CommandGroup::Work(args) => work::run(json_output, args),

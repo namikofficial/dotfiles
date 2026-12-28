@@ -31,6 +31,23 @@ QtObject {
         onLoadFailed: function(error) { /* first run: no prefs file yet */ }
     }
 
+    /// Shell-local appearance keys live in the prefs file written by
+    /// savePreference. The daemon schema also carries defaults for these keys,
+    /// so daemon hydration must not overwrite a local choice (or the Tokens
+    /// default, frosted) with the daemon's default.
+    function isLocalPreferenceKey(key) {
+        return key === "appearance.glass_mode"
+            || key === "appearance.theme_mode"
+            || key === "appearance.theme_variant"
+            || key === "appearance.locked_palette"
+            || key === "shell.sound_enabled";
+    }
+
+    function valueFor(map, key) {
+        if (!isLocalPreferenceKey(key)) return map[key];
+        return root.prefs && root.prefs[key] !== undefined ? root.prefs[key] : undefined;
+    }
+
     function loadPrefs() {
         try {
             var data = JSON.parse(root.prefsFile.text() || "{}");
@@ -64,36 +81,41 @@ QtObject {
         // Lock the palette before the profile is considered, so a prefs file
         // carrying both a lock and a profile cannot clobber the wallpaper
         // palette while still allowing an explicit unlock.
-        if (map["appearance.locked_palette"] !== undefined) {
-            var locked = !!map["appearance.locked_palette"];
+        var lockedValue = root.valueFor(map, "appearance.locked_palette");
+        if (lockedValue !== undefined) {
+            var locked = !!lockedValue;
             if (Theme.Tokens.lockedPalette !== locked || !Theme.Tokens.paletteLockOverride) {
                 Theme.Tokens.setLockedPalette(locked);
                 applied.push("appearance.locked_palette");
             }
         }
-        if (map["appearance.glass_mode"] !== undefined) {
-            var glass = String(map["appearance.glass_mode"]);
+        var glassValue = root.valueFor(map, "appearance.glass_mode");
+        if (glassValue !== undefined) {
+            var glass = String(glassValue);
             if (Theme.Tokens.glassMode !== glass) {
                 Theme.Tokens.setGlassMode(glass);
                 applied.push("appearance.glass_mode");
             }
         }
-        if (map["appearance.theme_mode"] !== undefined) {
-            var mode = String(map["appearance.theme_mode"]);
+        var modeValue = root.valueFor(map, "appearance.theme_mode");
+        if (modeValue !== undefined) {
+            var mode = String(modeValue);
             if (Theme.Tokens.appearanceMode !== mode) {
                 Theme.Tokens.setAppearanceMode(mode);
                 applied.push("appearance.theme_mode");
             }
         }
-        if (map["appearance.theme_variant"] !== undefined) {
-            var variant = String(map["appearance.theme_variant"]);
+        var variantValue = root.valueFor(map, "appearance.theme_variant");
+        if (variantValue !== undefined) {
+            var variant = String(variantValue);
             if (Theme.Tokens.appearanceVariant !== variant) {
                 Theme.Tokens.setAppearanceVariant(variant);
                 applied.push("appearance.theme_variant");
             }
         }
-        if (map["shell.sound_enabled"] !== undefined) {
-            var sound = !!map["shell.sound_enabled"];
+        var soundValue = root.valueFor(map, "shell.sound_enabled");
+        if (soundValue !== undefined) {
+            var sound = !!soundValue;
             if (Theme.Tokens.soundEnabled !== sound) {
                 Theme.Tokens.setSoundEnabled(sound);
                 applied.push("shell.sound_enabled");

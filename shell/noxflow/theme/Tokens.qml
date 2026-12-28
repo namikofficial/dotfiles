@@ -49,7 +49,10 @@ QtObject {
     property string appearanceMode: "dark"           // dark | light | oled
     property string appearanceVariant: "tonal-spot"  // tonal-spot | vibrant | fidelity | monochrome
     // Contract A: Liquid Glass / Frosted Glass / Clean Solid.
-    property string glassMode: "liquid"              // liquid | frosted | solid
+    // Frosted is the default: it uses the crisp glass rim and the compositor's
+    // native blur, so no live ScreencopyView/ShaderEffect FBO runs by default.
+    // Liquid remains an explicit opt-in from the Settings panel.
+    property string glassMode: "frosted"            // liquid | frosted | solid
     readonly property bool glassLiquid: glassMode === "liquid"
     readonly property bool glassFrosted: glassMode === "frosted"
     readonly property bool glassSolid: glassMode === "solid"
@@ -380,11 +383,13 @@ QtObject {
     }
 
     function setGlassMode(mode) {
-        var next = ["liquid", "frosted", "solid"].indexOf(String(mode)) >= 0 ? String(mode) : "liquid";
+        var next = ["liquid", "frosted", "solid"].indexOf(String(mode)) >= 0 ? String(mode) : "frosted";
         if (glassMode === next) return;
         glassMode = next;
         applyGlassMode();
     }
+
+    Component.onCompleted: applyGlassMode()
 
     function setAppearanceMode(mode) {
         var next = String(mode || "").toLowerCase();

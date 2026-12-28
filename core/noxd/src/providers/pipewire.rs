@@ -9,7 +9,7 @@ use crate::{EventBus, ProviderEvent};
 use noxflow_ipc::{ProviderState, ProviderStatus};
 use serde_json::{json, Value};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     io::{self, BufRead, BufReader},
     process::{Child, Command, Stdio},
     sync::{
@@ -17,11 +17,14 @@ use std::{
         mpsc, Arc, Mutex,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 pub const PROVIDER: &str = "pipewire";
 const MAX_VOLUME: u8 = 100;
+const REFRESH_COOLDOWN: Duration = Duration::from_millis(750);
+const REFRESH_SETTLE: Duration = Duration::from_millis(50);
+const WAIT_INTERVAL: Duration = Duration::from_millis(250);
 
 #[derive(Debug, Clone, Default)]
 pub struct PipewireSnapshot {
@@ -186,11 +189,149 @@ pub fn start(bus: EventBus, stop: Arc<AtomicBool>) -> (thread::JoinHandle<()>, C
     (thread, control)
 }
 
-fn spawn_line_watcher(
+/// Only real audio graph changes matter. `pactl` itself creates short-lived
+/// clients for every invocation; forwarding those events would make each
+/// snapshot spawn more `pactl` commands and loop forever.
+fn pactl_line_relevant(line: &str) -> bool {
+    const FACILITIES: [&str; 5] = [
+        " on sink #",
+        " on source #",
+        " on sink-input #",
+        " on source-output #",
+        " on server #",
+    ];
+    FACILITIES.iter().any(|facility| line.contains(facility))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PwMonBlockKind {
+    Added,
+    Removed,
+    Changed,
+}
+
+/// Stateful line filter for `pw-mon --no-colors`.
+///
+/// `pw-mon` emits blocks (`added:` / `changed:` / `removed:` followed by
+/// indented fields). Only media-bearing `PipeWire:Interface:Node` objects are
+/// relevant; client, metadata, port, link, module and other churn must never
+/// wake the provider. Node ids are tracked so removals (which carry only an
+/// id) still trigger a refresh.
+#[derive(Default)]
+struct PwMonFilter {
+    kind: Option<PwMonBlockKind>,
+    id: Option<u32>,
+    is_node: bool,
+    media_relevant: bool,
+    emitted: bool,
+    relevant_nodes: HashSet<u32>,
+}
+
+impl PwMonFilter {
+    fn new() -> Self {
+        Self::default()
+    }
+
+    fn start_block(&mut self, kind: PwMonBlockKind) {
+        self.kind = Some(kind);
+        self.id = None;
+        self.is_node = false;
+        self.media_relevant = false;
+        self.emitted = false;
+    }
+
+    /// Returns true when this line completes a relevant event that should
+    /// wake the provider. At most one signal is emitted per `pw-mon` block.
+    fn push_line(&mut self, line: &str) -> bool {
+        let trimmed = line.trim();
+        if !line.starts_with(|c: char| c.is_whitespace()) {
+            match trimmed {
+                "added:" => {
+                    self.start_block(PwMonBlockKind::Added);
+                    return false;
+                }
+                "removed:" => {
+                    self.start_block(PwMonBlockKind::Removed);
+                    return false;
+                }
+                "changed:" => {
+                    self.start_block(PwMonBlockKind::Changed);
+                    return false;
+                }
+                _ => {}
+            }
+        }
+        let Some(kind) = self.kind else {
+            return false;
+        };
+        if let Some(rest) = trimmed.strip_prefix("id:") {
+            if let Ok(id) = rest.trim().parse::<u32>() {
+                self.id = Some(id);
+            }
+        }
+        if let Some(rest) = trimmed.strip_prefix("type:") {
+            self.is_node = rest.trim_start().starts_with("PipeWire:Interface:Node");
+        }
+        if is_pw_mon_media_property(trimmed) {
+            self.media_relevant = true;
+        }
+        match kind {
+            PwMonBlockKind::Removed => {
+                let Some(id) = self.id else {
+                    return false;
+                };
+                if !self.emitted && self.relevant_nodes.remove(&id) {
+                    self.emitted = true;
+                    true
+                } else {
+                    false
+                }
+            }
+            PwMonBlockKind::Added | PwMonBlockKind::Changed => {
+                if !self.is_node || !self.media_relevant {
+                    return false;
+                }
+                if let Some(id) = self.id {
+                    self.relevant_nodes.insert(id);
+                }
+                if self.emitted {
+                    false
+                } else {
+                    self.emitted = true;
+                    true
+                }
+            }
+        }
+    }
+}
+
+fn is_pw_mon_media_property(line: &str) -> bool {
+    let Some((key, value)) = line.split_once('=') else {
+        return false;
+    };
+    let value = value.trim().trim_matches('"');
+    match key.trim() {
+        "media.class" => {
+            value.starts_with("Audio/")
+                || value.starts_with("Video/")
+                || value.starts_with("Stream/")
+        }
+        "media.role" => matches!(value, "Camera" | "Screen"),
+        "node.name" => value.contains("xdg-desktop-portal"),
+        "media.name" => value.contains("xdpw-stream"),
+        _ => false,
+    }
+}
+
+fn spawn_watcher<F>(
     program: &'static str,
     args: &'static [&'static str],
     signal: mpsc::Sender<()>,
-) -> Arc<Mutex<Option<Child>>> {
+    mut filter: F,
+) -> Arc<Mutex<Option<Child>>>
+where
+    F: FnMut(&str) -> bool + Send + 'static,
+{
     let child_slot: Arc<Mutex<Option<Child>>> = Arc::new(Mutex::new(None));
     let slot = Arc::clone(&child_slot);
     thread::spawn(move || {
@@ -206,10 +347,10 @@ fn spawn_line_watcher(
         *slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(child);
         if let Some(stdout) = stdout {
             for line in BufReader::new(stdout).lines() {
-                if line.is_err() {
+                let Ok(line) = line else {
                     break;
-                }
-                if signal.send(()).is_err() {
+                };
+                if filter(&line) && signal.send(()).is_err() {
                     break;
                 }
             }
@@ -226,26 +367,53 @@ fn spawn_line_watcher(
     child_slot
 }
 
+fn drain_signals(signal_rx: &mpsc::Receiver<()>) -> bool {
+    let mut drained = false;
+    while signal_rx.try_recv().is_ok() {
+        drained = true;
+    }
+    drained
+}
+
 fn run(
     bus: EventBus,
     stop: Arc<AtomicBool>,
     receiver: mpsc::Receiver<CommandRequest>,
 ) {
     let (signal_tx, signal_rx) = mpsc::channel();
-    let pactl_child = spawn_line_watcher("pactl", &["subscribe"], signal_tx.clone());
-    let pw_child = spawn_line_watcher("pw-mon", &["--no-colors"], signal_tx);
+    let pactl_child = spawn_watcher(
+        "pactl",
+        &["subscribe"],
+        signal_tx.clone(),
+        pactl_line_relevant,
+    );
+    let mut pw_filter = PwMonFilter::new();
+    let pw_child = spawn_watcher("pw-mon", &["--no-colors"], signal_tx, move |line| {
+        pw_filter.push_line(line)
+    });
     let mut previous: Option<PipewireSnapshot> = None;
     let mut refresh = true;
+    let mut last_refresh: Option<Instant> = None;
     while !stop.load(Ordering::Relaxed) {
         while let Ok(CommandRequest::Refresh) = receiver.try_recv() {
             refresh = true;
         }
-        if signal_rx.try_recv().is_ok() {
-            // Drain a burst of graph events and refresh once.
-            while signal_rx.try_recv().is_ok() {}
+        if drain_signals(&signal_rx) {
             refresh = true;
         }
         if refresh {
+            if let Some(last) = last_refresh {
+                let elapsed = last.elapsed();
+                if elapsed < REFRESH_COOLDOWN {
+                    let wait = (REFRESH_COOLDOWN - elapsed).min(WAIT_INTERVAL);
+                    match signal_rx.recv_timeout(wait) {
+                        Ok(()) => refresh = true,
+                        Err(mpsc::RecvTimeoutError::Timeout) => {}
+                        Err(mpsc::RecvTimeoutError::Disconnected) => thread::sleep(wait),
+                    }
+                    continue;
+                }
+            }
             let snapshot = read_snapshot();
             let status = ProviderStatus::Available;
             let provider = snapshot.snapshot(status);
@@ -271,18 +439,18 @@ fn run(
             }
             previous = Some(snapshot);
             refresh = false;
+            // Discard events queued while `read_snapshot` ran: its own
+            // `pw-dump` and `pactl` calls generate client churn (already
+            // filtered) and any delayed signal must not re-trigger us.
+            thread::sleep(REFRESH_SETTLE);
+            drain_signals(&signal_rx);
+            last_refresh = Some(Instant::now());
+            continue;
         }
-        if !refresh {
-            match signal_rx.recv_timeout(Duration::from_millis(250)) {
-                Ok(()) => {
-                    while signal_rx.try_recv().is_ok() {}
-                    refresh = true;
-                }
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    thread::sleep(Duration::from_millis(250))
-                }
-            }
+        match signal_rx.recv_timeout(WAIT_INTERVAL) {
+            Ok(()) => refresh = true,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => thread::sleep(WAIT_INTERVAL),
         }
     }
     for slot in [pactl_child, pw_child] {
@@ -637,6 +805,65 @@ mod tests {
     #[test]
     fn privacy_parse_fails_closed_on_non_array_dump() {
         assert!(parse_privacy_nodes(&json!({"not": "a dump"})).is_none());
+    }
+
+    #[test]
+    fn pactl_subscription_ignores_client_churn_and_keeps_audio_graph_events() {
+        for ignored in [
+            "Event 'new' on client #365373",
+            "Event 'change' on client #365373",
+            "Event 'remove' on card #1",
+            "Event 'new' on module #5",
+            "Event 'change' on sample #3",
+        ] {
+            assert!(!pactl_line_relevant(ignored), "{ignored}");
+        }
+        for relevant in [
+            "Event 'change' on sink #42",
+            "Event 'new' on source #2",
+            "Event 'new' on sink-input #60",
+            "Event 'remove' on source-output #7",
+            "Event 'change' on server #0",
+        ] {
+            assert!(pactl_line_relevant(relevant), "{relevant}");
+        }
+    }
+
+    #[test]
+    fn pw_mon_filter_ignores_clients_metadata_ports_and_links() {
+        let mut filter = PwMonFilter::new();
+        let client = "added:\n\tid: 99\n\tpermissions: rwxm-\n\ttype: PipeWire:Interface:Client (version 3)\n  \tproperties:\n  \t\tmedia.name = \"pw-dump\"\n";
+        assert!(!client.lines().any(|line| filter.push_line(line)));
+
+        let metadata = "changed:\n\tid: 31\n\tpermissions: rwxm-\n\ttype: PipeWire:Interface:Metadata (version 3)\n  \tproperties:\n  \t\tmetadata.name = \"settings\"\n";
+        assert!(!metadata.lines().any(|line| filter.push_line(line)));
+
+        let port = "added:\n\tid: 72\n\tpermissions: rwxm-\n\ttype: PipeWire:Interface:Port (version 3)\n  \tproperties:\n  \t\tport.name = \"monitor_FR\"\n";
+        assert!(!port.lines().any(|line| filter.push_line(line)));
+
+        let link = "added:\n\tid: 73\n\tpermissions: rwxm-\n\ttype: PipeWire:Interface:Link (version 3)\n";
+        assert!(!link.lines().any(|line| filter.push_line(line)));
+    }
+
+    #[test]
+    fn pw_mon_filter_signals_media_nodes_and_removals() {
+        let mut filter = PwMonFilter::new();
+        let portal = "added:\n\tid: 42\n\tpermissions: rwxm-\n\ttype: PipeWire:Interface:Node (version 3)\n  \tinfo:\n  \t\tstate: \"running\"\n  \tproperties:\n  \t\tmedia.class = \"Video/Source\"\n  \t\tnode.name = \"xdg-desktop-portal-hyprland\"\n";
+        assert!(portal.lines().any(|line| filter.push_line(line)));
+
+        // A changed node with media properties triggers again.
+        let changed = "changed:\n\tid: 42\n\tpermissions: rwxm-\n\ttype: PipeWire:Interface:Node (version 3)\n  \tinfo:\n  \t\tstate: \"idle\"\n  \tproperties:\n  \t\tmedia.class = \"Video/Source\"\n";
+        assert!(changed.lines().any(|line| filter.push_line(line)));
+
+        let stream = "added:\n\tid: 43\n\tpermissions: rwxm-\n\ttype: PipeWire:Interface:Node (version 3)\n  \tproperties:\n  \t\tmedia.class = \"Stream/Output/Audio\"\n";
+        assert!(stream.lines().any(|line| filter.push_line(line)));
+
+        // Removals carry only an id; the filter still remembers relevant nodes.
+        let removal = "removed:\n\tid: 42\n";
+        assert!(removal.lines().any(|line| filter.push_line(line)));
+
+        let unrelated_removal = "removed:\n\tid: 100\n";
+        assert!(!unrelated_removal.lines().any(|line| filter.push_line(line)));
     }
 
     #[test]

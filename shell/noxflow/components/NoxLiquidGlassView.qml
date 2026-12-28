@@ -26,40 +26,51 @@ Item {
     property real screenWidth: 0
     property real screenHeight: 0
 
+    // A live capture is expensive (a full-screen buffer every frame), so it
+    // only runs while this item is actually visible with non-zero geometry.
+    readonly property bool captureActive: view.visible && view.opacity > 0
+        && view.width > 0 && view.height > 0
+    readonly property real captureWidth: view.backdropWidth > 0 ? view.backdropWidth
+        : view.screenWidth > 0 ? view.screenWidth : view.width
+    readonly property real captureHeight: view.backdropHeight > 0 ? view.backdropHeight
+        : view.screenHeight > 0 ? view.screenHeight : view.height
+
     clip: true
 
     ScreencopyView {
         id: shot
         x: -(view.backdropWidth > 0 ? view.backdropX : 0)
         y: -(view.backdropHeight > 0 ? view.backdropY : 0)
-        width: view.backdropWidth > 0 ? view.backdropWidth
-            : view.screenWidth > 0 ? view.screenWidth : view.width
-        height: view.backdropHeight > 0 ? view.backdropHeight
-            : view.screenHeight > 0 ? view.screenHeight : view.height
-        captureSource: view.captureSource
-        live: true
+        // Zero geometry and a null source while inactive avoids allocating a
+        // full-screen FBO for a surface nobody is looking at.
+        width: view.captureActive ? view.captureWidth : 0
+        height: view.captureActive ? view.captureHeight : 0
+        captureSource: view.captureActive ? view.captureSource : null
+        live: view.visible && view.opacity > 0 && view.width > 0 && view.height > 0
         paintCursor: false
         // Rendered only through ShaderEffectSource below.
-        visible: true
+        visible: view.captureActive
     }
 
     ShaderEffectSource {
         id: snapshot
-        sourceItem: shot
+        sourceItem: view.captureActive ? shot : null
         sourceRect: view.backdropWidth > 0 || view.screenWidth > 0
             ? Qt.rect(view.backdropWidth > 0 ? view.backdropX : 0,
                       view.backdropHeight > 0 ? view.backdropY : 0,
                       view.width, view.height)
             : Qt.rect(0, 0, view.width, view.height)
-        live: true
+        live: view.visible && view.opacity > 0 && view.width > 0 && view.height > 0
         hideSource: true
         recursive: false
         smooth: true
+        visible: view.captureActive
     }
 
     ShaderEffect {
         id: effect
         anchors.fill: parent
+        visible: view.captureActive
         property variant source: snapshot
         property real itemWidth: view.width
         property real itemHeight: view.height

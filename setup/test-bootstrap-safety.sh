@@ -150,6 +150,10 @@ assert_true "install links noxd.service" test -L "$home/.config/systemd/user/nox
 assert_eq "$repo_copy/systemd/user/noxd.service" \
   "$(readlink -f "$home/.config/systemd/user/noxd.service")" \
   "noxd.service points at the repository unit"
+assert_true "install links hypr shaders" test -L "$home/.config/hypr/shaders"
+assert_eq "$repo_copy/hypr/shaders" \
+  "$(readlink -f "$home/.config/hypr/shaders")" \
+  "hypr shaders points at the repository shaders"
 assert_true "retired rofi config is not linked" test ! -e "$home/.config/rofi"
 assert_true "retired wlogout config is not linked" test ! -e "$home/.config/wlogout"
 
