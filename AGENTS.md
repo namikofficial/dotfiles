@@ -48,7 +48,7 @@ here.
 - The local llama.cpp router runs with `--models-max 1` and keeps one model
   resident. The llama.cpp default of four is an immediate VRAM OOM on the
   6 GB card. Lane context sizes are measured ceilings; do not widen them.
-- Use `settingsctl` for validated settings updates; do not edit generated local state.
+- Use `noxctl settings` for validated settings updates; do not edit generated local state.
 - The NVIDIA hybrid laptop pins the compositor to Intel DRM and uses NVIDIA for compute plus the external HDMI display (`nvidia_drm.modeset=1`); never hardcode DRM card numbers.
 - `private/scripts` is an optional SSH-backed submodule; do not require it for checks.
 

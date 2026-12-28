@@ -212,7 +212,7 @@ Canonical map: `docs/KEYBINDS.md` (generated from `hypr/conf/*.lua`).
 - **`Cargo.lock` tracked.**
 - **OpenCode config** lives in `configs/opencode/opencode.local-llamacpp.json`
   (not root `opencode.json`).
-- **Settings system:** `settingsctl` for validated state updates;
+- **Settings system:** `noxctl settings` for validated state updates;
   `settings/state.local.json` is gitignored.
 - **Private submodule** `private/scripts` may be unavailable (SSH).
 

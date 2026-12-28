@@ -53,25 +53,18 @@ force_link "$ROOT_DIR/configs/pi/models.json" "$HOME/.pi/agent/models.json"
 force_link "$ROOT_DIR/configs/omp/config.yml" "$HOME/.omp/agent/config.yml"
 force_link "$ROOT_DIR/configs/omp/models.yml" "$HOME/.omp/agent/models.yml"
 force_link "$ROOT_DIR/configs/omp/mcp.json" "$HOME/.omp/agent/mcp.json"
-force_link "$ROOT_DIR/configs/opencode/skills" "$HOME/.config/opencode/skills"
 force_link "$ROOT_DIR/configs/opencode/plugins/tmux-tools" "$HOME/.config/opencode/plugins/tmux-tools"
 force_link "$ROOT_DIR/configs/opencode/plugins/safety-guards" "$HOME/.config/opencode/plugins/safety-guards"
 
-# User-authored skills live in dotfiles (ai/skills/<name>/SKILL.md) and are
-# linked into the shared user skill directory + per-harness skill roots.
-for skill in android-release react-native-debug postgres-query-debug hyprland-debug; do
-  force_link "$ROOT_DIR/ai/skills/$skill" "$HOME/.agents/skills/$skill"
-  for skill_root in "$HOME/.claude/skills" "$ROOT_DIR/configs/opencode/skills"; do
-    force_link "$HOME/.agents/skills/$skill" "$skill_root/$skill"
-  done
-done
+# Canonical skills live in ai/skills/<name>/SKILL.md and are linked into every
+# harness skill root by setup/sync-skills.sh. Remove the retired single-file
+# symlink layout so sync-skills can create a directory of per-skill links.
+legacy_skills_home="$HOME/.config/opencode/skills"
+if [[ -L "$legacy_skills_home" ]]; then
+  rm -f "$legacy_skills_home"
+  echo "removed obsolete $legacy_skills_home"
+fi
 
-# Official Expo skills are installed once in the shared user skill directory.
-for skill in expo-overview expo-native-ui expo-router expo-data-fetching expo-dev-client expo-upgrade; do
-  for skill_root in "$HOME/.claude/skills" "$HOME/.pi/agent/skills" "$HOME/.gemini/skills" "$HOME/.gemini/antigravity/skills" "$ROOT_DIR/configs/opencode/skills"; do
-    force_link "$HOME/.agents/skills/$skill" "$skill_root/$skill"
-  done
-done
 force_link "$ROOT_DIR/configs/opencode/cli.json" "$HOME/.config/opencode/cli.json"
 force_link "$ROOT_DIR/configs/opencode/plugins/quota-v2" "$HOME/.config/opencode/plugins/quota-v2"
 force_link "$ROOT_DIR/configs/opencode/plugins/linux-notify" "$HOME/.config/opencode/plugins/linux-notify"
@@ -86,5 +79,7 @@ if [[ -L "$obsolete_drm_override" ]]; then
   rm -f "$obsolete_drm_override"
   echo "removed obsolete $obsolete_drm_override"
 fi
+
+"$ROOT_DIR/setup/sync-skills.sh"
 
 echo "Normalization complete."

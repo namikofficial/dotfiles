@@ -12,22 +12,28 @@ nvim.log
 # Untracked per-checkout agent overlay; see AGENTS.md.
 AGENTS.local.md
 
-# RAG runtime artifacts (keep durable notes like .agent/memory.md tracked if desired)
-.agent/archive/
-.agent/rag-runs/
-.agent/subtasks/
-.agent/task-graph.json
-.agent/task.md
-.agent/context.md
-.agent/handoff.md
-.agent/outcomes.jsonl
+# Agent scratch/runtime artifacts.
+.agent/
 
 # OpenCode runtime state; keep durable config under configs/opencode tracked.
+.opencode/
 .opencode-cache/
 .opencode-share/
 .opencode-state/
 .ai/
 .headroom/
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+.cache/
+.venv/
+venv/
+*.egg-info/
+*.orig
+*.rej
+*.tmp
+*.swp
+*~
 
 # Generated pointer skills are deployed by opencode-skills-collection at startup.
 # Keep the hand-authored skills in configs/opencode/skills tracked.

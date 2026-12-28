@@ -483,7 +483,6 @@ link_path "$REPO_DIR/hypr/conf" "$HOME/.config/hypr/conf"
 link_path "$REPO_DIR/hypr/lib" "$HOME/.config/hypr/lib"
 link_path "$REPO_DIR/hypr/monitor-layout.json" "$HOME/.config/hypr/monitor-layout.json"
 link_path "$REPO_DIR/hypr/hypridle.conf" "$HOME/.config/hypr/hypridle.conf"
-link_path "$REPO_DIR/hypr/hyprlock.conf" "$HOME/.config/hypr/hyprlock.conf"
 link_path "$REPO_DIR/hypr/hyprpaper.conf" "$HOME/.config/hypr/hyprpaper.conf"
 link_path "$REPO_DIR/hypr/recovery.conf" "$HOME/.config/hypr/recovery.conf"
 link_path "$REPO_DIR/hypr/scripts" "$HOME/.config/hypr/scripts"
@@ -509,9 +508,10 @@ if ((INSTALL_LOCAL_AI)); then
     [ -e "$f" ] || continue
     link_path "$f" "$HOME/.config/local-ai/templates/$(basename "$f")"
   done
-  for f in "$REPO_DIR/ai/skills/"*.md; do
-    [ -e "$f" ] || continue
-    link_path "$f" "$HOME/.config/local-ai/skills/$(basename "$f")"
+  for d in "$REPO_DIR/ai/skills/"*/; do
+    [ -d "$d" ] || continue
+    skill_dir="${d%/}"
+    link_path "$skill_dir" "$HOME/.config/local-ai/skills/$(basename "$skill_dir")"
   done
   for f in "$REPO_DIR/ai/system/"*.md; do
     [ -e "$f" ] || continue

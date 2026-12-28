@@ -1,41 +1,71 @@
 # Settings System
 
-This repository now includes a schema-driven settings layer.
+Runtime settings are strongly typed in `core/noxflow-config/src/settings.rs` and
+persisted by `noxd` at `$XDG_STATE_HOME/noxflow/settings.json` with atomic
+`0600` writes. The daemon seeds every default at startup and validates each
+update against the schema before acknowledging it.
 
-## Files
-
-- `settings/schema.json`: contract for supported settings.
-- `settings/defaults.json`: baseline settings.
-- `settings/state.json`: overrides.
-- `settings/state.local.json`: optional local-only machine overrides (gitignored).
-- `settings/profiles/*.json`: selectable machine profiles.
-- `hypr/scripts/settingsctl`: CLI entrypoint.
-- `hypr/scripts/settings-hub.sh`: Rofi Settings Hub.
-- `hypr/scripts/settings/apply.sh`: apply engine.
-- `hypr/scripts/settings/doctor.sh`: drift checks.
-- `hypr/scripts/settings/keybind-check.sh`: duplicate keybind detector plus keybind-doc parity check.
-- `setup/apply-system-profile.sh`: root-level system profile apply.
+`noxctl settings` is the CLI entrypoint and talks to `noxd` over the private
+IPC socket. `noxctl settings schema` prints the JSON Schema without needing a
+running daemon.
 
 ## Commands
 
 ```sh
-~/.config/hypr/scripts/settingsctl list
-~/.config/hypr/scripts/settingsctl get notifications.timeout
-~/.config/hypr/scripts/settingsctl set notifications.timeout 12
-~/.config/hypr/scripts/settingsctl toggle notifications.sounds.enabled
-~/.config/hypr/scripts/settingsctl apply all
-~/.config/hypr/scripts/settingsctl doctor
-~/.config/hypr/scripts/settingsctl keycheck
-~/.config/hypr/scripts/settingsctl profile list
-~/.config/hypr/scripts/settingsctl profile apply dock
+noxctl settings list
+noxctl settings get appearance.glass_mode
+noxctl settings set appearance.radius 12
+noxctl settings set appearance.theme_variant vibrant
+noxctl settings set shell.reduced_motion true
+noxctl settings reset appearance.radius
+noxctl settings reset
+noxctl settings validate
+noxctl settings schema
 ```
+
+Set values are JSON literals for booleans, numbers and objects. String-typed
+settings accept either a JSON string or the raw unquoted value, so both
+`frosted` and `"frosted"` are valid.
+
+## Schema
+
+The exported schema covers appearance profiles, density, glass mode, theme
+mode/variant, locked palette, bar mode/layout, animation speed, island,
+calendar, AI endpoint/model, the live Hyprland tuner, Flow State, soundscape,
+night light and battery conservation. Enum values, integer ranges and numeric
+ranges are validated by `noxd` before the value is stored.
+
+## Applying and previewing themes
+
+```sh
+noxctl theme preview
+noxctl theme variant vibrant
+noxctl theme mode dark
+noxctl theme lock on
+noxctl theme apply --force
+```
+
+Theme mode, variant and lock updates are stored through `noxctl settings` and
+then fan out through `hypr/scripts/theme-sync.sh` when it is installed.
+
+## Shell helpers
+
+- `hypr/scripts/settings-hub.sh`: Settings Hub menu.
+- `hypr/scripts/settings/editor.sh`: typed settings editor.
+- `hypr/scripts/settings/adjust.sh`, `cycle.sh`: numeric/cyclic updates.
+- `hypr/scripts/settings/profile-picker.sh`: appearance density picker.
+- `hypr/scripts/settings/app-routing-editor.sh`: legacy app-routing editor.
+- `hypr/scripts/settings/apply.sh`: legacy generated overlay renderer.
+- `hypr/scripts/settings/doctor.sh`: legacy drift checks.
+- `hypr/scripts/settings/keybind-check.sh`: duplicate keybind detector.
+- `setup/apply-system-profile.sh`: root-level system profile apply.
 
 ## Keybinds
 
 - `Super + ,` -> open settings hub
 - Settings re-apply is available from `settings-hub.sh last`; `Super + Shift + ,` is currently used for minimized-window restore.
-- `Super + Ctrl + ,` -> quick toggle notification sounds
-- `Super + Alt + ,` -> open Rofi settings editor
+- `Super + Ctrl + ,` -> quick toggle notification sounds (`shell.sound_enabled`)
+- `Super + Alt + ,` -> open the settings editor
 
 ## System Profile
 

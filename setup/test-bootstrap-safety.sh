@@ -13,8 +13,8 @@
 #
 # Every case runs against a throwaway HOME and a throwaway copy of the
 # checkout, so the test never touches the real workstation configuration or
-# mutates the real repository (setup/normalize-links.sh creates links inside
-# configs/opencode/skills, for example).
+# mutates the real repository (setup/normalize-links.sh and
+# setup/sync-skills.sh write links under HOME, for example).
 set -uo pipefail
 
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

@@ -5,7 +5,7 @@ CARGO ?= cargo
 BOOTSTRAP ?= ./setup/bootstrap.sh
 SCOPED_FLAGS := --noxflow-only --no-ssh-config --no-zsh-plugins --no-tmux-plugins --no-local-ai
 
-.PHONY: all build test clippy install clean install-bin install-systemd install-shell
+.PHONY: all build test clippy verify install clean install-bin install-systemd install-shell
 
 all: build
 
@@ -31,6 +31,19 @@ install-shell:
 
 install:
 	$(BOOTSTRAP) $(SCOPED_FLAGS) --install-noxflow --start-noxflow
+
+verify:
+	./setup/check-shell.sh --all
+	bash setup/test-installed-defaults.sh
+	./setup/test-ai-config.sh
+	./setup/test-bootstrap-safety.sh
+	./setup/check-keybind-docs.sh
+	cargo test --workspace
+	@if command -v qmllint >/dev/null 2>&1; then \
+		qmllint -I shell/noxflow shell/noxflow/shell.qml; \
+	else \
+		echo "qmllint not installed; skipping QML lint"; \
+	fi
 
 clean:
 	$(CARGO) clean --workspace

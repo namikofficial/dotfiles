@@ -24,7 +24,7 @@ This repository bootstraps an Arch + Hyprland workstation with reproducible shel
 - `cursor/cursor-flags.conf` and `code/code-flags.conf` for native Wayland app rendering
 - `theme/` for GTK visual consistency
 - `setup/` automation scripts for links and package installation
-- `settings/` schema-driven settings state (`settingsctl` + Settings Hub)
+- `settings/` schema-driven settings state (`noxctl settings` + Settings Hub)
 - `mime/` managed MIME handlers
 
 ## Unified shell redesign (2026-07-31, branch `codex/unified-shell-redesign-20260728`)
@@ -322,16 +322,17 @@ Wallpaper/theming pipeline: `docs/WALLPAPER_THEMING.md`
 
 ## Settings Control Plane
 
-Use the settings controller for validated state updates and apply operations:
+Use the typed runtime settings CLI for validated state updates:
 
 ```sh
-~/.config/hypr/scripts/settingsctl list
-~/.config/hypr/scripts/settingsctl set notifications.timeout 10
-~/.config/hypr/scripts/settingsctl apply notifications
-~/.config/hypr/scripts/settingsctl doctor
-~/.config/hypr/scripts/settingsctl profile list
-~/.config/hypr/scripts/settingsctl profile apply performance
+noxctl settings list
+noxctl settings get appearance.glass_mode
+noxctl settings set appearance.radius 12
+noxctl settings validate
+noxctl settings schema
 ```
+
+See `docs/SETTINGS_SYSTEM.md` for the full command reference.
 
 Normalize existing copied files to symlinks:
 
