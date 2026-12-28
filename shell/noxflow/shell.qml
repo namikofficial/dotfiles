@@ -92,7 +92,13 @@ ShellRoot {
         onStatusChanged: {
             if (status !== Loader.Error) return;
             console.warn("shell: NotificationToastOverlay surface unavailable");
-            shellRoot.notificationToastAvailable = false;
+            // Deferred: assigning notificationToastAvailable synchronously
+            // re-evaluates this Loader's `active` binding from inside its own
+            // status change, which can produce a binding loop.
+            Qt.callLater(function() {
+                if (shellRoot.notificationToastAvailable)
+                    shellRoot.notificationToastAvailable = false;
+            });
         }
     }
     // Subtle micro-sounds (shutter, notifications, timers/build finish). The
@@ -406,7 +412,7 @@ ShellRoot {
     function openSyncPanel() { panelController.open("sync"); }
     function closeSyncPanel() { panelController.close("sync"); }
 
-    function toggleAiBridgePanel() { panelController.toggle("ai-bridge"); }
+    function toggleAiBridgePanel() { return panelController.toggle("ai-bridge"); }
     function openAiBridgePanel() { panelController.open("ai-bridge"); }
     function closeAiBridgePanel() { panelController.close("ai-bridge"); }
 

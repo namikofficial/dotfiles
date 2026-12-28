@@ -6,10 +6,11 @@ local home = ctx.home
 -- Quickshell's major-panel layer spans the full monitor for morph geometry.
 -- A blur rule therefore blurs the desktop outside the painted panels too.
 -- Atelier surfaces use high-contrast, mostly opaque fills instead of backdrop
--- blur, so keep the whole shell layer crisp.
+-- blur, so keep the whole shell layer crisp. MorphSurface uses its own
+-- namespace so its animation rule can be targeted separately; keep it here.
 hl.layer_rule({
   name = "noxflow-no-backdrop-blur",
-  match = { namespace = "^(quickshell)$" },
+  match = { namespace = "^(quickshell|noxflow-morph)$" },
   blur = false,
 })
 
@@ -24,10 +25,10 @@ hl.layer_rule({
 -- NoxFlow drives its own 144 Hz OutQuint panel morph in MorphSurface. Letting
 -- Hyprland animate the same layer surface would double-animate every open,
 -- close and swap (the compositor's popin applied on top of the QML geometry
--- animation), so the shell's layer namespaces opt out of compositor animation.
+-- animation), so only MorphSurface opts out of compositor animation.
 hl.layer_rule({
   name = "noxflow-no-anim",
-  match = { namespace = "^(quickshell|noxflow(-.*)?)$" },
+  match = { namespace = "^noxflow-morph$" },
   no_anim = true,
 })
 

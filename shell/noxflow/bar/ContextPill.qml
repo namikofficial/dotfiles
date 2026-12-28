@@ -3,14 +3,14 @@ import QtQuick.Layouts
 import "../theme" as Theme
 import "../components" as Components
 
-// ContextPill — calm contextual battery / thermal / dGPU-awake pill.
+// ContextPill — calm exception-only battery / thermal / dGPU-awake pill.
 //
-// Shows only what is relevant right now:
-//   • battery percentage + charging glyph (when a battery exists)
-//   • CPU temperature when SystemModel exposes one
-//   • a subtle dGPU dot only while the NVIDIA compute GPU reports activity
-// Temperature and dGPU are left out rather than inventing values when the
-// telemetry provider has nothing to say.
+// Normal battery percentage already lives in AudioPowerCapsule right next to
+// this pill, so it stays hidden unless something needs attention:
+//   • low battery (< 25%)
+//   • a meaningful CPU thermal warning (>= 75 °C)
+//   • the NVIDIA compute GPU reporting activity (awake)
+// Values are left out rather than invented when telemetry is unavailable.
 FocusScope {
     id: root
 
@@ -33,6 +33,9 @@ FocusScope {
     readonly property color tempColor: cpuTemp >= 85 ? Theme.Tokens.stateDanger
         : cpuTemp >= 75 ? Theme.Tokens.stateWarning
         : Theme.Tokens.textSecondary
+    readonly property bool lowBattery: batteryReady
+        && Number(battery.percentage) < 25
+    readonly property bool thermalWarning: cpuTemp >= 75
     readonly property string tooltipText: {
         var parts = [];
         if (batteryReady) parts.push("Battery " + Math.round(battery.percentage) + "%"
@@ -41,10 +44,10 @@ FocusScope {
         parts.push(dgpuAwake ? "dGPU awake" : "dGPU asleep");
         return parts.join(" · ") + " · click for power";
     }
-    readonly property bool showBattery: batteryReady
-    readonly property bool showThermal: cpuTemp > 0
+    readonly property bool showBattery: lowBattery
+    readonly property bool showThermal: thermalWarning
     readonly property bool showDgpu: dgpuAwake
-    visible: showBattery || showThermal
+    visible: showBattery || showThermal || showDgpu
 
     implicitHeight: Theme.Tokens.scaled(Theme.Tokens.heightChip)
     implicitWidth: Math.max(Theme.Tokens.scaled(Theme.Tokens.heightChip),

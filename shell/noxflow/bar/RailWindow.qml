@@ -30,6 +30,42 @@ PanelWindow {
 
     readonly property string monitorName: targetScreen && targetScreen.name ? targetScreen.name : ""
 
+    // ── AI browser bridge state (compact icon + count for the 52 px rail) ──
+    readonly property bool aiOnline: !!root.aiBridge
+        && root.aiBridge.statusAvailable === true
+    readonly property bool aiOffline: !root.aiOnline
+    readonly property bool aiChromeConnected: !!root.aiBridge
+        && root.aiBridge.chromeConnected === true
+    readonly property bool aiLocked: root.aiOnline && root.aiBridge.desktopLocked === true
+    readonly property int aiAwaiting: root.aiOnline
+        ? Number(root.aiBridge.awaitingHuman || 0) : 0
+    readonly property int aiActiveCount: root.aiOnline
+        ? Number(root.aiBridge.activeAgents || 0) : 0
+    readonly property bool aiChromeDisconnected: root.aiOnline && !root.aiLocked
+        && !root.aiChromeConnected
+    readonly property color aiGlyphColor: root.aiOffline ? Theme.Tokens.textMuted
+        : root.aiLocked ? Theme.Tokens.stateDanger
+        : (root.aiAwaiting > 0 || root.aiChromeDisconnected)
+            ? Theme.Tokens.stateWarning
+        : Theme.Tokens.tonalPrimary
+    readonly property string aiBadge: {
+        if (root.aiOffline) return "";
+        if (root.aiLocked) return "!";
+        if (root.aiAwaiting > 0) return "!" + root.aiAwaiting;
+        if (root.aiChromeDisconnected) return "!";
+        return root.aiActiveCount > 0 ? String(root.aiActiveCount) : "";
+    }
+    readonly property string aiLabel: {
+        if (root.aiOffline) return "AI bridge offline — open AI control center";
+        if (root.aiLocked) return "Computer-use lock active — AI is driving OS input";
+        if (root.aiAwaiting > 0)
+            return root.aiAwaiting + " AI agent" + (root.aiAwaiting === 1 ? "" : "s")
+                + " awaiting human input";
+        if (root.aiChromeDisconnected)
+            return "AI bridge online, Chrome disconnected — open AI control center";
+        return "AI Ready (" + root.aiActiveCount + ") — open AI control center";
+    }
+
     screen: root.targetScreen
     visible: root.active && root.targetScreen !== null
     anchors.left: true
@@ -189,12 +225,16 @@ PanelWindow {
 
 
             // ── AI browser bridge ──
-            Local.AiBridgePill {
+            Local.RailButton {
                 id: railAiBridgePill
                 Layout.fillWidth: true
-                Layout.preferredHeight: Theme.Tokens.scaled(Theme.Tokens.heightChip)
-                aiBridge: root.aiBridge
-                onActivated: root.toggleAiBridgePanel(railAiBridgePill)
+                glyph: "\uF085"
+                glyphColor: root.aiGlyphColor
+                label: root.aiLabel
+                badge: root.aiBadge
+                active: root.aiLocked || root.aiAwaiting > 0
+                    || (root.aiChromeConnected && root.aiActiveCount > 0)
+                onClicked: root.toggleAiBridgePanel(railAiBridgePill)
             }
             // ── Notifications ──
             Local.RailButton {

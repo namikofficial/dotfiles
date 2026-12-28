@@ -18,6 +18,7 @@ Local.BarStatusPill {
     property string feedbackText: ""
     property bool feedbackFailed: false
     signal activated()
+    signal panelRequested()
 
     readonly property bool hasBridge: !!root.aiBridge
     readonly property bool online: root.hasBridge && root.aiBridge.statusAvailable === true
@@ -43,11 +44,10 @@ Local.BarStatusPill {
     opacity: root.state === "offline" ? 0.62 : 1.0
 
     readonly property string label: {
-        if (root.state === "offline") return "Bridge offline";
-        if (root.state === "locked") return "CU LOCK";
-        if (root.state === "awaiting") return "AI !" + root.awaitingCount;
-        if (root.state === "chrome-disconnected") return "Chrome disconnected";
-        return "AI Ready (" + root.activeCount + ")";
+        if (root.state === "ready")
+            return root.activeCount > 0 ? "AI " + root.activeCount : "AI";
+        if (root.state === "offline") return "AI";
+        return "AI !";
     }
     readonly property color labelColor: {
         if (root.state === "offline") return Theme.Tokens.textMuted;
@@ -66,7 +66,7 @@ Local.BarStatusPill {
     tooltipText: {
         var base;
         if (root.state === "offline")
-            base = "Bridge offline — click to open AI control center and start/restart";
+            base = "Bridge offline — click to open AI control center";
         else if (root.state === "locked")
             base = "Computer-use lock active — AI is driving OS input";
         else if (root.state === "awaiting")
@@ -107,15 +107,7 @@ Local.BarStatusPill {
         }
     }
 
-    onTapped: {
-        if (root.offline && root.aiBridge) {
-            if (typeof root.aiBridge.restartBridge === "function" && !root.aiBridge.restarting)
-                root.aiBridge.restartBridge();
-            else if (typeof root.aiBridge.refresh === "function")
-                root.aiBridge.refresh();
-        }
-        root.activated();
-    }
+    onTapped: root.activated()
     onSecondaryTapped: root.menuOpen = !root.menuOpen
 
     Timer {
@@ -173,7 +165,7 @@ Local.BarStatusPill {
                     model: [
                         { label: "Pull AI Tab", command: "pull-ai-tab" },
                         { label: "Resume", command: "resume" },
-                        { label: "Kill All", command: "kill-all" }
+                        { label: "Kill All…", command: "open-panel", danger: true }
                     ]
                     delegate: Rectangle {
                         id: row
@@ -188,7 +180,7 @@ Local.BarStatusPill {
                             anchors.leftMargin: Theme.Tokens.scaled(Theme.Tokens.spacingSm)
                             anchors.verticalCenter: parent.verticalCenter
                             text: row.modelData.label
-                            color: row.modelData.command === "kill-all"
+                            color: row.modelData.danger
                                 ? Theme.Tokens.stateDanger : Theme.Tokens.textPrimary
                             font.family: Theme.Tokens.typographyFontFamily
                             font.pixelSize: Theme.Tokens.typographyBodySmall
@@ -199,8 +191,12 @@ Local.BarStatusPill {
                         }
                         TapHandler {
                             onTapped: {
-                                root.runAction(row.modelData.command, row.modelData.label);
                                 root.menuOpen = false;
+                                if (row.modelData.command === "open-panel") {
+                                    root.panelRequested();
+                                    return;
+                                }
+                                root.runAction(row.modelData.command, row.modelData.label);
                             }
                         }
                     }

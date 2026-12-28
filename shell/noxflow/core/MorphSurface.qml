@@ -128,6 +128,9 @@ PanelWindow {
     // requesting the seat here makes that handler live from the first frame of
     // the open, and releases it as soon as the surface goes inactive.
     focusable: true
+    // Dedicated layer namespace so Hyprland's no_anim rule targets only this
+    // morph host instead of every shell layer surface.
+    WlrLayershell.namespace: "noxflow-morph"
     WlrLayershell.keyboardFocus: root.active
         ? WlrKeyboardFocus.Exclusive
         : WlrKeyboardFocus.None

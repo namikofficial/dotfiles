@@ -2,10 +2,9 @@
 //
 // The persistent presentation queue lives on NotificationModel (`toasts`);
 // this surface is the only visual renderer for it. It is mounted lazily by
-// shell.qml on the focused screen. NotificationBridge also declares an inline
-// copy for its own wiring, so only the shell-mounted instance (the one with
-// notificationModel/notifModel and an assigned screen) is allowed to show —
-// otherwise two identical layer surfaces would stack on top of each other.
+// shell.qml on the focused screen, which also injects the model and bridge;
+// only the shell-mounted instance (with notificationModel/notifModel and an
+// assigned screen) is allowed to show.
 
 import QtQuick
 import QtQuick.Layouts
@@ -17,7 +16,7 @@ import "../../components" as Components
 PanelWindow {
     id: root
 
-    // ── Inputs (assigned by shell.qml / NotificationBridge) ──
+    // ── Inputs (assigned by shell.qml) ──
     property var notificationModel: null
     property var notifModel: null
     property var model: null
@@ -58,12 +57,21 @@ PanelWindow {
     WlrLayershell.exclusionMode: ExclusionMode.Ignore
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
-    visible: root.shellMounted && root.store !== null
+    // Redaction hides the surface at once, even mid exit animation, so no
+    // app name, timestamp, or body can linger or animate out on screen.
+    visible: root.shellMounted && root.store !== null && !root.redacted
         && (toastModel.count > 0 || exitHold.running)
 
-    // Only the card rectangles own pointer input; transparent corners and
-    // spacing stay click-through.
-    mask: Region { item: toastList }
+    // Only the visible card stack owns pointer input. Extra height kept alive
+    // for the exit transition (heldHeight) and the redacted state stay
+    // click-through.
+    mask: Region {
+        x: 0
+        y: 0
+        width: root.visible && !root.redacted ? Math.ceil(root.cardWidth) : 0
+        height: root.visible && !root.redacted
+            ? Math.ceil(Math.min(root.height, toastList.contentHeight)) : 0
+    }
 
     function hasImagePath(raw) {
         if (!raw) return false;
@@ -125,6 +133,14 @@ PanelWindow {
 
     function syncToasts() {
         var s = root.store;
+        if (root.redacted) {
+            // Tear down redacted rows immediately without an exit transition:
+            // animating them out would keep protected metadata on screen.
+            exitHold.stop();
+            if (toastModel.count > 0) toastModel.clear();
+            root.heldHeight = 0;
+            return;
+        }
         var live = [];
         if (root.shellMounted && s && !s.privacyRedacted && s.toasts) {
             var limit = Math.max(1, Math.min(root.maxVisibleToasts,

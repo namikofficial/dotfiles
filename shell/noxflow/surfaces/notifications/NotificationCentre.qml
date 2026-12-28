@@ -43,12 +43,9 @@ Item {
     readonly property var currentItems: root.showHistory
         ? (notifModel.history || [])
         : (notifModel.notifications || [])
-    // Oldest → newest for layout: a newly arriving notification appends below
-    // the cards already under the pointer instead of pushing them down.
-    readonly property var displayItems: {
-        var items = root.currentItems;
-        return items && items.length > 0 ? items.slice().reverse() : [];
-    }
+    // Newest → oldest for layout: the model (and history) already publish
+    // newest-first, so the newest notification stays at the top and in view.
+    readonly property var displayItems: root.currentItems || []
     readonly property var groupedItems: notifModel.privacyRedacted
         ? []
         : Grouping.groupByApp(root.displayItems)
@@ -101,9 +98,9 @@ Item {
         + bodyPreferredHeight
     )
 
-    function scrollToNewest() {
+    function scrollToTop() {
         if (!listFlickable) return;
-        listFlickable.contentY = Math.max(0, listFlickable.contentHeight - listFlickable.height);
+        listFlickable.contentY = 0;
     }
 
     // Right-side panel
@@ -116,7 +113,7 @@ Item {
         target: lifecycle
         function onOpened() {
             showHistory = false;
-            Qt.callLater(root.scrollToNewest);
+            Qt.callLater(root.scrollToTop);
         }
     }
 
@@ -241,7 +238,7 @@ Item {
                                 onTapped: {
                                     root.showHistory = false;
                                     parent.forceActiveFocus();
-                                    Qt.callLater(root.scrollToNewest);
+                                    Qt.callLater(root.scrollToTop);
                                 }
                             }
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -271,7 +268,7 @@ Item {
                                 onTapped: {
                                     root.showHistory = true;
                                     parent.forceActiveFocus();
-                                    Qt.callLater(root.scrollToNewest);
+                                    Qt.callLater(root.scrollToTop);
                                 }
                             }
                             HoverHandler { cursorShape: Qt.PointingHandCursor }

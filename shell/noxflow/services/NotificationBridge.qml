@@ -2,7 +2,6 @@ import QtQml
 import QtQuick
 import Quickshell
 import Quickshell.Services.Notifications as Notify
-import "../surfaces/notifications" as NotificationSurfaces
 
 // NotificationBridge.qml — the shell's org.freedesktop.Notifications owner.
 //
@@ -307,11 +306,8 @@ Item {
         root.publish();
     }
 
-    NotificationSurfaces.NotificationToastOverlay {
-        id: toastOverlay
-        model: root.model
-        bridge: root
-    }
+    // Toast rendering is owned by shell.qml's lazy Loader; the bridge only
+    // feeds NotificationModel and must never instantiate a surface itself.
 
     // ── Arrivals ──
     Connections {

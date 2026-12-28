@@ -255,6 +255,11 @@ Item {
         if (!opened && shellRoot && typeof shellRoot.toggleAiBridgePanel === "function")
             shellRoot.toggleAiBridgePanel();
     }
+    function openAiBridgePanel() {
+        if (shellRoot && shellRoot.coordinator)
+            return shellRoot.coordinator.open("ai-bridge", monitorName, chipRect(aiBridgePill));
+        return false;
+    }
     function toggleMedia() { shellRoot.coordinator.toggle("media", monitorName, islandGeometry()); }
     function toggleQuickSettings(sourceItem, section) {
         shellRoot.coordinator.toggle("quick-settings", monitorName,
@@ -491,6 +496,7 @@ Item {
                     onXChanged: morph.requestRegistration()
                     onWidthChanged: morph.requestRegistration()
                     onActivated: root.toggleAiBridgePanel()
+                    onPanelRequested: root.openAiBridgePanel()
                 }
 
                 Local.NotificationPill {

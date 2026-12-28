@@ -1,4 +1,5 @@
-// SystemModel — one atomic CPU/GPU/RAM/thermal/root-disk snapshot every 2 seconds.
+// SystemModel — one atomic CPU/GPU/RAM/thermal/root-disk snapshot every 2
+// seconds while a telemetry panel is open, and every 10 seconds while idle.
 //
 // Telemetry comes from local /proc, /sys, and nvidia-smi. The model never
 // fabricates values: every per-metric field is paired with an `...Available`
@@ -63,7 +64,9 @@ QtObject {
 
     // ── Freshness + source identity ──
     // `status` is the single source of truth for "is this live?".
-    readonly property int staleAfterMs: 10000
+    // Idle snapshots land every 10 s; allow one missed idle cycle before
+    // calling a reading stale so the pill does not flicker stale on each poll.
+    readonly property int staleAfterMs: 15000
     property bool ready: false
     property string status: "pending"
     property real lastUpdateMs: 0
@@ -84,14 +87,17 @@ QtObject {
     property string processError: ""
 
     // ── Polling ──
-    // Demand-gated: a telemetry-displaying panel sets `active` while it is
-    // open. With every panel closed neither the 2 s snapshot pipeline nor the
-    // 1 s freshness tick runs, so the shell spawns zero polling processes.
+    // Cadence-gated: a telemetry-displaying panel sets `active` while it is
+    // open for 2 s snapshots. With every panel closed a lightweight 10 s poll
+    // keeps the bar Health pill current without waking telemetry often, while
+    // the 1 s freshness tick keeps aging independently.
     property bool active: false
     property Timer pollTimer: Timer {
-        interval: 2000
+        // 2 s while a telemetry panel is open; a 10 s lightweight idle poll
+        // keeps the bar Health pill populated without waking telemetry often.
+        interval: root.active ? 2000 : 10000
         repeat: true
-        running: root.active
+        running: true
         onTriggered: root.pollAll()
     }
 
@@ -200,6 +206,7 @@ QtObject {
     // ── Lifecycle ──
     function start() { active = true; }
     function stop() { active = false; }
+    Component.onCompleted: root.pollAll()
 
     // Drive a 1-Hz freshness tick so `ageMs` and `stale` advance even if
     // polling is paused or blocked. Backed by a single QML Timer rather than
@@ -207,20 +214,19 @@ QtObject {
     property Timer freshnessTimer: Timer {
         interval: 1000
         repeat: true
-        running: root.active
+        running: true
         onTriggered: root.recomputeFreshness()
     }
 
     onActiveChanged: {
         if (root.active) {
-            // Open immediately so the panel never shows stale data while
-            // waiting for the first periodic tick.
+            // Open immediately so the panel never shows the idle snapshot
+            // while waiting for the first 2 s tick.
             root.pollTimer.restart();
-            root.freshnessTimer.restart();
             root.pollAll();
         } else {
-            root.pollTimer.stop();
-            root.freshnessTimer.stop();
+            // Return to the 10 s idle cadence; freshness keeps aging on its own.
+            root.pollTimer.restart();
         }
     }
 
