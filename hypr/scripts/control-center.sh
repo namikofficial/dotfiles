@@ -6,13 +6,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/lib/common.sh"
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/quick-actions.sh"
+ROFI="$SCRIPT_DIR/lib/rofi.sh"
 
 state_dir="$(noxflow_state_dir)"
 pid_file="$state_dir/control-center.pid"
 mkdir -p "$state_dir"
 
 menu() {
-  cat <<'EOF' | rofi -dmenu -i -no-show-icons -p 'Dotfiles Control Center' \
+  cat <<'EOF' | "$ROFI" -dmenu -i -no-show-icons -p 'Dotfiles Control Center' \
     -theme "$HOME/.config/rofi/actions.rasi" \
     -kb-cancel 'Escape,Control+g,Super+space,Super+a,Super+slash'
 Health
@@ -24,9 +25,6 @@ Project Profiles
 Project Resume
 Launcher
 Quick Actions
-AI Helper Menu
-AI Shell Command
-AI Clipboard Summary
 Desktop Recovery
 EOF
 }
@@ -52,8 +50,5 @@ case "$choice" in
   "Project Resume") exec "$SCRIPT_DIR/project-resume.sh" ;;
   Launcher) exec "$SCRIPT_DIR/launcher.sh" --fast ;;
   "Quick Actions") exec "$SCRIPT_DIR/quick-actions.sh" ;;
-  "AI Helper Menu") exec "$SCRIPT_DIR/ai-helper.sh" menu ;;
-  "AI Shell Command") exec "$SCRIPT_DIR/ai-helper.sh" shell ;;
-  "AI Clipboard Summary") exec "$SCRIPT_DIR/ai-helper.sh" clip ;;
   "Desktop Recovery") exec "$SCRIPT_DIR/desktop-recovery.sh" menu ;;
 esac

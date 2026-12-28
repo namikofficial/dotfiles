@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROFI_WRAPPER="$SCRIPT_DIR/lib/rofi.sh"
 ROFI_THEME="$HOME/.config/rofi/launcher.rasi"
 ROFI_FAST_THEME="$HOME/.config/rofi/launcher-fast.rasi"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/noxflow"
@@ -585,7 +587,7 @@ run_fast_launcher() {
 
   set +e
   choice="$(
-    rofi -dmenu -i \
+    "$ROFI_WRAPPER" -dmenu -i \
       -p 'Apps' \
       -display-columns 1,3 \
       -display-column-separator $'\t' \
@@ -689,7 +691,7 @@ if calc_mode_supported; then
 fi
 
 set +e
-rofi \
+"$ROFI_WRAPPER" \
   -show "$rofi_show_mode" \
   -modi "$rofi_modes" \
   "${rofi_combi_args[@]}" \

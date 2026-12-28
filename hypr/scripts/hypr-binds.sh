@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROFI="$script_dir/lib/rofi.sh"
 config_file="${HYPR_CONF_PATH:-$HOME/.config/hypr/hyprland.lua}"
 mode="menu"
 
@@ -305,7 +307,7 @@ pick=""
 if command -v rofi >/dev/null 2>&1; then
   set +e
   pick="$(
-    printf '%s\n' "$table_output" | rofi -dmenu -i \
+    printf '%s\n' "$table_output" | "$ROFI" -dmenu -i \
       -p 'Hypr Keys' \
       -mesg 'Enter copies row | Esc closes' \
       -theme "$HOME/.config/rofi/actions.rasi"

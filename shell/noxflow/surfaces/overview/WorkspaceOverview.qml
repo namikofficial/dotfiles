@@ -7,6 +7,7 @@
 // instead of stale still frames. No compositor plugin is involved.
 
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland

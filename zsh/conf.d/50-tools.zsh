@@ -1,5 +1,30 @@
 # 50-tools.zsh — listing helpers, desktop/CLI hooks, long-cmd-notify, misc tools.
 
+# Lazy NVM fallback until mise is installed. Keep cold start fast: source
+# nvm.sh only on the first `nvm` call. 10-path.zsh already put the default
+# Node bin on PATH so node/npm/npx and installed CLIs work immediately.
+if ! command -v mise >/dev/null 2>&1; then
+  _nvm_load() {
+    if [[ -n "${NVM_DIR:-}" && -s "$NVM_DIR/nvm.sh" ]]; then
+      source "$NVM_DIR/nvm.sh"
+    elif [[ -r /usr/share/nvm/init-nvm.sh ]]; then
+      source /usr/share/nvm/init-nvm.sh
+    fi
+  }
+  if [[ -n "${NVM_DIR:-}" && -s "$NVM_DIR/nvm.sh" ]] || [[ -r /usr/share/nvm/init-nvm.sh ]]; then
+    nvm() {
+      unset -f nvm
+      _nvm_load
+      if (( $+functions[nvm] )); then
+        nvm "$@"
+      else
+        print -u2 'nvm: failed to load nvm.sh'
+        return 127
+      fi
+    }
+  fi
+fi
+
 # Colorful ls defaults (prefer eza)
 if command -v eza >/dev/null 2>&1; then
   alias ls='eza --icons=auto --group-directories-first'

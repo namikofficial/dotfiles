@@ -77,7 +77,7 @@ last_mode() {
   if [ -f "$state_file" ]; then
     mode_saved="$(cat "$state_file" 2>/dev/null || true)"
     case "$mode_saved" in
-      dwindle | master | monocle | floating | pseudo)
+      dwindle | master | scrolling | monocle | floating | pseudo)
         printf '%s\n' "$mode_saved"
         return 0
         ;;
@@ -85,7 +85,7 @@ last_mode() {
   fi
   layout_now="$(active_layout 2>/dev/null || true)"
   case "$layout_now" in
-    dwindle | master)
+    dwindle | master | scrolling)
       printf '%s\n' "$layout_now"
       ;;
     *)
@@ -156,7 +156,7 @@ status_text() {
 
   layout_now="$(active_layout 2>/dev/null || true)"
   case "$layout_now" in
-    dwindle | master)
+    dwindle | master | scrolling)
       printf '%s\n' "$layout_now"
       ;;
     *)
@@ -170,6 +170,7 @@ status_json() {
   case "$mode_now" in
     dwindle) label="Dwindle" ;;
     master) label="Master" ;;
+    scrolling) label="Scrolling" ;;
     monocle) label="Monocle" ;;
     floating) label="Floating" ;;
     pseudo) label="Pseudo" ;;
@@ -193,9 +194,8 @@ case "$mode" in
   master)
     apply_layout master "Switched to Master"
     ;;
-  scroll)
-    notify "Layout unavailable" "Scroll needs a Hyprland layout plugin; using Master"
-    apply_layout master "Switched to Master"
+  scroll | scrolling)
+    apply_layout scrolling "Switched to Scrolling"
     ;;
   monocle)
     apply_monocle "Switched to Monocle"

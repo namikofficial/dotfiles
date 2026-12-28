@@ -372,6 +372,8 @@ enum Surface {
     Clipboard,
     Sync,
     Wallpaper,
+    Flow,
+    Lock,
     #[value(alias = "ai")]
     AiBridge,
     #[value(alias = "power-menu")]
@@ -380,6 +382,8 @@ enum Surface {
     Scratchpad,
     #[value(alias = "window-overview")]
     WorkspaceOverview,
+    #[value(alias = "keybinds")]
+    AtlasHud,
 }
 struct SurfaceSpec {
     surface: Surface,
@@ -476,7 +480,19 @@ const SURFACES: &[SurfaceSpec] = &[
         surface: Surface::Wallpaper,
         name: "wallpaper",
         aliases: &[],
-        toggle: "toggleWallpaperPanel",
+        toggle: "toggleWallpaperCarousel",
+    },
+    SurfaceSpec {
+        surface: Surface::Flow,
+        name: "flow",
+        aliases: &[],
+        toggle: "toggleFlow",
+    },
+    SurfaceSpec {
+        surface: Surface::Lock,
+        name: "lock",
+        aliases: &[],
+        toggle: "toggleLockScreen",
     },
     SurfaceSpec {
         surface: Surface::AiBridge,
@@ -501,6 +517,12 @@ const SURFACES: &[SurfaceSpec] = &[
         name: "workspace-overview",
         aliases: &["window-overview"],
         toggle: "toggleWorkspaceOverview",
+    },
+    SurfaceSpec {
+        surface: Surface::AtlasHud,
+        name: "atlas-hud",
+        aliases: &["keybinds"],
+        toggle: "toggleAtlasHud",
     },
 ];
 fn surface_spec(surface: Surface) -> &'static SurfaceSpec {

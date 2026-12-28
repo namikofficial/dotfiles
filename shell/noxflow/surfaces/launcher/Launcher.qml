@@ -1485,12 +1485,7 @@ Item {
             lifecycle.requestClose("action")
             break
         case "toggle_flow":
-            if (typeof shellRoot !== "undefined" && shellRoot && typeof shellRoot.toggleFlowState === "function") {
-                shellRoot.toggleFlowState()
-            } else {
-                Quickshell.execDetached(["sh", "-c",
-                    'noxctl panel toggle flow >/dev/null 2>&1 || hyprctl eval "_G.NOX_HYPR_FLOW()"'])
-            }
+            shellRoot.toggleFlow()
             recordRecentCommand(item)
             lifecycle.requestClose("action")
             break

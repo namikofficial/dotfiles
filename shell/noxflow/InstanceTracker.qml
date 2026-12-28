@@ -38,18 +38,24 @@ QtObject {
         return instances.length > 0 ? instances[0].instance : null;
     }
 
+    function activeScreen() {
+        return typeof shellRoot !== "undefined" && shellRoot
+            && typeof shellRoot.focusedScreen === "function"
+            ? shellRoot.focusedScreen() : null;
+    }
+
     function toggle() {
-        var inst = forScreen(Quickshell.activeScreen || null);
+        var inst = forScreen(activeScreen());
         if (inst && typeof inst.toggle === "function") inst.toggle();
     }
 
     function open() {
-        var inst = forScreen(Quickshell.activeScreen || null);
+        var inst = forScreen(activeScreen());
         if (inst && typeof inst.open === "function") inst.open();
     }
 
     function close() {
-        var inst = forScreen(Quickshell.activeScreen || null);
+        var inst = forScreen(activeScreen());
         if (inst && typeof inst.close === "function") inst.close();
     }
 }

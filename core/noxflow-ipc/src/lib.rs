@@ -642,6 +642,59 @@ mod tests {
     }
 
     #[test]
+    fn unit_variant_action_string_wire_frames_decode() {
+        let cases = [
+            (
+                r#"{"version":1,"id":"wire","method":"run_action","params":{"action":"lock"}}"#,
+                Action::Lock,
+            ),
+            (
+                r#"{"version":1,"id":"wire","method":"run_action","params":{"action":"suspend"}}"#,
+                Action::Suspend,
+            ),
+            (
+                r#"{"version":1,"id":"wire","method":"run_action","params":{"action":"reboot"}}"#,
+                Action::Reboot,
+            ),
+            (
+                r#"{"version":1,"id":"wire","method":"run_action","params":{"action":"power_off"}}"#,
+                Action::PowerOff,
+            ),
+            (
+                r#"{"version":1,"id":"wire","method":"run_action","params":{"action":"refresh_providers"}}"#,
+                Action::RefreshProviders,
+            ),
+            (
+                r#"{"version":1,"id":"wire","method":"run_action","params":{"action":"media_play_pause"}}"#,
+                Action::MediaPlayPause,
+            ),
+            (
+                r#"{"version":1,"id":"wire","method":"run_action","params":{"action":"media_next"}}"#,
+                Action::MediaNext,
+            ),
+            (
+                r#"{"version":1,"id":"wire","method":"run_action","params":{"action":"media_previous"}}"#,
+                Action::MediaPrevious,
+            ),
+            (
+                r#"{"version":1,"id":"wire","method":"run_action","params":{"action":"network_refresh"}}"#,
+                Action::NetworkRefresh,
+            ),
+        ];
+        for (wire, action) in cases {
+            let decoded = decode_request(wire).unwrap_or_else(|e| panic!("{wire}: {e:?}"));
+            assert_eq!(
+                decoded,
+                RequestEnvelope {
+                    protocol_version: PROTOCOL_VERSION,
+                    request_id: "wire".into(),
+                    request: Request::RunAction { action },
+                }
+            );
+        }
+    }
+
+    #[test]
     fn shell_local_action_names_are_not_action_variants() {
         // Guard rail for NF-02: every QML runAction payload must be either a
         // canonical typed daemon action or a shell-local call. The four

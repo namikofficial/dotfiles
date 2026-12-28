@@ -106,14 +106,22 @@ PanelWindow {
             root.errorText = "noxd is not connected · " + choice.label + " unavailable";
             return;
         }
+        root.actionInFlight = true;
+        root.errorText = "";
         var payload = {};
         payload[choice.action] = {};
-        if (!root.noxd.runAction(payload)) {
+        var sent = root.noxd.runAction(payload, function() {
+            root.actionInFlight = false;
+            lifecycle.requestClose(choice.action);
+        }, function(code, message) {
+            root.actionInFlight = false;
+            root.errorText = choice.label + " failed: "
+                + (message || code || "daemon rejected the action");
+        });
+        if (!sent) {
+            root.actionInFlight = false;
             root.errorText = "Could not send " + choice.label + " to noxd";
-            return;
         }
-        root.actionInFlight = true;
-        lifecycle.requestClose(choice.action);
     }
 
     Connections {

@@ -62,11 +62,11 @@ Item {
 
         Behavior on x {
             enabled: !Theme.Tokens.reducedMotion
-            NumberAnimation { duration: Theme.Tokens.duration(Theme.Tokens.motionSurface); easing.type: Easing.OutCubic }
+            NumberAnimation { duration: Theme.Tokens.duration(Theme.Tokens.motionSurface); easing.type: Easing.OutQuint }
         }
         Behavior on width {
             enabled: !Theme.Tokens.reducedMotion
-            NumberAnimation { duration: Theme.Tokens.duration(Theme.Tokens.motionSurface); easing.type: Easing.OutCubic }
+            NumberAnimation { duration: Theme.Tokens.duration(Theme.Tokens.motionSurface); easing.type: Easing.OutQuint }
         }
     }
 }

@@ -57,6 +57,9 @@ PanelWindow {
     property bool busy: false
     property int previewWidth: 0
     property int previewHeight: 0
+    property string pendingApplyKind: ""
+    property string pendingApplyPath: ""
+    property string liveBackendNotice: ""
 
     readonly property var walls: root.wallModel ? root.wallModel.walls : []
     readonly property int wallCount: root.walls.length
@@ -144,23 +147,58 @@ PanelWindow {
                 root.errorText = root.themeSyncCommand.failureText();
                 root.noticeText = "";
             } else {
-                root.noticeText = "Palette updated" + (root.liveWallpaper ? " · live wallpaper" : "");
+                root.noticeText = (root.liveWallpaper && root.liveBackendNotice !== ""
+                    ? root.liveBackendNotice + " · palette updated"
+                    : "Palette updated" + (root.liveWallpaper ? " · live wallpaper" : ""));
                 root.errorText = "";
             }
         }
     }
-    property Components.Command monitorApply: Components.Command {
-        label: "Apply wallpaper to monitor"
-        onStarted: { root.busy = true; root.errorText = ""; }
+    // Starts the requested backend and verifies it before stopping the old
+    // one. Exit status and stderr are reported verbatim instead of fake success.
+    property Components.Command backendSwitch: Components.Command {
+        label: "Wallpaper backend switch"
+        onStarted: {
+            root.busy = true;
+            root.errorText = "";
+            root.noticeText = "Switching wallpaper backend…";
+        }
         onExited: function(code) {
             root.busy = false;
+            var kind = root.pendingApplyKind;
+            var path = root.pendingApplyPath;
+            root.pendingApplyKind = "";
+            root.pendingApplyPath = "";
             if (code !== 0) {
-                root.errorText = root.monitorApply.failureText();
+                if (kind === "disable-live") root.liveWallpaper = true;
+                root.errorText = root.backendSwitch.failureText();
+                root.noticeText = "";
                 return;
             }
-            root.noticeText = "Wallpaper applied to " + root.targetMonitor;
-            root.errorText = "";
-            if (root.wallModel) root.wallModel.readCurrent();
+            var lines = String(root.output || "").trim().split("\n").filter(function(line) {
+                return line.trim() !== "";
+            });
+            var detail = lines.length > 0 ? lines[lines.length - 1].trim() : "";
+            if (kind === "live-apply") {
+                root.liveWallpaper = true;
+                root.liveBackendNotice = "Live wallpaper running"
+                    + (detail !== "" ? " (" + detail + ")" : "");
+                root.noticeText = root.liveBackendNotice + " · updating palette…";
+                root.errorText = "";
+                if (themeSyncCommand.running || !themeSyncCommand.run([
+                        Quickshell.env("HOME") + "/.config/hypr/scripts/theme-sync.sh", path])) {
+                    root.noticeText = root.liveBackendNotice;
+                    root.errorText = "Live wallpaper started, but theme sync could not start";
+                }
+                return;
+            }
+            if (kind === "static-apply" || kind === "disable-live") {
+                root.liveWallpaper = false;
+                root.liveBackendNotice = "";
+                root.noticeText = detail !== "" ? detail : "Static hyprpaper active";
+                root.errorText = "";
+                if (root.wallModel) root.wallModel.readCurrent();
+            }
         }
     }
 
@@ -225,64 +263,103 @@ PanelWindow {
                 return;
             }
             var output = root.targetMonitor === "all" ? "*" : root.targetMonitor;
-            Quickshell.execDetached(["sh", "-c",
-                'pkill -x hyprpaper >/dev/null 2>&1 || true; '
-                + 'pkill -x mpvpaper >/dev/null 2>&1 || true; '
-                + 'nohup mpvpaper -o "no-audio --loop-file=inf --panscan=1.0" "$1" "$2" '
-                + '>/dev/null 2>&1 &', "wallpaper", output, path]);
-            root.noticeText = "Live wallpaper started" + (output === "*" ? "" : " on " + output);
-            var args = [Quickshell.env("HOME") + "/.config/hypr/scripts/theme-sync.sh", path];
-            themeSyncCommand.run(args);
+            root.switchToLive(path, output);
             return;
         }
-        // Static mode: stop any live wallpaper, then hand off to the canonical
-        // apply script (all monitors) or target a single monitor.
-        Quickshell.execDetached(["sh", "-c", "pkill -x mpvpaper >/dev/null 2>&1 || true"]);
-        if (root.targetMonitor === "all") {
-            if (root.wallModel) root.wallModel.apply(path);
-            root.noticeText = "Applying " + fileName(path) + " · theme sync";
-            root.busy = true;
-            resetBusyTimer.restart();
-            // wallModel.apply has no completion signal; poll current pointer.
-            root.pollCurrent();
-        } else {
-            var mon = root.targetMonitor;
-            if (!monitorApply.run(["sh", "-c",
-                'hyprctl hyprpaper preload "$1" && hyprctl hyprpaper wallpaper "$2,$1" '
-                + '&& "$HOME/.config/hypr/scripts/sync-lock-wallpaper.sh" "$1" '
-                + '&& "$HOME/.config/hypr/scripts/theme-sync.sh" "$1"', "wallpaper", path, mon])) {
-                root.errorText = "Monitor apply is already running";
-            }
+        root.switchToStatic(path, root.targetMonitor, "static-apply");
+    }
+
+    function switchToLive(path, output) {
+        root.pendingApplyKind = "live-apply";
+        root.pendingApplyPath = path;
+        var script = [
+            'old="$(pgrep -x mpvpaper 2>/dev/null || true)"',
+            'nohup mpvpaper -o "no-audio --loop-file=inf --panscan=1.0" "$1" "$2" >/dev/null 2>&1 &',
+            'new_pid=$!',
+            'i=0',
+            'while [ "$i" -lt 10 ]; do',
+            '  sleep 0.1',
+            '  kill -0 "$new_pid" 2>/dev/null || { echo "mpvpaper exited during startup" >&2; exit 1; }',
+            '  i=$((i + 1))',
+            'done',
+            'for pid in $old; do [ "$pid" = "$new_pid" ] || kill "$pid" 2>/dev/null || true; done',
+            'pkill -x hyprpaper >/dev/null 2>&1 || true',
+            'printf "mpvpaper pid=%s on %s\\n" "$new_pid" "$2"'
+        ].join("\n");
+        if (!root.backendSwitch.run(["sh", "-c", script, "wallpaper", path, output])) {
+            root.pendingApplyKind = "";
+            root.pendingApplyPath = "";
+            root.errorText = "Wallpaper backend switch is already running";
         }
     }
-    property Timer resetBusyTimer: Timer {
-        interval: 8000
-        repeat: false
-        onTriggered: { if (root.busy) { root.busy = false; } }
-    }
-    function pollCurrent() {
-        if (!root.wallModel) return;
-        root.wallModel.readCurrent();
-        if (root.busy && ++root.pollAttempts < 12) busyPollTimer.restart();
-        else { root.pollAttempts = 0; root.busy = false; }
-    }
-    property int pollAttempts: 0
-    property Timer busyPollTimer: Timer {
-        interval: 600
-        repeat: false
-        onTriggered: root.pollCurrent()
-    }
-    function setLiveWallpaper(enabled) {
-        root.liveWallpaper = !!enabled;
-        if (!enabled) {
-            Quickshell.execDetached(["sh", "-c", "pkill -x mpvpaper >/dev/null 2>&1 || true"]);
-            root.noticeText = "Static hyprpaper mode";
-            if (root.currentPath !== "" && root.wallModel) root.wallModel.apply(root.currentPath);
+
+    function switchToStatic(path, monitor, kind) {
+        root.pendingApplyKind = kind;
+        root.pendingApplyPath = path;
+        var ensure = [
+            'ensure_hyprpaper() {',
+            '  command -v hyprpaper >/dev/null 2>&1 || { echo "hyprpaper is not installed" >&2; return 1; }',
+            '  pgrep -x hyprpaper >/dev/null 2>&1 && return 0',
+            '  hyprpaper >/dev/null 2>&1 &',
+            '  i=0',
+            '  while [ "$i" -lt 15 ]; do',
+            '    sleep 0.2',
+            '    pgrep -x hyprpaper >/dev/null 2>&1 && return 0',
+            '    i=$((i + 1))',
+            '  done',
+            '  echo "hyprpaper did not start" >&2',
+            '  return 1',
+            '}',
+            'ensure_hyprpaper || exit 1'
+        ];
+        var script;
+        if (monitor === "all") {
+            script = ensure.concat([
+                '"$HOME/.config/hypr/scripts/set-wallpaper.sh" "$1" || exit 1',
+                'pkill -x mpvpaper >/dev/null 2>&1 || true',
+                'printf "static hyprpaper applied all monitors\\n"'
+            ]).join("\n");
         } else {
+            script = ensure.concat([
+                'hyprctl hyprpaper preload "$1" || exit 1',
+                'hyprctl hyprpaper wallpaper "$2,$1" || exit 1',
+                '"$HOME/.config/hypr/scripts/sync-lock-wallpaper.sh" "$1" || exit 1',
+                '"$HOME/.config/hypr/scripts/theme-sync.sh" "$1" || exit 1',
+                'pkill -x mpvpaper >/dev/null 2>&1 || true',
+                'printf "static hyprpaper applied on %s\\n" "$2"'
+            ]).join("\n");
+        }
+        var args = ["sh", "-c", script, "wallpaper", path];
+        if (monitor !== "all") args.push(monitor);
+        if (!root.backendSwitch.run(args)) {
+            root.pendingApplyKind = "";
+            root.pendingApplyPath = "";
+            root.errorText = "Wallpaper backend switch is already running";
+        }
+    }
+
+    function setLiveWallpaper(enabled) {
+        if (root.busy) return;
+        root.errorText = "";
+        if (!!enabled) {
+            root.liveWallpaper = true;
             root.noticeText = root.mpvpaperAvailable
                 ? "Live mode · pick a video wallpaper and press Enter"
                 : "mpvpaper is not installed";
+            return;
         }
+        if (!root.liveWallpaper) {
+            root.noticeText = "Static hyprpaper mode";
+            return;
+        }
+        var path = root.currentPath;
+        if (path === "" && root.wallCount > 0 && root.walls[root.selectedIndex])
+            path = String(root.walls[root.selectedIndex].path || "");
+        if (path === "") {
+            root.errorText = "Pick a wallpaper before leaving live mode";
+            return;
+        }
+        root.switchToStatic(path, "all", "disable-live");
     }
 
     function togglePaletteLock() {

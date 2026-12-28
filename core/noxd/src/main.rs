@@ -979,6 +979,11 @@ fn run() -> io::Result<()> {
             Err(error) => return Err(error),
         }
     }
+    let shutting_down = Arc::new(AtomicBool::new(false));
+    signal_hook::flag::register(signal_hook::consts::SIGTERM, Arc::clone(&shutting_down))
+        .map_err(io::Error::other)?;
+    signal_hook::flag::register(signal_hook::consts::SIGINT, Arc::clone(&shutting_down))
+        .map_err(io::Error::other)?;
     let socket = socket_path.clone();
     prepare_socket(&socket)?;
     let listener = UnixListener::bind(&socket)?;
@@ -988,7 +993,6 @@ fn run() -> io::Result<()> {
     }
     let socket_metadata = fs::symlink_metadata(&socket)?;
     let socket_identity = (socket_metadata.dev(), socket_metadata.ino());
-    let shutting_down = Arc::new(AtomicBool::new(false));
     let bus = EventBus::new();
     let provider_failures = ProviderFailureLimiter::new(Duration::from_secs(30));
     for provider in [
@@ -1096,10 +1100,6 @@ fn run() -> io::Result<()> {
         activity: activity_control.clone(),
         dev_resources: dev_resources_control.clone(),
     };
-    signal_hook::flag::register(signal_hook::consts::SIGTERM, Arc::clone(&shutting_down))
-        .map_err(io::Error::other)?;
-    signal_hook::flag::register(signal_hook::consts::SIGINT, Arc::clone(&shutting_down))
-        .map_err(io::Error::other)?;
     listener.set_nonblocking(true)?;
     log_event("info", "startup", Some(&socket), None, None);
     let mut clients: Vec<(std::sync::Weak<UnixStream>, thread::JoinHandle<()>)> = Vec::new();

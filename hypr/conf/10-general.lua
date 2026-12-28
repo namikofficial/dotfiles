@@ -15,54 +15,56 @@ hl.config({
   },
   decoration = {
     rounding = 14,
-    rounding_power = 2,
+    rounding_power = 2.4,
     active_opacity = 1.0,
-    inactive_opacity = 0.96,
+    inactive_opacity = 0.95,
     dim_inactive = true,
-    dim_strength = 0.06,
+    dim_strength = 0.05,
     dim_special = 0.18,
     dim_around = 0.32,
     shadow = {
       enabled = true,
-      range = 16,
-      render_power = 2,
-      color = "rgba(00000066)",
+      range = 28,
+      render_power = 3,
+      offset = { 0, 4 },
+      color = "rgba(00000058)",
+      color_inactive = "rgba(00000030)",
     },
     -- 0.56 Matugen-synced Gradient Window Glow. The generated theme file
     -- overrides active_border/inactive_border; 95-plugins derives the final
     -- glow gradient from those border colors after 90-generated loads.
     glow = {
       enabled = true,
-      range = 18,
+      range = 14,
       render_power = 3,
       color = {
-        colors = { "rgba(52885155)", "rgba(638f9255)" },
+        colors = { "rgba(d6a0832a)", "rgba(b7a3c722)" },
         angle = 45,
       },
-      color_inactive = "rgba(02080322)",
+      color_inactive = "rgba(00000000)",
     },
-    -- 0.57 Blur Variants: frost (1) adds glassy surface detail without the
-    -- animated variants' continuous GPU cost.
+    -- Smooth Kawase blur (variant 0) with high-craft frosted-glass tuning.
     blur = {
       enabled = true,
-      variant = 1,
-      size = 4,
-      passes = 2,
-      vibrancy = 0.26,
-      noise = 0.0117,
-      contrast = 0.8916,
-      brightness = 1.0,
+      variant = 0,
+      size = 7,
+      passes = 3,
+      vibrancy = 0.24,
+      vibrancy_darkness = 0.1,
+      noise = 0.014,
+      contrast = 0.96,
+      brightness = 0.92,
       popups = true,
       new_optimizations = true,
+      ignore_opacity = true,
     },
     motion_blur = {
       enabled = false,
       samples = 8,
     },
-    -- Ultra-subtle 0.57 Window Wobble. 70-windowrules applies no_wobble to
-    -- tiled windows so only floating/PiP surfaces wobble.
+    -- 0.57 Window Wobble disabled for crisp, jello-free motion.
     wobble = {
-      enabled = true,
+      enabled = false,
       mesh = 12,
       stiffness = 260,
       damping = 16,
@@ -114,12 +116,13 @@ hl.config({
   },
   render = {
     new_render_scheduling = true,
+    direct_scanout = 2,
   },
   misc = {
     force_default_wallpaper = -1,
     disable_hyprland_logo = true,
     disable_splash_rendering = true,
-    vrr = 0,
+    vrr = 2,
   },
   gestures = {
     workspace_swipe_distance = 320,

@@ -175,6 +175,8 @@
 | `Prefix + Shift + x` | Kill window (confirm) |
 | `Prefix + q` | Show pane numbers |
 | `Prefix + Tab` | Next window |
+| `Alt + h` | Previous window |
+| `Alt + l` | Next window |
 | `Prefix + t` | Scratch terminal popup |
 | `Prefix + g` | Lazygit popup |
 | `Prefix + p` | Project cockpit popup |
@@ -185,14 +187,14 @@
 | `Mouse wheel up` | Mouse/wheel handling |
 | `copy-mode-vi + v` | Begin selection |
 | `copy-mode-vi + Ctrl + v` | Toggle rectangle selection |
-| `copy-mode-vi + y` | send-keys -X copy-selection-and-cancel |
-| `copy-mode-vi + Enter` | send-keys -X copy-selection-and-cancel |
-| `copy-mode-vi + MouseDragEnd1Pane` | send-keys -X copy-selection-and-cancel |
+| `copy-mode-vi + y` | Copy selection to clipboard |
+| `copy-mode-vi + Enter` | Copy selection to clipboard |
+| `copy-mode-vi + MouseDragEnd1Pane` | Copy selection to clipboard |
 | `copy-mode-vi + DoubleClick1Pane` | Select word |
 | `copy-mode-vi + TripleClick1Pane` | Select line |
-| `copy-mode + y` | send-keys -X copy-selection-and-cancel |
-| `copy-mode + Enter` | send-keys -X copy-selection-and-cancel |
-| `copy-mode + MouseDragEnd1Pane` | send-keys -X copy-selection-and-cancel |
+| `copy-mode + y` | Copy selection to clipboard |
+| `copy-mode + Enter` | Copy selection to clipboard |
+| `copy-mode + MouseDragEnd1Pane` | Copy selection to clipboard |
 | `copy-mode-vi + Mouse wheel up` | Scroll up |
 | `copy-mode-vi + Mouse wheel down` | Scroll down |
 | `copy-mode + Mouse wheel up` | Scroll up |

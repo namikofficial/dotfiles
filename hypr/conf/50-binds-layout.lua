@@ -15,7 +15,7 @@ exec(mainMod .. " + SHIFT + G", home .. "/.config/hypr/scripts/layout-switcher.s
 exec(mainMod .. " + CTRL + G", home .. "/.config/hypr/scripts/layout-switcher.sh master")
 exec(mainMod .. " + CTRL + SHIFT + G", home .. "/.config/hypr/scripts/layout-switcher.sh dwindle")
 -- Native 0.55+ scrolling layout; no third-party hyprscrolling plugin.
-exec(mainMod .. " + CTRL + ALT + G", "hyprctl eval 'hl.config({ general = { layout = \"scrolling\" } })'")
+exec(mainMod .. " + CTRL + ALT + G", home .. "/.config/hypr/scripts/layout-switcher.sh scroll")
 exec(mainMod .. " + CTRL + ALT + SHIFT + G", home .. "/.config/hypr/scripts/layout-switcher.sh monocle")
 exec(mainMod .. " + ALT + F", home .. "/.config/hypr/scripts/layout-switcher.sh allfloat")
 exec(mainMod .. " + CTRL + ALT + P", home .. "/.config/hypr/scripts/layout-switcher.sh allpseudo")

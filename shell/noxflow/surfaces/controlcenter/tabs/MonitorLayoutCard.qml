@@ -18,6 +18,7 @@ Rectangle {
 
     property var monitors: []
     property string status: ""
+    property string error: ""
     property string pending: ""
 
     readonly property var internalName: {
@@ -50,7 +51,7 @@ Rectangle {
         if (mode === "laptop") {
             for (var i = 0; i < root.externalNames.length; i++) {
                 if (root.safeName(root.externalNames[i]))
-                    lines.push("hyprctl keyword monitor " + root.externalNames[i] + ",disable >/dev/null 2>&1 || true");
+                    lines.push("hyprctl keyword monitor " + root.externalNames[i] + ",disable");
             }
             lines.push("hyprctl keyword monitor " + root.internalName + ",preferred,auto,1");
         } else if (mode === "mirror") {
@@ -70,8 +71,15 @@ Rectangle {
         }
         if (lines.length === 0) return;
         root.pending = mode;
+        root.error = "";
         root.status = "Applying " + mode + "…";
-        applyCmd.runShell(lines.join("; "));
+        // `set -e` stops at the first rejected keyword; stderr is captured by
+        // Command so the UI reports exactly which monitor command failed.
+        if (!applyCmd.run(["sh", "-ec", lines.join("\n")])) {
+            root.pending = "";
+            root.status = "";
+            root.error = "Another monitor layout change is still running";
+        }
     }
 
     Components.Command {
@@ -97,7 +105,13 @@ Rectangle {
         id: applyCmd
         label: "Monitor layout apply"
         onExited: function(code) {
-            root.status = code === 0 ? "Layout applied: " + root.pending : "Layout change failed";
+            if (code === 0) {
+                root.error = "";
+                root.status = "Layout applied: " + root.pending;
+            } else {
+                root.status = "Layout change failed";
+                root.error = applyCmd.failureText();
+            }
             root.pending = "";
             root.refresh();
         }
@@ -134,6 +148,15 @@ Rectangle {
             font.family: Theme.Tokens.typographyFontFamily
             font.pixelSize: Theme.Tokens.typographyLabelSmall
             elide: Text.ElideRight
+        }
+        Text {
+            Layout.fillWidth: true
+            visible: root.error !== ""
+            text: root.error
+            color: Theme.Tokens.stateDanger
+            font.family: Theme.Tokens.typographyFontFamily
+            font.pixelSize: Theme.Tokens.typographyLabelSmall
+            wrapMode: Text.Wrap
         }
         Flow {
             Layout.fillWidth: true

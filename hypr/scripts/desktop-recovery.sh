@@ -3,6 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
+ROFI="$SCRIPT_DIR/lib/rofi.sh"
 
 action="${1:-menu}"
 
@@ -18,7 +19,7 @@ run_terminal() {
 }
 
 menu() {
-  cat <<'MENU' | rofi -dmenu -i -no-show-icons -p 'Recover Desktop' -theme "$HOME/.config/rofi/actions.rasi"
+  cat <<'MENU' | "$ROFI" -dmenu -i -no-show-icons -p 'Recover Desktop' -theme "$HOME/.config/rofi/actions.rasi"
 Run dev-health
 Restore preferred panel
 Restart portals

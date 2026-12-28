@@ -4,6 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/common.sh"
+ROFI="$SCRIPT_DIR/lib/rofi.sh"
 
 state_dir="$(noxflow_state_dir)"
 pid_file="$state_dir/rofi-actions.pid"
@@ -11,7 +12,7 @@ other_pid_file="$state_dir/rofi-launcher.pid"
 mkdir -p "$state_dir"
 
 choose_action() {
-  cat <<'EOF' | rofi -dmenu -i -no-show-icons -p 'Command Palette' \
+  cat <<'EOF' | "$ROFI" -dmenu -i -no-show-icons -p 'Command Palette' \
     -theme "$HOME/.config/rofi/actions.rasi" \
     -kb-cancel 'Escape,Control+g,Super+space,Super+a,Super+slash' \
     -mesg 'Apps, frequent apps, and context-aware desktop actions.'
@@ -46,7 +47,7 @@ case "$action" in
     ;;
   "Context Actions")
     choice="$(
-      cat <<EOF | rofi -dmenu -i -no-show-icons -p 'Context' -theme "$HOME/.config/rofi/actions.rasi"
+      cat <<EOF | "$ROFI" -dmenu -i -no-show-icons -p 'Context' -theme "$HOME/.config/rofi/actions.rasi"
 git commit current project
 open noxorigin repo
 switch to dev mode
@@ -101,7 +102,7 @@ EOF
     ;;
   "Window / Focus")
     choice="$(
-      cat <<'EOF' | rofi -dmenu -i -no-show-icons -p 'Window' -theme "$HOME/.config/rofi/actions.rasi"
+      cat <<'EOF' | "$ROFI" -dmenu -i -no-show-icons -p 'Window' -theme "$HOME/.config/rofi/actions.rasi"
 move current app to workspace 7
 open workspace overview
 kill frozen window

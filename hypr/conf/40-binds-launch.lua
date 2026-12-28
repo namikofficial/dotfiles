@@ -17,9 +17,11 @@ local power_cmd = "sh -lc 'if ! \""
   .. "/.local/bin/noxctl\" panel toggle power >/dev/null 2>&1; then exec \""
   .. home
   .. "/.config/hypr/scripts/power-menu.sh\"; fi'"
-local flow_cmd = "sh -lc 'if ! \""
+local atlas_hud_cmd = "sh -lc 'if ! \""
   .. home
-  .. "/.local/bin/noxctl\" panel toggle flow >/dev/null 2>&1; then hyprctl eval \"_G.NOX_HYPR_FLOW()\" >/dev/null 2>&1; fi'"
+  .. "/.local/bin/noxctl\" panel toggle atlas-hud >/dev/null 2>&1; then exec \""
+  .. home
+  .. "/.local/bin/noxctl\" panel toggle atlas; fi'"
 local whisper_cmd = "sh -lc 'p=\"$HOME/.local/bin/nox-whisper\"; if [ ! -x \"$p\" ]; then p=\"$HOME/Documents/code/dotfiles/system/ai/nox-whisper\"; fi; if [ -x \"$p\" ]; then exec \"$p\"; fi'"
 
 -- Launch / session
@@ -48,7 +50,7 @@ exec(mainMod .. " + M", home .. "/.local/bin/noxctl panel toggle media")
 exec(mainMod .. " + V", home .. "/.config/hypr/scripts/cliphist-rofi.sh")
 exec(mainMod .. " + W", home .. "/.local/bin/noxctl panel toggle wallpaper")
 exec(mainMod .. " + X", power_cmd)
-exec(mainMod .. " + SHIFT + slash", home .. "/.local/bin/noxctl panel toggle atlas")
+exec(mainMod .. " + SHIFT + slash", atlas_hud_cmd)
 exec(mainMod .. " + SHIFT + D", "hyprctl eval '_G.NOX_HYPR_DEMO()'")
 exec(mainMod .. " + SHIFT + S", home .. "/.local/bin/noxctl panel toggle capture")
 exec(mainMod .. " + comma", home .. "/.local/bin/noxctl panel toggle settings")
@@ -105,11 +107,12 @@ exec(mainMod .. " + ALT + V", whisper_cmd)
 bind(mainMod .. " + SHIFT + Q", hl.dsp.window.close())
 exec(mainMod .. " + SHIFT + M", home .. "/.config/hypr/scripts/minimize-window.sh minimize")
 exec(mainMod .. " + F", home .. "/.config/hypr/scripts/float-toggle-smart.sh")
--- Flow State lives on SUPER+SHIFT+F; maximized fullscreen moved to SUPER+CTRL+SHIFT+F.
-exec(mainMod .. " + SHIFT + F", flow_cmd)
-bind(mainMod .. " + CTRL + SHIFT + F", hl.dsp.window.fullscreen({ mode = "maximized" }))
+-- Maximized fullscreen lives on SUPER+SHIFT+F; true fullscreen on SUPER+CTRL+F.
+bind(mainMod .. " + SHIFT + F", hl.dsp.window.fullscreen({ mode = "maximized" }))
 bind(mainMod .. " + CTRL + F", hl.dsp.window.fullscreen({ mode = "fullscreen" }))
--- SUPER+M is media panel (canonical). Maximized fullscreen lives on SUPER+CTRL+SHIFT+F.
+-- Flow State lives on SUPER+CTRL+SHIFT+F through the NoxFlow shell.
+exec(mainMod .. " + CTRL + SHIFT + F", home .. "/.local/bin/noxctl panel toggle flow")
+-- SUPER+M is media panel (canonical).
 -- 1-key Picture-in-Picture (floating, pinned, bottom-right 16:9); pseudo moved to SUPER+SHIFT+U.
 bind(mainMod .. " + SHIFT + P", hl.dsp.exec_cmd("hyprctl eval '_G.NOX_HYPR_TOGGLE_PIP()'"))
 bind(mainMod .. " + SHIFT + U", hl.dsp.window.pseudo())

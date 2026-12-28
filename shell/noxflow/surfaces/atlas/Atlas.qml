@@ -27,6 +27,7 @@ PanelWindow {
     // Parsed from hypr/conf/*.lua, tmux.conf and nvim keymaps.lua on open, so
     // the HUD always reflects the live configuration rather than a stale list.
     property string mode: "workspace"       // workspace | keybinds
+    property string pendingOpenMode: ""     // consumed by open()
     property var keybinds: []
     property bool keybindBusy: false
     property bool keybindScanStarted: false
@@ -69,10 +70,17 @@ PanelWindow {
     }
 
     function open() {
+        if (root.pendingOpenMode === "keybinds") {
+            root.pendingOpenMode = "";
+            root.openKeybinds();
+            return;
+        }
+        root.pendingOpenMode = "";
         lifecycle.open();
         Qt.callLater(selectFocusedWorkspace);
     }
     function openKeybinds() {
+        root.pendingOpenMode = "";
         mode = "keybinds";
         lifecycle.open();
         scanKeybinds();
@@ -82,6 +90,13 @@ PanelWindow {
     function toggle() {
         if (lifecycle.active) close();
         else open();
+    }
+    function toggleAtlasHud() {
+        if (root.mode === "keybinds" && lifecycle.interactive) {
+            root.close();
+            return;
+        }
+        root.openKeybinds();
     }
     function toggleMode() {
         if (root.mode === "keybinds") {
@@ -599,9 +614,10 @@ PanelWindow {
     }
 
     Connections {
-        target: root.hyprlandModel
+        target: root.hyprlandModel ? root.hyprlandModel : null
+        ignoreUnknownSignals: true
         function onActiveWindowChanged() {
-            root.rememberFocusedWindow(root.hyprlandModel.activeWindow);
+            if (root.hyprlandModel) root.rememberFocusedWindow(root.hyprlandModel.activeWindow);
         }
     }
 
@@ -609,7 +625,7 @@ PanelWindow {
         target: lifecycle
         function onOpened() {
             root.previewsActive = root.mode === "workspace";
-            root.rememberFocusedWindow(root.hyprlandModel.activeWindow);
+            if (root.hyprlandModel) root.rememberFocusedWindow(root.hyprlandModel.activeWindow);
             if (root.mode === "keybinds") root.scanKeybinds();
             else Qt.callLater(root.selectFocusedWorkspace);
         }

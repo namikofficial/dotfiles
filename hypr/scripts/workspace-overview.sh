@@ -1,6 +1,8 @@
 #!/usr/bin/env sh
 set -eu
 
+script_dir="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
+ROFI="$script_dir/lib/rofi.sh"
 name_store="$HOME/.config/hypr/scripts/workspace-name-store.sh"
 meta_store="$HOME/.config/hypr/scripts/workspace-meta-store.sh"
 
@@ -69,7 +71,7 @@ rename_workspace() {
   current_name="$($name_store get "$ws_id" 2>/dev/null || true)"
 
   set +e
-  new_name="$(printf '%s\n' "$current_name" | rofi -dmenu -i \
+  new_name="$(printf '%s\n' "$current_name" | "$ROFI" -dmenu -i \
     -p "Rename Workspace $ws_id" \
     -theme "$HOME/.config/rofi/launcher.rasi" \
     -no-show-icons \
@@ -121,7 +123,7 @@ EOF_KEYS
   )"
 
   set +e
-  _="$(printf '%s\n' "$shortcuts" | rofi -dmenu -i \
+  _="$(printf '%s\n' "$shortcuts" | "$ROFI" -dmenu -i \
     -p 'Overview Shortcuts' \
     -theme "$HOME/.config/rofi/actions.rasi" \
     -mesg 'Esc closes. Enter copies selected row if wl-copy is available.' \
@@ -168,7 +170,7 @@ choose_workspace_target() {
   [ -n "$choices" ] || return 1
 
   set +e
-  picked="$(printf '%s\n' "$choices" | rofi -dmenu -i \
+  picked="$(printf '%s\n' "$choices" | "$ROFI" -dmenu -i \
     -p 'Move To Workspace' \
     -theme "$HOME/.config/rofi/launcher.rasi" \
     -no-show-icons \
@@ -307,7 +309,7 @@ while :; do
   [ -n "$entries" ] || exit 0
 
   set +e
-  choice="$(printf '%s\n' "$entries" | rofi -dmenu -i \
+  choice="$(printf '%s\n' "$entries" | "$ROFI" -dmenu -i \
     -p 'Workspace Overview' \
     -theme "$HOME/.config/rofi/launcher.rasi" \
     -no-show-icons \

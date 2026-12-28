@@ -100,8 +100,8 @@ PanelWindow {
     property real expandedOpacity: 0.0
     property real compactTranslate: 0.0
     property real expandedTranslate: 0.0
-    Behavior on compactTranslate { NumberAnimation { duration: Config.Motion.contentExit; easing.type: Easing.OutCubic } }
-    Behavior on expandedTranslate { NumberAnimation { duration: Config.Motion.contentEnter; easing.type: Easing.OutCubic } }
+    Behavior on compactTranslate { NumberAnimation { duration: Config.Motion.contentExit; easing.type: Easing.OutQuint } }
+    Behavior on expandedTranslate { NumberAnimation { duration: Config.Motion.contentEnter; easing.type: Easing.OutQuint } }
     // Origin chip visual (mirrored from the bar chip that opened the panel).
     property string compactIcon: ""
     property string compactLabel: ""
@@ -139,11 +139,11 @@ PanelWindow {
         Region { item: frame }
     }
 
-    // Layer-surface geometry transitions (OutCubic, no overshoot).
-    Behavior on topMargin { enabled: Config.Motion.geometry && root.morphPhase !== MorphSurface.Phase.Preparing; NumberAnimation { duration: root.morphDuration; easing.type: Easing.OutCubic } }
-    Behavior on rightMargin { enabled: Config.Motion.geometry; NumberAnimation { duration: root.morphDuration; easing.type: Easing.OutCubic } }
-    Behavior on surfaceWidth { enabled: Config.Motion.geometry; NumberAnimation { duration: root.morphDuration; easing.type: Easing.OutCubic } }
-    Behavior on surfaceHeight { enabled: Config.Motion.geometry && root.morphPhase !== MorphSurface.Phase.Preparing; NumberAnimation { duration: root.morphDuration; easing.type: Easing.OutCubic } }
+    // Layer-surface geometry transitions (OutQuint, no overshoot).
+    Behavior on topMargin { enabled: Config.Motion.geometry && root.morphPhase !== MorphSurface.Phase.Preparing; NumberAnimation { duration: root.morphDuration; easing.type: Easing.OutQuint } }
+    Behavior on rightMargin { enabled: Config.Motion.geometry; NumberAnimation { duration: root.morphDuration; easing.type: Easing.OutQuint } }
+    Behavior on surfaceWidth { enabled: Config.Motion.geometry; NumberAnimation { duration: root.morphDuration; easing.type: Easing.OutQuint } }
+    Behavior on surfaceHeight { enabled: Config.Motion.geometry && root.morphPhase !== MorphSurface.Phase.Preparing; NumberAnimation { duration: root.morphDuration; easing.type: Easing.OutQuint } }
 
     // ── Visual frame (the morphing surface) ──
     Rectangle {
@@ -155,11 +155,11 @@ PanelWindow {
         color: Theme.Tokens.glass(Theme.Tokens.surfaceSurfaceContainerHigh)
         border.color: Theme.Tokens.glass(Theme.Tokens.outlineDefault, Theme.Tokens.glassBorderAlpha); border.width: 1
 
-        Behavior on width { enabled: Config.Motion.geometry && root.morphPhase !== MorphSurface.Phase.Preparing; NumberAnimation { duration: root.morphDuration; easing.type: Easing.OutCubic } }
-        Behavior on x { enabled: Config.Motion.geometry && root.morphPhase !== MorphSurface.Phase.Preparing; NumberAnimation { duration: root.morphDuration; easing.type: Easing.OutCubic } }
-        Behavior on y { enabled: Config.Motion.geometry && root.morphPhase !== MorphSurface.Phase.Preparing; NumberAnimation { duration: root.morphDuration; easing.type: Easing.OutCubic } }
-        Behavior on height { enabled: Config.Motion.geometry && root.morphPhase !== MorphSurface.Phase.Preparing; NumberAnimation { duration: root.morphDuration; easing.type: Easing.OutCubic } }
-        Behavior on radius { enabled: Config.Motion.geometry && root.morphPhase !== MorphSurface.Phase.Preparing; NumberAnimation { duration: Config.Motion.panelSwitch; easing.type: Easing.OutCubic } }
+        Behavior on width { enabled: Config.Motion.geometry && root.morphPhase !== MorphSurface.Phase.Preparing; NumberAnimation { duration: root.morphDuration; easing.type: Easing.OutQuint } }
+        Behavior on x { enabled: Config.Motion.geometry && root.morphPhase !== MorphSurface.Phase.Preparing; NumberAnimation { duration: root.morphDuration; easing.type: Easing.OutQuint } }
+        Behavior on y { enabled: Config.Motion.geometry && root.morphPhase !== MorphSurface.Phase.Preparing; NumberAnimation { duration: root.morphDuration; easing.type: Easing.OutQuint } }
+        Behavior on height { enabled: Config.Motion.geometry && root.morphPhase !== MorphSurface.Phase.Preparing; NumberAnimation { duration: root.morphDuration; easing.type: Easing.OutQuint } }
+        Behavior on radius { enabled: Config.Motion.geometry && root.morphPhase !== MorphSurface.Phase.Preparing; NumberAnimation { duration: Config.Motion.panelSwitch; easing.type: Easing.OutQuint } }
 
         // Compact content (origin chip) — mirrors the bar chip that opened the
         // panel. Fades out on open, back in on close while the frame collapses.
@@ -169,7 +169,7 @@ PanelWindow {
             opacity: root.compactOpacity
             visible: root.compactOpacity > 0.01
             transform: Translate { y: root.compactTranslate }
-            Behavior on opacity { NumberAnimation { duration: Config.Motion.contentExit; easing.type: Easing.OutCubic } }
+            Behavior on opacity { NumberAnimation { duration: Config.Motion.contentExit; easing.type: Easing.OutQuint } }
 
             RowLayout {
                 anchors.centerIn: parent
@@ -202,7 +202,7 @@ PanelWindow {
             opacity: root.expandedOpacity
             visible: root.expandedOpacity > 0.01
             transform: Translate { y: root.expandedTranslate }
-            Behavior on opacity { NumberAnimation { duration: Config.Motion.contentEnter; easing.type: Easing.OutCubic } }
+            Behavior on opacity { NumberAnimation { duration: Config.Motion.contentEnter; easing.type: Easing.OutQuint } }
             onLoaded: {
                 root.contentReady = false;
                 if (item && root.initialSection !== "" && item.initialSection !== undefined)

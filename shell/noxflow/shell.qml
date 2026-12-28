@@ -20,6 +20,7 @@ import "config" as Config
 import "components" as Components
 import "core" as Core
 import "models" as Models
+import "bar/state" as ShellState
 
 ShellRoot {
     id: shellRoot
@@ -142,8 +143,22 @@ ShellRoot {
         for (var key in islandHosts) if (key !== screen.name) next[key] = islandHosts[key];
         islandHosts = next;
     }
+    // Quickshell 0.3.2 has no Quickshell.activeScreen property. Resolve the
+    // focused monitor from Hyprland's snapshot and fall back to the first
+    // screen when it is unknown or disconnected.
+    function focusedScreen() {
+        var name = hyprlandModel && hyprlandModel.focusedMonitor
+            ? String(hyprlandModel.focusedMonitor) : "";
+        var screens = Quickshell.screens || [];
+        if (name !== "") {
+            for (var i = 0; i < screens.length; i++) {
+                if (screens[i] && String(screens[i].name) === name) return screens[i];
+            }
+        }
+        return screens.length > 0 ? screens[0] : null;
+    }
     function activeIslandHost() {
-        var active = Quickshell.activeScreen;
+        var active = shellRoot.focusedScreen();
         if (active && islandHosts[active.name]) return islandHosts[active.name];
         for (var key in islandHosts) return islandHosts[key];
         return null;
@@ -394,7 +409,7 @@ ShellRoot {
         if (!surface) return;
         assignSurfaceProperty(surface, "noxd", daemonClient);
         assignSurfaceProperty(surface, "coordinator", panelController);
-        assignSurfaceProperty(surface, "screen", Quickshell.activeScreen || null);
+        assignSurfaceProperty(surface, "screen", shellRoot.focusedScreen());
         if (kind === "power") {
             assignSurfaceProperty(surface, "hyprland", hyprlandModel);
             assignSurfaceProperty(surface, "battery", powerModel);
@@ -434,7 +449,7 @@ ShellRoot {
                 calModel: calendarModel
                 weatherModel: weatherModelInstance
                 systemModel: systemModelInstance
-                screen: Quickshell.activeScreen || null
+                screen: shellRoot.focusedScreen()
                 onRequestCaptureAfterClose: shellRoot.openCapture()
             }
         }
@@ -514,6 +529,36 @@ ShellRoot {
         if (typeof surface.close === "function") surface.close();
         else atlasClosing = false;
     }
+    function toggleAtlasHud() {
+        var surface = atlasLoader.item;
+        if (surface) {
+            if (surface.visible) {
+                if (typeof surface.toggleAtlasHud === "function") surface.toggleAtlasHud();
+                else panelController.toggleModal(surface);
+                return;
+            }
+            surface.pendingOpenMode = "keybinds";
+            panelController.openModal(surface);
+            return;
+        }
+        atlasAction = "keybinds";
+        atlasOpen = true;
+    }
+    function openAtlasHud() {
+        var surface = atlasLoader.item;
+        if (surface) {
+            if (surface.visible) {
+                if (surface.mode !== "keybinds" && typeof surface.openKeybinds === "function")
+                    surface.openKeybinds();
+                return;
+            }
+            surface.pendingOpenMode = "keybinds";
+            panelController.openModal(surface);
+            return;
+        }
+        atlasAction = "keybinds";
+        atlasOpen = true;
+    }
 
     // ── Settings Panel (modal, lazy-loaded singleton) ──
     property bool settingsPanelOpen: false
@@ -525,7 +570,7 @@ ShellRoot {
         sourceComponent: Component {
             SettingsSurface.SettingsPanel {
                 noxd: daemonClient
-                screen: Quickshell.activeScreen || null
+                screen: shellRoot.focusedScreen()
             }
         }
         onLoaded: {
@@ -585,6 +630,7 @@ ShellRoot {
     }
     function toggleDnd() { notifStore.toggleDnd(); }
     function toggleNightLight() { nightLightToggle.running = true; }
+    function toggleFlow() { ShellState.ShellMode.toggleFlow(); }
 
     // ── Capture overlay (modal, lazy-loaded singleton) ──
     property bool captureOpen: false
@@ -597,7 +643,7 @@ ShellRoot {
             CaptureSurface.Capture {
                 noxd: daemonClient
                 aiClient: aiClientInstance
-                screen: Quickshell.activeScreen || null
+                screen: shellRoot.focusedScreen()
                 onFullScreenCaptureRequested: dest => {
                     shellRoot.runFullScreenCapture(dest);
                 }
@@ -719,6 +765,8 @@ ShellRoot {
         function toggleAtlas() { shellRoot.toggleAtlas(); }
         function openAtlas() { shellRoot.openAtlas(); }
         function closeAtlas() { shellRoot.closeAtlas(); }
+        function toggleAtlasHud() { shellRoot.toggleAtlasHud(); }
+        function openAtlasHud() { shellRoot.openAtlasHud(); }
         function toggleSettings() { shellRoot.toggleSettings(); }
         function openSettings()   { shellRoot.openSettings(); }
         function closeSettings()  { shellRoot.closeSettings(); }
@@ -739,6 +787,7 @@ ShellRoot {
         function closeLockScreen()  { shellRoot.closeLockScreen(); }
         function toggleDnd()      { shellRoot.toggleDnd(); }
         function toggleNightLight() { shellRoot.toggleNightLight(); }
+        function toggleFlow()      { shellRoot.toggleFlow(); }
         function handleEscape()     { return shellRoot.coordinator ? shellRoot.coordinator.handleEscape() : false; }
         function toggleQuickSettingsPanel() { return shellRoot.toggleControlCentre(); }
         function openQuickSettingsPanel()   { return shellRoot.openControl(); }
@@ -785,7 +834,7 @@ ShellRoot {
         active: shellRoot.atlasOpen || shellRoot.atlasClosing
         sourceComponent: Component {
             AtlasSurface.Atlas {
-                screen: Quickshell.activeScreen || null
+                screen: shellRoot.focusedScreen()
                 coordinator: panelController
                 hyprlandModel: hyprlandModel
             }
@@ -795,7 +844,10 @@ ShellRoot {
             if (!surface) return;
             var action = shellRoot.atlasAction;
             shellRoot.atlasAction = "";
-            if (action === "open" || action === "toggle")
+            if (action === "keybinds") {
+                surface.pendingOpenMode = "keybinds";
+                panelController.openModal(surface);
+            } else if (action === "open" || action === "toggle")
                 panelController.openModal(surface);
         }
     }
@@ -931,10 +983,13 @@ ShellRoot {
 
     property bool scratchpadNoteOpen: false
     property bool scratchpadNoteClosing: false
+    property bool scratchpadNoteBusy: false
     property string scratchpadNoteAction: ""
     Loader {
         id: scratchpadNoteLoader
-        active: shellRoot.scratchpadNoteOpen || shellRoot.scratchpadNoteClosing
+        // Keep the surface mounted while a debounced save is in flight (or
+        // unsaved edits remain) so closing the panel never cancels the write.
+        active: shellRoot.scratchpadNoteOpen || shellRoot.scratchpadNoteClosing || shellRoot.scratchpadNoteBusy
         source: Qt.resolvedUrl("surfaces/scratchpad/ScratchpadNote.qml")
         onLoaded: {
             var surface = item;
@@ -948,9 +1003,12 @@ ShellRoot {
         onStatusChanged: {
             if (status !== Loader.Error) return;
             console.warn("shell: ScratchpadNote surface unavailable");
-            shellRoot.scratchpadNoteOpen = false;
-            shellRoot.scratchpadNoteClosing = false;
-            shellRoot.scratchpadNoteAction = "";
+            Qt.callLater(function() {
+                shellRoot.scratchpadNoteOpen = false;
+                shellRoot.scratchpadNoteClosing = false;
+                shellRoot.scratchpadNoteBusy = false;
+                shellRoot.scratchpadNoteAction = "";
+            });
         }
     }
     Connections {
@@ -959,6 +1017,16 @@ ShellRoot {
             if (!scratchpadNoteLoader.item) return;
             shellRoot.scratchpadNoteOpen = scratchpadNoteLoader.item.visible;
             shellRoot.scratchpadNoteClosing = false;
+        }
+        function onSavingChanged() {
+            if (!scratchpadNoteLoader.item) return;
+            shellRoot.scratchpadNoteBusy = scratchpadNoteLoader.item.saving === true
+                || scratchpadNoteLoader.item.dirty === true;
+        }
+        function onDirtyChanged() {
+            if (!scratchpadNoteLoader.item) return;
+            shellRoot.scratchpadNoteBusy = scratchpadNoteLoader.item.saving === true
+                || scratchpadNoteLoader.item.dirty === true;
         }
     }
     function toggleScratchpadNote() {

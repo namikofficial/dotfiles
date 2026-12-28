@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROFI="$SCRIPT_DIR/lib/rofi.sh"
 ui_url="${SYNCTHING_UI_URL:-http://127.0.0.1:8384/}"
 config_file="${SYNCTHING_CONFIG_FILE:-$HOME/.local/state/syncthing/config.xml}"
 
@@ -83,7 +85,7 @@ menu() {
       "Restart Syncthing Service" \
       "Show Syncthing Service Status" \
       "Open Syncthing Config XML" |
-      rofi -dmenu -i -p 'Syncthing' -theme "$HOME/.config/rofi/actions.rasi"
+      "$ROFI" -dmenu -i -p 'Syncthing' -theme "$HOME/.config/rofi/actions.rasi"
   )"
 
   case "${choice:-}" in

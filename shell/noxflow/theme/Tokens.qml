@@ -240,14 +240,14 @@ QtObject {
     // derives named durations from these; surfaces never hold literals.
     // Reduced motion and the speed setting are applied in exactly one place
     // (duration() below, plus Motion.qml's speed factor).
-    readonly property int motionMicro: 110
-    readonly property int motionHover: 140
-    readonly property int motionSurface: 185
+    readonly property int motionMicro: 90
+    readonly property int motionHover: 120
+    readonly property int motionSurface: 210
     readonly property int motionPanelOpen: 205
-    readonly property int motionPanelSwitch: 175
+    readonly property int motionPanelSwitch: 210
     readonly property int motionPanelClose: 145
-    readonly property int motionContentEnter: 125
-    readonly property int motionContentExit: 95
+    readonly property int motionContentEnter: 180
+    readonly property int motionContentExit: 130
     readonly property int motionOsdEnter: 145
     readonly property int motionOsdExit: 150
     readonly property int motionThemeTransition: 380
@@ -269,9 +269,9 @@ QtObject {
     readonly property int islandCalendarWidth: 520
     readonly property int islandHoverDwell: 140
     readonly property int islandTransitGrace: 450
-    // Island morphs share the panel timings (they were separate copies of
-    // the same three numbers).
-    readonly property int islandExpandDuration: motionPanelOpen
+    // Island morphs share the panel timings, with a slightly longer expand
+    // so the shape change settles cleanly at 144Hz.
+    readonly property int islandExpandDuration: 220
     readonly property int islandSwitchDuration: motionPanelSwitch
     readonly property int islandCollapseDuration: motionPanelClose
 

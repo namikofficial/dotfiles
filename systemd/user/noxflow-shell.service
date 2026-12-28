@@ -22,6 +22,10 @@ SyslogIdentifier=noxflow-shell
 # shell's layer surfaces (launcher open/close); it is not a shell fault and
 # releasing focus early did not stop it. Every other category still logs.
 Environment=QT_LOGGING_RULES=qt.qpa.wayland.textinput.warning=false
+# Render QML animations on a dedicated vsync-synced render thread so they
+# pace to the compositor's native refresh (144Hz) without blocking on the
+# JavaScript/GUI thread.
+Environment=QSG_RENDER_LOOP=threaded
 Restart=on-failure
 RestartSec=3
 StandardOutput=journal

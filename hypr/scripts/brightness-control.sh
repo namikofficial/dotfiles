@@ -3,6 +3,9 @@
 # NoxFlow island provides the visual OSD; this script only changes backlight.
 set -eu
 
+script_dir="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
+ROFI="$script_dir/lib/rofi.sh"
+
 action="${1:-}"
 
 usage() {
@@ -17,7 +20,7 @@ usage() {
 if [ "$action" = "menu" ]; then
   choice="$(
     printf '%s\n' "100%" "80%" "65%" "50%" "35%" "20%" |
-      rofi -dmenu -i -p "Brightness" -theme "$HOME/.config/rofi/actions.rasi" || true
+      "$ROFI" -dmenu -i -p "Brightness" -theme "$HOME/.config/rofi/actions.rasi" || true
   )"
   [ -n "$choice" ] || exit 0
   brightnessctl -e4 -n2 set "$choice"

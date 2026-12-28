@@ -32,6 +32,11 @@ SURFACES=(
   "settings"
   "sync"
   "capture"
+  "atlas"
+  "ai-bridge"
+  "scratchpad"
+  "wallpaper"
+  "workspace-overview"
 )
 
 NOXCTL="$HOME/.local/bin/noxctl"
@@ -39,10 +44,7 @@ TEST_START="$(date +%s)"
 IPC_PATH="$HOME/.config/noxflow/shell/shell.qml"
 
 toggle_surface() {
-  case "$1" in
-    sync) "$NOXCTL" panel toggle sync ;;
-    *) "$NOXCTL" "$1" ;;
-  esac
+  "$NOXCTL" panel toggle "$1"
 }
 
 echo "=== NoxFlow Surface Smoke Test ==="
@@ -178,7 +180,7 @@ echo "--- Journal log check (since test start) ---"
 # on the severity token the logger emits rather than free text.
 LOG_LINES="$(journalctl --user -u noxflow-shell --since "@$TEST_START" --no-pager 2>/dev/null || true)"
 
-ERROR_RE='ReferenceError|TypeError|SyntaxError|is not a function|is not defined|Unable to assign|cannot read property|QML .*: (Error|.*Error:)'
+ERROR_RE='ReferenceError|TypeError|SyntaxError|is not a function|is not defined|Unable to assign|cannot read property|QML .*: (Error|.*Error:)|(WARN|ERROR) qml:'
 
 ERROR_COUNT="$(grep -Ec "$ERROR_RE" <<<"$LOG_LINES" || true)"
 
@@ -205,7 +207,12 @@ for close_call in \
   closeCapture \
   closeSettings \
   closeSyncPanel \
-  closeRadialWheel; do
+  closeRadialWheel \
+  closeAtlas \
+  closeWallpaperCarousel \
+  closeScratchpadNote \
+  closeWorkspaceOverview \
+  closeAiBridgePanel; do
   quickshell ipc -p "$IPC_PATH" call noxctl "$close_call" >/dev/null 2>&1 || true
 done
 sleep 0.5

@@ -4,26 +4,30 @@ local exec = ctx.exec
 local home = ctx.home
 local mainMod = ctx.mainMod
 
+local function file_exists(path)
+  local handle = io.open(path, "r")
+  if not handle then
+    return false
+  end
+  handle:close()
+  return true
+end
+
 -- Clipboard / screenshots
 exec(mainMod .. " + CTRL + V", home .. "/.config/hypr/scripts/cliphist-rofi.sh")
 exec(mainMod .. " + SHIFT + V", home .. "/.config/hypr/scripts/cliphist-toggle.sh")
 exec(mainMod .. " + CTRL + SHIFT + S", home .. "/.config/hypr/scripts/screenshot.sh full")
 exec(mainMod .. " + SHIFT + T", home .. "/.config/hypr/scripts/ocr-capture.sh")
-exec(mainMod .. " + CTRL + SHIFT + C", "kage ai commit-msg")
-exec(mainMod .. " + SHIFT + R", "kage ai review")
-exec(mainMod .. " + SHIFT + E", "kage ai explain")
+local kage = home .. "/.config/hypr/scripts/kage"
+if file_exists(kage) then
+  exec(mainMod .. " + CTRL + SHIFT + C", kage .. " ai commit-msg")
+  exec(mainMod .. " + SHIFT + R", kage .. " ai review")
+  exec(mainMod .. " + SHIFT + E", kage .. " ai explain")
+end
 exec(mainMod .. " + CTRL + R", home .. "/.config/hypr/scripts/screen-record-toggle.sh")
 -- SUPER+ALT+P belongs to the AI tab pull (40-binds-launch).
 bind(mainMod .. " + CTRL + SHIFT + P", hl.dsp.exec_cmd("hyprpicker -a"))
 exec(mainMod .. " + SHIFT + I", home .. "/.config/hypr/scripts/night-light-toggle.sh")
-exec("XF86Launch2", home .. "/.config/hypr/scripts/ai-helper.sh ask")
-exec("XF86Launch3", home .. "/.config/hypr/scripts/ai-helper.sh clip")
-exec("XF86Launch4", home .. "/.config/hypr/scripts/ai-helper.sh shell")
-exec("XF86Launch5", home .. "/.config/hypr/scripts/ai-helper.sh debug")
-exec(mainMod .. " + ALT + 2", home .. "/.config/hypr/scripts/ai-helper.sh raw")
-exec(mainMod .. " + ALT + 3", home .. "/.config/hypr/scripts/ai-helper.sh clip")
-exec(mainMod .. " + ALT + 4", home .. "/.config/hypr/scripts/ai-helper.sh shell")
-exec(mainMod .. " + ALT + 5", home .. "/.config/hypr/scripts/ai-helper.sh debug")
 
 -- Mouse drag actions
 bind(mainMod .. " + mouse:272", hl.dsp.window.drag(), { mouse = true })

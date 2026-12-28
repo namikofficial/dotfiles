@@ -53,6 +53,7 @@ USAGE
 }
 
 wall=""
+wall_explicit=0
 mode="${NOX_THEME_MODE:-auto}"
 variant="${NOX_THEME_VARIANT:-tonal-spot}"
 force=0
@@ -109,7 +110,10 @@ while [ $# -gt 0 ]; do
       ;;
     --)
       shift
-      [ $# -gt 0 ] && wall="$1"
+      if [ $# -gt 0 ]; then
+        wall="$1"
+        wall_explicit=1
+      fi
       shift || true
       ;;
     -*)
@@ -118,6 +122,7 @@ while [ $# -gt 0 ]; do
       ;;
     *)
       wall="$1"
+      wall_explicit=1
       shift
       ;;
   esac
@@ -224,14 +229,19 @@ if ! flock -w 15 9; then
   exit 1
 fi
 
-if [ -z "$wall" ] || [ ! -f "$wall" ]; then
+if [ "$wall_explicit" -eq 1 ]; then
+  if [ -z "$wall" ] || [ ! -f "$wall" ]; then
+    printf 'theme-sync: requested wallpaper not found: %s\n' "${wall:-<empty>}" >&2
+    exit 1
+  fi
+else
   if [ -f "$HOME/.cache/current-wallpaper" ]; then
     wall="$(cat "$HOME/.cache/current-wallpaper" 2>/dev/null || true)"
   fi
-fi
-
-if [ -z "$wall" ] || [ ! -f "$wall" ]; then
-  exit 0
+  if [ -z "$wall" ] || [ ! -f "$wall" ]; then
+    printf 'theme-sync: no wallpaper specified and current wallpaper is unavailable\n' >&2
+    exit 1
+  fi
 fi
 
 if [ ! -f "$compiler" ]; then
@@ -253,8 +263,8 @@ case "$(printf '%s' "$wall" | tr '[:upper:]' '[:lower:]')" in
     if extract_video_frame "$wall" "$frame_file"; then
       source_wall="$frame_file"
     else
-      printf 'theme-sync: could not extract a frame from video wallpaper %s; keeping current palette\n' "$wall" >&2
-      exit 0
+      printf 'theme-sync: could not extract a frame from video wallpaper %s\n' "$wall" >&2
+      exit 1
     fi
     ;;
 esac
@@ -324,6 +334,11 @@ if [ "$reuse" -eq 0 ]; then
   fi
 fi
 
+if [ ! -s "$palette_json" ]; then
+  printf 'theme-sync: canonical palette was not produced: %s\n' "$palette_json" >&2
+  exit 1
+fi
+
 palette_mode="$(jq -r '.scheme.mode // .runtime.mode // "dark"' "$palette_json" 2>/dev/null || echo dark)"
 palette_variant="$(jq -r '.runtime.variant // "tonal-spot"' "$palette_json" 2>/dev/null || echo tonal-spot)"
 printf '%s\n' "$palette_mode" >"$cache_dir/theme-mode"
@@ -331,13 +346,16 @@ printf '%s\n' "$palette_mode" >"$cache_dir/theme-mode"
 # Render the palette environment first so theme-hooks.d receive THEME_* vars.
 if ! run_targets env; then
   printf 'theme-sync: failed to render theme palette environment\n' >&2
+  exit 1
 fi
-if [ -f "$palette_env" ]; then
-  set -a
-  # shellcheck disable=SC1090
-  . "$palette_env"
-  set +a
+if [ ! -s "$palette_env" ]; then
+  printf 'theme-sync: required theme palette environment was not rendered: %s\n' "$palette_env" >&2
+  exit 1
 fi
+set -a
+# shellcheck disable=SC1090
+. "$palette_env"
+set +a
 
 # Optional per-app hooks for extra utilities (zathura, custom tools, etc.).
 if [ -d "$hooks_dir" ]; then
@@ -350,13 +368,21 @@ fi
 # Render every built-in target after hooks so richer generated files win.
 if ! run_targets all; then
   printf 'theme-sync: one or more theme targets could not be rendered\n' >&2
+  exit 1
 fi
+for required in "$palette_env" "$cache_dir/theme-colors-hyprland.lua" "$kitty_colors" "$nvim_colors" "$tmux_colors"; do
+  if [ ! -s "$required" ]; then
+    printf 'theme-sync: required theme target was not rendered: %s\n' "$required" >&2
+    exit 1
+  fi
+done
 
 # VS Code owns its generated extension; never rewrite user settings here.
 if [ -x "$vscode_gen" ]; then
   if ! "$vscode_gen" "$palette_json" --cache "$vscode_colors" \
     --extension-dir "$vscode_theme_dir"; then
     printf 'theme-sync: VS Code theme was not (fully) updated; see the messages above\n' >&2
+    exit 1
   fi
 else
   printf 'theme-sync: vscode-theme.py is missing or not executable; VS Code theme skipped\n' >&2

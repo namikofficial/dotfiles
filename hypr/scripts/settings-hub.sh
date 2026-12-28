@@ -3,6 +3,7 @@ set -euo pipefail
 
 SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
 ROOT_DIR="$(cd "$(dirname "$SCRIPT_PATH")/../.." && pwd)"
+ROFI="$ROOT_DIR/hypr/scripts/lib/rofi.sh"
 NOXCTL="${NOXCTL_BIN:-noxctl}"
 KEYCHECK="$ROOT_DIR/hypr/scripts/settings/keybind-check.sh"
 
@@ -37,7 +38,7 @@ if [[ "$mode" == "quick" ]]; then
   exit 0
 fi
 
-choice="$(menu_items | rofi -dmenu -i -p 'Settings Hub' -theme "$HOME/.config/rofi/actions.rasi" || true)"
+choice="$(menu_items | "$ROFI" -dmenu -i -p 'Settings Hub' -theme "$HOME/.config/rofi/actions.rasi" || true)"
 [[ -n "$choice" ]] || exit 0
 
 label="${choice%%|*}"

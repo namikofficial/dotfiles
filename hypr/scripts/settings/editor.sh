@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROFI="$SCRIPT_DIR/../lib/rofi.sh"
 NOXCTL="${NOXCTL_BIN:-noxctl}"
 
 prompt_value() {
   local title="$1" current="$2"
-  printf '%s\n' "$current" | rofi -dmenu -p "$title" -theme "$HOME/.config/rofi/actions.rasi" || true
+  printf '%s\n' "$current" | "$ROFI" -dmenu -p "$title" -theme "$HOME/.config/rofi/actions.rasi" || true
 }
 
 while true; do
   choice="$(
-    cat <<MENU | rofi -dmenu -i -p 'Settings Editor' -theme "$HOME/.config/rofi/actions.rasi" || true
+    cat <<MENU | "$ROFI" -dmenu -i -p 'Settings Editor' -theme "$HOME/.config/rofi/actions.rasi" || true
 Toggle Shell Sounds|toggle|shell.sound_enabled
 Toggle Reduced Motion|toggle|shell.reduced_motion
 Toggle Island|toggle|island.enabled

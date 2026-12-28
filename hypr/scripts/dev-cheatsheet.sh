@@ -11,6 +11,7 @@ config_dir="${DEV_CHEATSHEET_DIR:-$HOME/.config/dev-cheatsheet}"
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 default_dir="$(cd -- "$script_dir/.." && pwd)/dev-cheatsheet-defaults"
 theme_file="$HOME/.config/rofi/cheatsheet.rasi"
+ROFI="$script_dir/lib/rofi.sh"
 
 modes=(
   "all:All"
@@ -298,7 +299,7 @@ for pair in "${modes[@]}"; do
 done
 
 set +e
-rofi \
+"$ROFI" \
   -show "All" \
   -modi "$modi_arg" \
   -no-sort \

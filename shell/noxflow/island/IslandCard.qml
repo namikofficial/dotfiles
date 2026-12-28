@@ -139,15 +139,15 @@ Rectangle {
     Accessible.role: Accessible.Button
     Accessible.name: root.label + (root.pinned ? ", pinned. Activate to unpin" : ". Activate to pin")
 
-    // Spring morph: a controlled overshoot on width/radius makes the island
-    // feel elastic without overshooting its layout cell.
+    // Silky morph: OutQuint settles the island shape quickly without any
+    // overshoot, so width and radius never jitter against the layout cell.
     Behavior on width {
         enabled: !root.reducedMotion
-        NumberAnimation { duration: Theme.Tokens.islandExpandDuration; easing.type: Easing.OutBack; easing.overshoot: 0.65 }
+        NumberAnimation { duration: Theme.Tokens.islandExpandDuration; easing.type: Easing.OutQuint }
     }
     Behavior on radius {
         enabled: !root.reducedMotion
-        NumberAnimation { duration: Theme.Tokens.islandExpandDuration; easing.type: Easing.OutBack; easing.overshoot: 0.4 }
+        NumberAnimation { duration: Theme.Tokens.islandExpandDuration; easing.type: Easing.OutQuint }
     }
 
     Components.NoxLiquidGlass {

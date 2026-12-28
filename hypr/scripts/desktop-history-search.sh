@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROFI="$SCRIPT_DIR/lib/rofi.sh"
 mode="${1:-shell}"
 
 open_rofi() {
-  rofi -dmenu -i -p "$1" -theme "$HOME/.config/rofi/actions.rasi"
+  "$ROFI" -dmenu -i -p "$1" -theme "$HOME/.config/rofi/actions.rasi"
 }
 
 shell_search() {

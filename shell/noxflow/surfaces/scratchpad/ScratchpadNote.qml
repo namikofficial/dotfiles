@@ -7,6 +7,7 @@
 // workspace-local default — never a hardcoded home directory.
 
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
@@ -50,8 +51,13 @@ PanelWindow {
         : WlrKeyboardFocus.None
 
     property string noteText: ""
+    property bool ready: false
     property bool loading: false
     property bool dirty: false
+    property bool saving: false
+    property int editRevision: 0
+    property int loadRevision: 0
+    property int saveRevision: 0
     property string statusText: ""
     property string errorText: ""
     property double lastSavedAt: 0
@@ -64,20 +70,50 @@ PanelWindow {
         atomicWrites: true
         printErrors: false
         onLoaded: {
-            if (!root.dirty && !root.loading) {
-                root.loading = true;
-                root.noteText = noteFile.text();
-                noteInput.text = root.noteText;
-                root.loading = false;
+            root.loading = false;
+            // A late load that lands after the user has typed must never
+            // overwrite their edits: compare the edit revision captured when
+            // the load was requested, not just the dirty flag.
+            if (root.editRevision !== root.loadRevision || root.dirty) {
+                root.ready = true;
+                root.statusText = "Kept unsaved edits";
+                if (lifecycle.interactive)
+                    Qt.callLater(function() { noteInput.forceActiveFocus(); });
+                return;
             }
+            root.loading = true;
+            root.noteText = noteFile.text();
+            noteInput.text = root.noteText;
+            root.loading = false;
+            root.dirty = false;
+            root.statusText = "";
+            root.ready = true;
+            if (lifecycle.interactive)
+                Qt.callLater(function() { noteInput.forceActiveFocus(); });
+        }
+        onLoadFailed: function(error) {
+            root.loading = false;
+            root.ready = true;
+            root.errorText = "Could not read note (" + error + ")";
         }
         onSaved: {
-            root.dirty = false;
+            root.saving = false;
             root.lastSavedAt = Date.now();
-            root.statusText = "Saved · " + Qt.formatTime(new Date(), "HH:mm");
             root.errorText = "";
+            if (root.editRevision !== root.saveRevision) {
+                // The user typed while the write was in flight: keep the
+                // surface dirty and flush the newer text immediately.
+                root.dirty = true;
+                root.saveNow();
+                return;
+            }
+            root.dirty = false;
+            root.statusText = "Saved · " + Qt.formatTime(new Date(), "HH:mm");
         }
         onSaveFailed: function(error) {
+            root.saving = false;
+            root.dirty = true;
+            root.statusText = "";
             root.errorText = "Save failed (" + error + ")";
         }
     }
@@ -122,19 +158,28 @@ PanelWindow {
 
     function loadNote() {
         if (root.inboxPath === "") return;
+        // Never refresh from disk while the user still has unsaved edits.
+        if (root.dirty || root.saving) return;
         // Make sure the parent exists even when the path was supplied by env.
         root.ensureDir.run(["mkdir", "-p", root.inboxPath.substring(0, root.inboxPath.lastIndexOf("/")) || "."]);
-        noteFile.path = root.inboxPath;
-        root.dirty = false;
+        root.ready = false;
+        root.loading = true;
+        root.loadRevision = root.editRevision;
         root.errorText = "";
+        root.statusText = "Loading…";
+        if (noteFile.path !== root.inboxPath) noteFile.path = root.inboxPath;
+        else noteFile.reload();
     }
 
     property Components.Command ensureDir: Components.Command { label: "Ensure inbox directory" }
 
     function saveNow() {
         if (root.inboxPath === "") return;
+        if (!root.ready || root.saving) return;
         if (!root.dirty && noteFile.text() === root.noteText) return;
         root.statusText = "Saving…";
+        root.saving = true;
+        root.saveRevision = root.editRevision;
         noteFile.setText(root.noteText);
     }
 
@@ -149,8 +194,11 @@ PanelWindow {
         function onOpened() {
             root.errorText = "";
             if (root.inboxPath === "") root.discoverInbox();
-            else { noteFile.reload(); root.dirty = false; }
-            Qt.callLater(function() { noteInput.forceActiveFocus(); });
+            else if (!root.ready) { if (!root.loading) root.loadNote(); }
+            else if (root.dirty || root.saving) root.saveNow();
+            else root.loadNote();
+            if (root.ready)
+                Qt.callLater(function() { noteInput.forceActiveFocus(); });
         }
         function onClosing(reason) {
             root.saveTimer.stop();
@@ -238,9 +286,15 @@ PanelWindow {
                     }
                 }
                 Text {
-                    text: root.errorText !== "" ? root.errorText : (root.dirty ? "Unsaved" : root.statusText)
+                    text: root.errorText !== "" ? root.errorText
+                        : root.dirty ? "Unsaved"
+                        : root.saving ? "Saving…"
+                        : root.statusText !== "" ? root.statusText
+                        : (root.ready ? "" : "Loading…")
                     color: root.errorText !== "" ? Theme.Tokens.stateDanger
-                        : root.dirty ? Theme.Tokens.stateWarning : Theme.Tokens.stateSuccess
+                        : root.dirty ? Theme.Tokens.stateWarning
+                        : root.saving ? Theme.Tokens.textSecondary
+                        : Theme.Tokens.stateSuccess
                     font.family: Theme.Tokens.typographyFontFamily
                     font.pixelSize: Theme.Tokens.typographyLabelSmall
                 }
@@ -270,7 +324,7 @@ PanelWindow {
                 contentWidth: width
                 contentHeight: Math.max(noteInput.implicitHeight, height)
                 boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                ScrollBar.vertical: Components.NoxScrollBar { policy: ScrollBar.AsNeeded }
 
                 TextEdit {
                     id: noteInput
@@ -283,12 +337,14 @@ PanelWindow {
                     wrapMode: TextEdit.Wrap
                     selectByMouse: true
                     persistentSelection: true
+                    readOnly: !root.ready
                     focus: true
                     onTextChanged: {
-                        if (root.loading) return;
+                        if (root.loading || !root.ready) return;
                         if (root.noteText !== text) {
                             root.noteText = text;
                             root.dirty = true;
+                            root.editRevision += 1;
                             root.saveTimer.restart();
                         }
                     }

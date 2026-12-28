@@ -790,7 +790,7 @@ cmd_scratch() {
       command -v rofi >/dev/null 2>&1 || exit 1
       local choice
       choice="$(printf 'terminal\nnotes\nlogs\nai\ndb\n' | \
-        rofi -dmenu -p 'Scratchpad' -theme "${HOME}/.config/rofi/actions.rasi" 2>/dev/null || true)"
+        "$script_dir/lib/rofi.sh" -dmenu -p 'Scratchpad' -theme "${HOME}/.config/rofi/actions.rasi" 2>/dev/null || true)"
       [ -n "$choice" ] && _scratch_toggle "$choice" ;;
     list) printf 'terminal\nnotes\nlogs\nai\ndb\n' ;;
     status)

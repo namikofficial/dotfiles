@@ -235,9 +235,15 @@ QtObject {
         return changed;
     }
 
+    function focusedScreen() {
+        return typeof shellRoot !== "undefined" && shellRoot
+            && typeof shellRoot.focusedScreen === "function"
+            ? shellRoot.focusedScreen() : null;
+    }
+
     function surface(name) {
         var list = panels[name] || [];
-        var active = targetMonitor ? null : Quickshell.activeScreen;
+        var active = targetMonitor ? null : focusedScreen();
         for (var i = 0; i < list.length; i++) {
             var inst = list[i];
             if (isDestroyed(inst)) continue;
@@ -262,7 +268,8 @@ QtObject {
     }
 
     function open(name, monitorName, sourceRect, initialSection) {
-        targetMonitor = monitorName || (Quickshell.activeScreen ? Quickshell.activeScreen.name : "");
+        var focused = focusedScreen();
+        targetMonitor = monitorName || (focused ? focused.name : "");
         // Drop any destroyed entries left behind by a prior monitor disconnect.
         pruneDestroyed();
         var list = panels[name];

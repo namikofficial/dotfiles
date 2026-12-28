@@ -4,6 +4,8 @@ set -euo pipefail
 STATE_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/monitor-layout.json"
 RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 LAYOUT_SIG_FILE="$RUNTIME_DIR/noxflow/monitor-layout.sig"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROFI="$SCRIPT_DIR/lib/rofi.sh"
 ROFI_THEME="$HOME/.config/rofi/actions.rasi"
 INTERNAL_MONITOR="eDP-1"
 LOG_LIB="$HOME/.config/hypr/scripts/lib/log.sh"
@@ -403,7 +405,7 @@ show_menu() {
   current_external="$(resolve_external_name)"
 
   choice="$(
-    cat <<EOF | rofi -dmenu -i -p "Monitor Control" -theme "$ROFI_THEME" || true
+    cat <<EOF | "$ROFI" -dmenu -i -p "Monitor Control" -theme "$ROFI_THEME" || true
 Recover displays|recover
 External: ${current_external}|noop
 Mirror / duplicate external on laptop$([[ "$current_layout" == "mirror" ]] && printf ' (Current)')|layout:mirror

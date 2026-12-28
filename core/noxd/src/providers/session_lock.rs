@@ -289,12 +289,11 @@ fn media_playing(bus: &EventBus) -> bool {
 }
 
 fn read_state(connection: &Connection, media_playing: bool) -> io::Result<SessionLockState> {
-    let session = system::current_session_path(connection)
-        .map_err(|error| io::Error::other(error.to_string()))?;
+    let session = system::active_graphical_session(connection)?;
     let proxy = Proxy::new(
         connection,
         LOGIN1_SERVICE,
-        session.as_str(),
+        session.path.as_str(),
         LOGIN1_SESSION,
     )
     .map_err(|error| io::Error::other(error.to_string()))?;
@@ -302,22 +301,12 @@ fn read_state(connection: &Connection, media_playing: bool) -> io::Result<Sessio
     let active = proxy.get_property::<bool>("Active").unwrap_or(false);
     let idle_hint = proxy.get_property::<bool>("IdleHint").unwrap_or(false);
     let state = proxy.get_property::<String>("State").unwrap_or_default();
-    let session_id = session
-        .as_str()
-        .rsplit('/')
-        .next()
-        .unwrap_or("")
-        .trim_start_matches('_')
-        .to_owned();
-    let session_id = u32::from_str_radix(&session_id, 16)
-        .map(|id| id.to_string())
-        .unwrap_or(session_id);
     Ok(SessionLockState {
         locked,
         active,
         idle_hint,
         state,
-        session_id,
+        session_id: session.id,
         media_playing,
         inhibitor_active: false,
         inhibitor_error: None,

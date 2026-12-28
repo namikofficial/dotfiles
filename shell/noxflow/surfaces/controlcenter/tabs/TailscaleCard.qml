@@ -15,6 +15,8 @@ Rectangle {
 
     property bool available: false
     property bool running: false
+    property bool binaryChecked: false
+    property bool binaryPresent: false
     property string exitNode: ""
     property var exitNodes: []
     property string error: ""
@@ -24,12 +26,22 @@ Rectangle {
         return root.exitNodes.length > 0 ? root.exitNodes[0].id : "";
     }
 
+    function checkBinary() {
+        if (check.busy) return;
+        check.run(["sh", "-c", "command -v tailscale"]);
+    }
     function refresh() {
+        if (!root.binaryChecked) { root.checkBinary(); return; }
+        if (!root.binaryPresent) {
+            root.available = false;
+            root.error = "";
+            return;
+        }
         if (probe.busy) return;
         probe.run(["tailscale", "status", "--json"]);
     }
     function toggleExitNode() {
-        if (action.busy) return;
+        if (action.busy || !root.binaryPresent) return;
         if (root.exitNode !== "") {
             action.run(["tailscale", "set", "--exit-node="]);
         } else if (root.running) {
@@ -44,6 +56,23 @@ Rectangle {
         }
     }
 
+    Components.Command {
+        id: check
+        label: "Tailscale availability"
+        onExited: function(code) {
+            root.binaryChecked = true;
+            root.binaryPresent = code === 0;
+            if (root.binaryPresent) {
+                root.refresh();
+            } else {
+                root.available = false;
+                root.running = false;
+                root.exitNode = "";
+                root.exitNodes = [];
+                root.error = "";
+            }
+        }
+    }
     Components.Command {
         id: probe
         label: "Tailscale status"
@@ -92,7 +121,7 @@ Rectangle {
         repeat: false
         onTriggered: root.refresh()
     }
-    Component.onCompleted: Qt.callLater(root.refresh)
+    Component.onCompleted: Qt.callLater(root.checkBinary)
 
     ColumnLayout {
         id: content
@@ -121,7 +150,9 @@ Rectangle {
                     font.pixelSize: Theme.Tokens.typographyBodyMedium
                 }
                 Text {
-                    text: !root.available ? "Unavailable on this system"
+                    text: !root.available
+                        ? (root.binaryChecked && !root.binaryPresent
+                            ? "Not installed" : "Unavailable on this system")
                         : !root.running ? "Stopped"
                         : root.exitNode !== "" ? "Exit node active"
                         : "Connected · no exit node"
@@ -138,8 +169,10 @@ Rectangle {
                     : "Use exit node"
                 enabled: !action.busy && (root.available ? (root.running ? root.suggestedExitId !== "" : true) : true)
                 onClicked: {
-                    if (!root.available) root.refresh();
-                    else root.toggleExitNode();
+                    if (!root.available) {
+                        root.binaryChecked = false;
+                        root.checkBinary();
+                    } else root.toggleExitNode();
                 }
             }
         }

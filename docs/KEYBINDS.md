@@ -37,7 +37,7 @@ flowchart LR
 | `Super + V` | Execute command | `~/.config/hypr/scripts/cliphist-rofi.sh` |
 | `Super + W` | Execute command | `~/.local/bin/noxctl panel toggle wallpaper` |
 | `Super + X` | Execute command | `sh -lc 'if ! "~/.local/bin/noxctl" panel toggle power >/dev/null 2>&1; then exec "~/.config/hypr/scripts/power-menu.sh"; fi'` |
-| `Super + Shift + slash` | Execute command | `~/.local/bin/noxctl panel toggle atlas` |
+| `Super + Shift + slash` | Execute command | `sh -lc 'if ! "~/.local/bin/noxctl" panel toggle atlas-hud >/dev/null 2>&1; then exec "~/.local/bin/noxctl" panel toggle atlas; fi'` |
 | `Super + Shift + D` | Execute command | `hyprctl eval '_G.NOX_HYPR_DEMO()'` |
 | `Super + Shift + S` | Execute command | `~/.local/bin/noxctl panel toggle capture` |
 | `Super + ,` | Execute command | `~/.local/bin/noxctl panel toggle settings` |
@@ -86,9 +86,9 @@ flowchart LR
 | `Super + Shift + Q` | Close active window | `—` |
 | `Super + Shift + M` | Execute command | `~/.config/hypr/scripts/minimize-window.sh minimize` |
 | `Super + F` | Execute command | `~/.config/hypr/scripts/float-toggle-smart.sh` |
-| `Super + Shift + F` | Execute command | `sh -lc 'if ! "~/.local/bin/noxctl" panel toggle flow >/dev/null 2>&1; then hyprctl eval "_G.NOX_HYPR_FLOW()" >/dev/null 2>&1; fi'` |
-| `Super + Ctrl + Shift + F` | Toggle fullscreen/maximized | `mode=maximized` |
+| `Super + Shift + F` | Toggle fullscreen/maximized | `mode=maximized` |
 | `Super + Ctrl + F` | Toggle fullscreen/maximized | `mode=fullscreen` |
+| `Super + Ctrl + Shift + F` | Execute command | `~/.local/bin/noxctl panel toggle flow` |
 | `Super + Shift + P` | Execute command | `hyprctl eval '_G.NOX_HYPR_TOGGLE_PIP()'` |
 | `Super + Shift + U` | Toggle pseudo-tile | `—` |
 | `Super + Ctrl + C` | Center active window | `—` |
@@ -104,7 +104,7 @@ flowchart LR
 | `Super + Shift + G` | Execute command | `~/.config/hypr/scripts/layout-switcher.sh allfloat` |
 | `Super + Ctrl + G` | Execute command | `~/.config/hypr/scripts/layout-switcher.sh master` |
 | `Super + Ctrl + Shift + G` | Execute command | `~/.config/hypr/scripts/layout-switcher.sh dwindle` |
-| `Super + Ctrl + Alt + G` | Execute command | `hyprctl eval 'hl.config({ general = { layout = "scrolling" } })'` |
+| `Super + Ctrl + Alt + G` | Execute command | `~/.config/hypr/scripts/layout-switcher.sh scroll` |
 | `Super + Ctrl + Alt + Shift + G` | Execute command | `~/.config/hypr/scripts/layout-switcher.sh monocle` |
 | `Super + Alt + F` | Execute command | `~/.config/hypr/scripts/layout-switcher.sh allfloat` |
 | `Super + Ctrl + Alt + P` | Execute command | `~/.config/hypr/scripts/layout-switcher.sh allpseudo` |
@@ -191,20 +191,12 @@ flowchart LR
 | `Super + Shift + V` | Execute command | `~/.config/hypr/scripts/cliphist-toggle.sh` |
 | `Super + Ctrl + Shift + S` | Execute command | `~/.config/hypr/scripts/screenshot.sh full` |
 | `Super + Shift + T` | Execute command | `~/.config/hypr/scripts/ocr-capture.sh` |
-| `Super + Ctrl + Shift + C` | Execute command | `kage ai commit-msg` |
-| `Super + Shift + R` | Execute command | `kage ai review` |
-| `Super + Shift + E` | Execute command | `kage ai explain` |
+| `Super + Ctrl + Shift + C` | Execute command | `~/.config/hypr/scripts/kage ai commit-msg` |
+| `Super + Shift + R` | Execute command | `~/.config/hypr/scripts/kage ai review` |
+| `Super + Shift + E` | Execute command | `~/.config/hypr/scripts/kage ai explain` |
 | `Super + Ctrl + R` | Execute command | `~/.config/hypr/scripts/screen-record-toggle.sh` |
 | `Super + Ctrl + Shift + P` | Execute command | `hyprpicker -a` |
 | `Super + Shift + I` | Execute command | `~/.config/hypr/scripts/night-light-toggle.sh` |
-| `XF86Launch2` | Execute command | `~/.config/hypr/scripts/ai-helper.sh ask` |
-| `XF86Launch3` | Execute command | `~/.config/hypr/scripts/ai-helper.sh clip` |
-| `XF86Launch4` | Execute command | `~/.config/hypr/scripts/ai-helper.sh shell` |
-| `XF86Launch5` | Execute command | `~/.config/hypr/scripts/ai-helper.sh debug` |
-| `Super + Alt + 2` | Execute command | `~/.config/hypr/scripts/ai-helper.sh raw` |
-| `Super + Alt + 3` | Execute command | `~/.config/hypr/scripts/ai-helper.sh clip` |
-| `Super + Alt + 4` | Execute command | `~/.config/hypr/scripts/ai-helper.sh shell` |
-| `Super + Alt + 5` | Execute command | `~/.config/hypr/scripts/ai-helper.sh debug` |
 | `Super + mouse:272` | Drag active window (mouse) | `—` |
 | `Super + mouse:273` | Resize active window (mouse) | `window.resize` |
 | `XF86AudioRaiseVolume` | Execute command (locked,repeating) | `~/.config/hypr/scripts/volume-control.sh up` |
@@ -416,10 +408,10 @@ flowchart LR
 | `Prefix + Shift + j` | Resize pane down | `resize-pane -D 5` |
 | `Prefix + Shift + k` | Resize pane up | `resize-pane -U 5` |
 | `Prefix + Shift + l` | Resize pane right | `resize-pane -R 5` |
-| `Ctrl + h` | Mouse/wheel handling | `if-shell ps -o state= -o comm= -t '#{pane_tty}' \| grep -iqE '^[^TXZ ]+ +([^ ]*/)?g?(view\|n?vim?x?)(diff)?$' send-keys C-h select-pane -L` |
-| `Ctrl + j` | Mouse/wheel handling | `if-shell ps -o state= -o comm= -t '#{pane_tty}' \| grep -iqE '^[^TXZ ]+ +([^ ]*/)?g?(view\|n?vim?x?)(diff)?$' send-keys C-j select-pane -D` |
-| `Ctrl + k` | Mouse/wheel handling | `if-shell ps -o state= -o comm= -t '#{pane_tty}' \| grep -iqE '^[^TXZ ]+ +([^ ]*/)?g?(view\|n?vim?x?)(diff)?$' send-keys C-k select-pane -U` |
-| `Ctrl + l` | Mouse/wheel handling | `if-shell ps -o state= -o comm= -t '#{pane_tty}' \| grep -iqE '^[^TXZ ]+ +([^ ]*/)?g?(view\|n?vim?x?)(diff)?$' send-keys C-l select-pane -R` |
+| `Ctrl + h` | Mouse/wheel handling | `if-shell -F #{==:#{@pane-is-vim},1} send-keys C-h select-pane -L` |
+| `Ctrl + j` | Mouse/wheel handling | `if-shell -F #{==:#{@pane-is-vim},1} send-keys C-j select-pane -D` |
+| `Ctrl + k` | Mouse/wheel handling | `if-shell -F #{==:#{@pane-is-vim},1} send-keys C-k select-pane -U` |
+| `Ctrl + l` | Mouse/wheel handling | `if-shell -F #{==:#{@pane-is-vim},1} send-keys C-l select-pane -R` |
 | `Prefix + r` | Reload tmux config | `source-file ~/.tmux.conf ; display-message  NoxFlow tmux reloaded` |
 | `Prefix + Ctrl + l` | Refresh client | `refresh-client` |
 | `Prefix + Space` | Next layout | `next-layout` |
@@ -428,6 +420,8 @@ flowchart LR
 | `Prefix + Shift + x` | Kill window (confirm) | `confirm-before -p Kill window? (y/n) kill-window` |
 | `Prefix + q` | Show pane numbers | `display-panes` |
 | `Prefix + Tab` | Next window | `next-window` |
+| `Alt + h` | Previous window | `previous-window` |
+| `Alt + l` | Next window | `next-window` |
 | `Prefix + t` | Scratch terminal popup | `display-popup -E -w 82% -h 82% -d #{pane_current_path} zsh -l` |
 | `Prefix + g` | Lazygit popup | `display-popup -E -w 92% -h 92% -d #{pane_current_path} command -v lazygit >/dev/null && exec lazygit \|\| { printf '\\n  lazygit is not installed.\\n'; printf '  Install: sudo pacman -S lazygit\\n'; read -r; }` |
 | `Prefix + p` | Project cockpit popup | `display-popup -E -w 94% -h 88% -d #{pane_current_path} ~/.local/bin/tmux-project-cockpit '#{pane_current_path}'` |
@@ -438,14 +432,14 @@ flowchart LR
 | `Mouse wheel up` | Mouse/wheel handling | `if -F #{mouse_any_flag} send-keys -M if -Ft= '#{pane_in_mode}' 'send-keys -M' 'copy-mode -e'` |
 | `copy-mode-vi + v` | Begin selection | `send-keys -X begin-selection` |
 | `copy-mode-vi + Ctrl + v` | Toggle rectangle selection | `send-keys -X rectangle-toggle` |
-| `copy-mode-vi + y` | send-keys -X copy-selection-and-cancel | `send-keys -X copy-selection-and-cancel` |
-| `copy-mode-vi + Enter` | send-keys -X copy-selection-and-cancel | `send-keys -X copy-selection-and-cancel` |
-| `copy-mode-vi + MouseDragEnd1Pane` | send-keys -X copy-selection-and-cancel | `send-keys -X copy-selection-and-cancel` |
+| `copy-mode-vi + y` | Copy selection to clipboard | `send-keys -X copy-pipe-and-cancel #{@copy_command}` |
+| `copy-mode-vi + Enter` | Copy selection to clipboard | `send-keys -X copy-pipe-and-cancel #{@copy_command}` |
+| `copy-mode-vi + MouseDragEnd1Pane` | Copy selection to clipboard | `send-keys -X copy-pipe-and-cancel #{@copy_command}` |
 | `copy-mode-vi + DoubleClick1Pane` | Select word | `send-keys -X select-word` |
 | `copy-mode-vi + TripleClick1Pane` | Select line | `send-keys -X select-line` |
-| `copy-mode + y` | send-keys -X copy-selection-and-cancel | `send-keys -X copy-selection-and-cancel` |
-| `copy-mode + Enter` | send-keys -X copy-selection-and-cancel | `send-keys -X copy-selection-and-cancel` |
-| `copy-mode + MouseDragEnd1Pane` | send-keys -X copy-selection-and-cancel | `send-keys -X copy-selection-and-cancel` |
+| `copy-mode + y` | Copy selection to clipboard | `send-keys -X copy-pipe-and-cancel #{@copy_command}` |
+| `copy-mode + Enter` | Copy selection to clipboard | `send-keys -X copy-pipe-and-cancel #{@copy_command}` |
+| `copy-mode + MouseDragEnd1Pane` | Copy selection to clipboard | `send-keys -X copy-pipe-and-cancel #{@copy_command}` |
 | `copy-mode-vi + Mouse wheel up` | Scroll up | `send-keys -X scroll-up` |
 | `copy-mode-vi + Mouse wheel down` | Scroll down | `send-keys -X scroll-down` |
 | `copy-mode + Mouse wheel up` | Scroll up | `send-keys -X scroll-up` |

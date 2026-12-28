@@ -137,7 +137,7 @@ Item {
         : visualExpanded ? Theme.Tokens.scaled(76)
         : Theme.Tokens.scaled(Theme.Tokens.islandIdleHeight)
 
-    Behavior on implicitHeight { enabled: !root.reducedMotion; NumberAnimation { duration: Theme.Tokens.islandExpandDuration; easing.type: Easing.OutCubic } }
+    Behavior on implicitHeight { enabled: !root.reducedMotion; NumberAnimation { duration: Theme.Tokens.islandExpandDuration; easing.type: Easing.OutQuint } }
 
     focus: launcherVisible || islandPinned || root.engagement.critical.active
         || root.engagement.osd.active || root.calendarExpanded || root.hoverEngaged

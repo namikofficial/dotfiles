@@ -31,8 +31,10 @@ QtObject {
 
     function monitorName(screen) { return screen && screen.name ? String(screen.name) : ""; }
     function focusedMonitor() {
-        return Quickshell.activeScreen && Quickshell.activeScreen.name
-            ? String(Quickshell.activeScreen.name) : (root.targetMonitor || Object.keys(root.hosts)[0] || "");
+        var focused = typeof shellRoot !== "undefined" && shellRoot
+            && typeof shellRoot.focusedScreen === "function" ? shellRoot.focusedScreen() : null;
+        return focused && focused.name
+            ? String(focused.name) : (root.targetMonitor || Object.keys(root.hosts)[0] || "");
     }
     function registerHost(screen, host) {
         var name = monitorName(screen);

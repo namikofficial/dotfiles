@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROFI="$SCRIPT_DIR/lib/rofi.sh"
+
 choice="$(
-  cat <<'EOF' | rofi -dmenu -i -no-show-icons -p 'Notes' -theme "$HOME/.config/rofi/actions.rasi"
+  cat <<'EOF' | "$ROFI" -dmenu -i -no-show-icons -p 'Notes' -theme "$HOME/.config/rofi/actions.rasi"
 open notes
 create note from clipboard
 EOF

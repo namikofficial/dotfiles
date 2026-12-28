@@ -438,8 +438,14 @@ link_path "$REPO_DIR/setup/mcp-profile.sh" "$HOME/.local/bin/mcp-profile"
 link_path "$REPO_DIR/setup/resource-report.sh" "$HOME/.local/bin/resource-report"
 link_path "$REPO_DIR/hypr/scripts/chatgpt-launcher.sh" "$HOME/.local/bin/chatgpt-launcher.sh"
 link_path "$REPO_DIR/setup/client-backup.sh" "$HOME/.local/bin/client-backup"
-link_path "$REPO_DIR/setup/weekly-health-check.sh" "$HOME/.local/bin/weekly-health-check"
-link_path "$REPO_DIR/configs/opencode/chrome-devtools-mcp.sh" "$HOME/.local/bin/chrome-devtools-mcp"
+# Optional helper scripts are linked only when their tracked source is present
+# in this checkout, so a sparse checkout does not abort the whole bootstrap.
+if [ -f "$REPO_DIR/setup/weekly-health-check.sh" ]; then
+  link_path "$REPO_DIR/setup/weekly-health-check.sh" "$HOME/.local/bin/weekly-health-check"
+fi
+if [ -f "$REPO_DIR/configs/opencode/chrome-devtools-mcp.sh" ]; then
+  link_path "$REPO_DIR/configs/opencode/chrome-devtools-mcp.sh" "$HOME/.local/bin/chrome-devtools-mcp"
+fi
 link_path "$REPO_DIR/setup/workstationctl" "$HOME/.local/bin/workstationctl"
 # noxflow-shell.service starts this launcher. The bootstrap links the unit,
 # so it has to link the launcher too.

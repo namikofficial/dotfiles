@@ -6,6 +6,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/lib/common.sh"
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/quick-actions.sh"
+ROFI="$SCRIPT_DIR/lib/rofi.sh"
 
 state_dir="$(noxflow_state_dir)"
 pid_file="$state_dir/rofi-actions.pid"
@@ -56,7 +57,7 @@ render_menu() {
 
 set +e
 choice_index="$(
-  render_menu | rofi -dmenu -i \
+  render_menu | "$ROFI" -dmenu -i \
     -no-show-icons \
     -p 'Quick Actions' \
     -mesg 'Ctrl+1..0 quick-launch rows 1-10' \

@@ -104,8 +104,8 @@ Item {
             border.color: Theme.Tokens.tonalPrimary
             border.width: 1
         }
-        Behavior on x { enabled: !Theme.Tokens.reducedMotion; NumberAnimation { duration: Theme.Tokens.motionSurface; easing.type: Easing.OutCubic } }
-        Behavior on width { enabled: !Theme.Tokens.reducedMotion; NumberAnimation { duration: Theme.Tokens.motionSurface; easing.type: Easing.OutCubic } }
+        Behavior on x { enabled: !Theme.Tokens.reducedMotion; NumberAnimation { duration: Theme.Tokens.motionSurface; easing.type: Easing.OutQuint } }
+        Behavior on width { enabled: !Theme.Tokens.reducedMotion; NumberAnimation { duration: Theme.Tokens.motionSurface; easing.type: Easing.OutQuint } }
     }
 
     Flickable {

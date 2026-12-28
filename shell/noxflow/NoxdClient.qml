@@ -60,6 +60,16 @@ QtObject {
     readonly property int requestTimeoutMs: 2000
     readonly property int coalesceDebounceMs: 80
     readonly property int maxCoalesceSlots: 32
+    // Unit variants in core/noxflow-ipc/src/lib.rs::Action serialize as bare
+    // JSON strings ("lock"), while struct variants are objects
+    // ({"media_seek": {...}}). Sending {"lock": {}} makes serde reject the
+    // whole RunAction request.
+    readonly property var unitActions: [
+        "lock", "suspend", "reboot", "power_off", "refresh_providers",
+        "network_disconnect_wifi", "network_refresh",
+        "media_play", "media_pause", "media_play_pause",
+        "media_previous", "media_next"
+    ]
 
     // ── Timer: sweep expired requests ──
     property Timer timeoutTimer: Timer {
@@ -158,10 +168,31 @@ QtObject {
     }
 
     /// Send an action to the daemon. Returns true if accepted (queued or sent immediately).
-    /// For backward compatibility: callers that ignore the return value are fine.
-    function runAction(action) {
+    /// Accepts either an externally-tagged object ({ audio_toggle_mute: {...} })
+    /// or a bare action name ("lock") for unit variants. Optional callbacks run
+    /// when the daemon accepts or rejects the action; callers that ignore them
+    /// keep the original fire-and-forget behavior.
+    function runAction(action, callback, errorCallback) {
+        if (typeof action === "string") {
+            if (action === "") return false;
+            return enqueueAction(action, undefined, callback, errorCallback);
+        }
         if (!Protocol.isObject(action)) return false;
-        return enqueueAction(action);
+        var actionKey = Object.keys(action)[0];
+        if (!actionKey) return false;
+        return enqueueAction(actionKey, action[actionKey], callback, errorCallback);
+    }
+
+    function actionParts(action) {
+        if (typeof action === "string") return { key: action, params: undefined };
+        if (!Protocol.isObject(action)) return null;
+        var keys = Object.keys(action);
+        if (keys.length === 0) return null;
+        return { key: keys[0], params: action[keys[0]] };
+    }
+
+    function isUnitAction(actionKey) {
+        return root.unitActions.indexOf(String(actionKey)) >= 0;
     }
 
     /// Write a setting value. Returns true if queued.
@@ -261,7 +292,7 @@ QtObject {
     function sendRequest(method, params, callback, errorCallback) {
         if (!socket.connected) {
             // Try fallback before failing
-            if (tryFallback(method, params, callback, errorCallback)) return null;
+            if (tryFallback(method, params, callback, errorCallback)) return "fallback";
             var errCb = errorCallback || defaultErrorCallback;
             errCb("disconnected", "daemon not connected");
             return null;
@@ -351,8 +382,10 @@ QtObject {
         // Never retry actions whose outcome depends on a human or device
         // handshake. Replaying one after a socket reconnect can create a
         // second pairing prompt or answer an already-expired agent request.
-        if (method === "run_action" && metadata && metadata.params && metadata.params.action) {
-            var actionKey = Object.keys(metadata.params.action)[0];
+        if (method === "run_action" && metadata && metadata.params
+                && metadata.params.action !== undefined) {
+            var parts = root.actionParts(metadata.params.action);
+            var actionKey = parts ? parts.key : "";
             if (actionKey === "reboot" || actionKey === "power_off"
                 || actionKey === "suspend" || actionKey === "lock"
                 || actionKey === "bluetooth_pair"
@@ -399,16 +432,18 @@ QtObject {
     }
 
     // ── Action coalescing (Step 4) ──
-    function enqueueAction(action) {
-        var actionKey = Object.keys(action)[0];
-        var actionParams = action[actionKey];
-
+    function enqueueAction(actionKey, actionParams, callback, errorCallback) {
         // Determine coalesce group
         var group = coalesceGroup(actionKey, actionParams);
 
         if (group) {
             // Coalescable: store latest value, schedule flush
-            coalesceSlots[group] = { actionKey: actionKey, params: actionParams };
+            coalesceSlots[group] = {
+                actionKey: actionKey,
+                params: actionParams,
+                callback: callback,
+                errorCallback: errorCallback
+            };
             if (!coalesceTimer.running) {
                 coalesceTimer.interval = coalesceDebounceMs;
                 coalesceTimer.start();
@@ -417,7 +452,7 @@ QtObject {
         }
 
         // Non-coalescable: send immediately
-        return doSendAction(actionKey, actionParams);
+        return doSendAction(actionKey, actionParams, callback, errorCallback);
     }
 
     function flushCoalesced() {
@@ -426,7 +461,7 @@ QtObject {
         var keys = Object.keys(slots);
         for (var i = 0; i < keys.length; i++) {
             var slot = slots[keys[i]];
-            doSendAction(slot.actionKey, slot.params);
+            doSendAction(slot.actionKey, slot.params, slot.callback, slot.errorCallback);
         }
     }
 
@@ -442,17 +477,24 @@ QtObject {
         return null; // not coalesced
     }
 
-    function doSendAction(actionKey, params) {
-        var actionPayload = {};
-        actionPayload[actionKey] = params || {};
-        return sendRequest("run_action", { action: actionPayload });
+    function doSendAction(actionKey, params, callback, errorCallback) {
+        var actionPayload;
+        if (root.isUnitAction(actionKey)) {
+            actionPayload = actionKey;
+        } else {
+            actionPayload = {};
+            actionPayload[actionKey] = params || {};
+        }
+        return sendRequest("run_action", { action: actionPayload }, callback, errorCallback);
     }
 
     // ── Fallback system (Step 7) ──
     function tryFallback(method, params, callback, errorCallback) {
-        if (method !== "run_action" || !params || !params.action) return false;
-        var actionKey = Object.keys(params.action)[0];
-        var actionParams = params.action[actionKey];
+        if (method !== "run_action" || !params || params.action === undefined) return false;
+        var parts = root.actionParts(params.action);
+        if (!parts) return false;
+        var actionKey = parts.key;
+        var actionParams = parts.params;
 
         var fallback = Fallbacks.get(actionKey);
         if (!fallback) return false;
