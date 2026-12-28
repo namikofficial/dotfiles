@@ -53,7 +53,10 @@ Item {
         || root.screen.name === Quickshell.screens[0].name
     readonly property bool fullscreenActive: !!(root.hyprland && root.hyprland.data
         && root.hyprland.data.fullscreen === true)
-    readonly property bool minimalMode: State.ShellMode.flowActive || root.fullscreenActive
+    // Maximized windows (Hyprland fullscreen mode 1) still display the bar,
+    // so never hide the right-side pills just because a window is maximized.
+    // Only explicit Flow State enables minimalMode.
+    readonly property bool minimalMode: State.ShellMode.flowActive
     readonly property string barLayout: State.ShellMode.barLayout
     readonly property string activeSpecialName: {
         var ws = root.hyprland ? root.hyprland.activeWorkspace : null;
