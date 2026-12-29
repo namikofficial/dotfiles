@@ -18,6 +18,7 @@ FocusScope {
     property bool passwordVisible: false
     property bool hasError: false
     property bool showClearButton: false
+    property bool escapeClosesParent: false
     property int maxLength: 0
     signal accepted()
     signal navigateUp()
@@ -158,5 +159,8 @@ FocusScope {
     // accepted for that two-step behaviour to exist: an unaccepted key press
     // propagates to the ancestor FocusScope, which would close the panel (and
     // make this line a no-op) in a single keystroke.
-    Keys.onEscapePressed: { root.focus = false; event.accepted = true; }
+    Keys.onEscapePressed: function(event) {
+        event.accepted = !root.escapeClosesParent;
+        if (event.accepted) root.focus = false;
+    }
 }

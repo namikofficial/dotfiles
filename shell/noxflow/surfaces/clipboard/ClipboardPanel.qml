@@ -39,7 +39,9 @@ Item {
     readonly property string pinsPath: stateDir + "/clipboard-pins.json"
 
     property var pins: []
-    property bool pendingPaste: false
+    property string copyKind: ""
+    property bool closeOnCopy: false
+    property bool confirmClear: false
     property string statusText: ""
     property string errorText: ""
     property string pendingSnippetText: ""
@@ -101,28 +103,21 @@ Item {
             clipModel.refresh();
             root.errorText = "";
             root.statusText = "";
-            root.pendingPaste = false;
+            root.closeOnCopy = false;
+            root.confirmClear = false;
             list.currentIndex = root.displayEntries.length > 0 ? 0 : -1;
             if (pinsFile.path === "") ensureStateDir.run(["mkdir", "-p", root.stateDir]);
             else pinsFile.reload();
             Qt.callLater(function() { list.forceActiveFocus(); });
         }
-        function onClosed() {
-            root.pendingPaste = false;
-        }
     }
 
-    // Shared backend copy completion: runs paste only when requested.
+    // Backend copy completion belongs to the request that started it; stale
+    // completions are ignored rather than paired with a newer paste intent.
     Connections {
         target: clipModel.copyCommand
         function onExited(code) {
-            if (code === 0) {
-                root.flashStatus("Copied");
-                if (root.pendingPaste) root.pasteNow();
-            } else {
-                root.errorText = clipModel.copyCommand.failureText();
-            }
-            root.pendingPaste = false;
+            root.finishCopyRequest("backend", code);
         }
     }
 
@@ -130,31 +125,31 @@ Item {
         label: "Copy clipboard snippet"
         stdinEnabled: true
         onExited: function(code) {
-            if (code !== 0) {
-                root.errorText = root.textCopyProcess.failureText();
-                root.pendingPaste = false;
-                return;
-            }
-            root.flashStatus("Copied");
-            if (root.pendingPaste) root.pasteNow();
-            root.pendingPaste = false;
+            root.finishCopyRequest("snippet", code);
         }
     }
 
-    // Instant paste through wtype (preferred) or ydotool.
-    property Components.Command pasteProcess: Components.Command {
-        label: "Paste clipboard item"
-        onExited: function(code) {
-            if (code === 127) root.flashStatus("Copied · install wtype or ydotool to auto-paste");
-        }
+    function copyBusy() {
+        return root.clipModel.copyCommand.running || root.textCopyProcess.running;
     }
 
-    function pasteNow() {
-        if (pasteProcess.running) return;
-        pasteProcess.run(["sh", "-c",
-            'if command -v wtype >/dev/null 2>&1; then exec wtype -M ctrl -k v -m ctrl; '
-            + 'elif command -v ydotool >/dev/null 2>&1; then exec ydotool key 29:1 47:1 47:0 29:0; '
-            + 'else exit 127; fi']);
+    function reportBusy() {
+        root.flashStatus(root.copyBusy() ? "Copy in progress" : "Copy unavailable");
+        return false;
+    }
+
+    function finishCopyRequest(kind, code) {
+        if (root.copyKind !== kind) return;
+        root.copyKind = "";
+        var shouldClose = root.closeOnCopy;
+        root.closeOnCopy = false;
+        if (code !== 0) {
+            if (kind === "backend") root.errorText = root.clipModel.copyCommand.failureText();
+            else root.errorText = root.textCopyProcess.failureText();
+            return;
+        }
+        if (shouldClose) lifecycle.requestClose("copy");
+        else root.flashStatus("Copied");
     }
 
     function flashStatus(message) {
@@ -162,30 +157,39 @@ Item {
         statusClearTimer.restart();
     }
 
-    function copyEntry(entry) {
-        if (!entry || !entry.id) return;
-        clipModel.copyEntry(entry.id);
+    function copyEntry(entry, closeAfterCopy) {
+        if (!entry || !entry.id) return false;
+        if (root.textCopyProcess.running) return root.reportBusy();
+        if (!clipModel.copyEntry(entry.id)) return root.reportBusy();
+        root.copyKind = "backend";
+        root.closeOnCopy = closeAfterCopy;
+        return true;
     }
 
-    function copySnippet(entry) {
-        if (!entry || !entry.text || textCopyProcess.running) return;
-        pendingSnippetText = String(entry.text);
-        textCopyProcess.stdinEnabled = true;
-        textCopyProcess.run(["wl-copy"]);
+    function copySnippet(entry, closeAfterCopy) {
+        if (!entry || !entry.text || root.copyBusy()) return root.reportBusy();
+        root.pendingSnippetText = String(entry.text);
+        root.textCopyProcess.stdinEnabled = true;
+        if (!root.textCopyProcess.run(["wl-copy"])) return root.reportBusy();
+        root.copyKind = "snippet";
+        root.closeOnCopy = closeAfterCopy;
         Qt.callLater(function() {
             if (root.textCopyProcess.running && root.textCopyProcess.stdinEnabled) {
                 root.textCopyProcess.process.write(root.pendingSnippetText);
                 root.textCopyProcess.stdinEnabled = false;
             }
         });
+        return true;
     }
 
-    function activateEntry(entry, paste) {
+    function activateEntry(entry, closeAfterCopy) {
         if (!entry) return;
         errorText = "";
-        pendingPaste = !!paste;
-        if (entry.pinnedSnippet) copySnippet(entry);
-        else copyEntry(entry);
+        if (entry.pinnedSnippet) {
+            copySnippet(entry, closeAfterCopy);
+            return;
+        }
+        root.copyEntry(entry, closeAfterCopy);
     }
 
     function isPinnedText(text) {
@@ -274,9 +278,18 @@ Item {
                         font.family: Theme.Tokens.typographyFontFamily
                         font.pixelSize: Theme.Tokens.typographyLabelSmall
                     }
-                    Components.TextButton { text: "Clear"; accessibleName: "Clear clipboard history"
+                    Components.TextButton { text: root.confirmClear ? "Confirm clear" : "Clear"
+                        accessibleName: root.confirmClear ? "Confirm clearing clipboard history" : "Clear clipboard history"
                         visible: clipModel.count > 0
-                        onClicked: clipModel.clearAll() }
+                        onClicked: {
+                            if (!root.confirmClear) root.confirmClear = true;
+                            else if (clipModel.clearAll()) root.confirmClear = false;
+                        } }
+                    Components.TextButton {
+                        text: "Cancel"
+                        visible: root.confirmClear
+                        onClicked: root.confirmClear = false
+                    }
                     Components.IconButton { iconText: "\uF00D"; accessibleName: "Close clipboard"; onClicked: lifecycle.requestClose("closeButton") }
                 }
 
@@ -293,7 +306,7 @@ Item {
                     }
                     Item { Layout.fillWidth: true }
                     Text {
-                        text: "Enter paste · Space copy · P pin · Esc close"
+                        text: "Enter copy and close · Space copy · P pin · Esc close"
                         color: Theme.Tokens.textMuted
                         font.family: Theme.Tokens.iconFont
                         font.pixelSize: Theme.Tokens.typographyLabelSmall
@@ -452,7 +465,7 @@ Item {
                         }
                     }
 
-                    // Keyboard: Enter copies and pastes; Space copies only;
+                    // Keyboard: Enter copies and closes; Space copies only;
                     // P toggles the pinned snippet.
                     Keys.onReturnPressed: {
                         if (list.currentIndex >= 0 && list.currentIndex < root.displayEntries.length)

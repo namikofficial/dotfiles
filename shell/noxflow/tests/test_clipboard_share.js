@@ -15,8 +15,9 @@ function testClipboardCopyContract() {
     if (!model.includes('"author-clipboard-ctl", "history", "--json"')) throw new Error("ClipboardModel must read Author Clipboard history");
     if (!model.includes('"author-clipboard-ctl", "copy", String(id)')) throw new Error("ClipboardModel must copy by backend item ID");
     if (!model.includes("contentType") || !model.includes("mimeType")) throw new Error("ClipboardModel must preserve image and MIME metadata");
-    const copyEntryMatch = panel.match(/function copyEntry\(entry\)[\s\S]*?\{[\s\S]*?\}/);
+    const copyEntryMatch = panel.match(/function copyEntry\(entry, closeAfterCopy\)\s*\{[\s\S]*?\n    \}/);
     if (!copyEntryMatch || !copyEntryMatch[0].includes("clipModel.copyEntry(entry.id)")) throw new Error("ClipboardPanel must delegate copy to Author Clipboard");
+    if (/wtype|ydotool/.test(panel)) throw new Error("ClipboardPanel must not paste into an unconfirmed focus target");
     console.log("  Author Clipboard integration checks passed");
 }
 
