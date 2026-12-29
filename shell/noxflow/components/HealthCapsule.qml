@@ -27,17 +27,46 @@ FocusScope {
     signal openSystem()
 
     // CPU temperature only renders when the parser flagged it as available
-    // and as positive. When unavailable, the em dash (—) is honest.
+    // and as positive. SystemModel reads it from the CPU package sensor
+    // (coretemp/k10temp, or the x86_pkg_temp fallback). When unavailable, the
+    // em dash (—) is honest.
     readonly property real temperature: (ready && systemModel.cpuTempAvailable && systemModel.cpuTemp > 0)
         ? Number(systemModel.cpuTemp) : 0
     readonly property color temperatureColor: !ready || temperature <= 0 ? Theme.Tokens.textSecondary
         : temperature >= 85 ? Theme.Tokens.stateDanger
         : temperature >= 75 ? Theme.Tokens.stateWarning
-        : temperature >= 60 ? Theme.Tokens.tonalPrimary
         : Theme.Tokens.textSecondary
+    readonly property string thermalState: temperature <= 0 ? ""
+        : temperature >= 85 ? "critical"
+        : temperature >= 75 ? "warning" : ""
     readonly property string memoryLabel: ready ? (Number(systemModel.memUsed || 0) / 1048576).toFixed(1) + "G" : "—"
     readonly property string cpuLabel: ready ? Math.round(systemModel.cpuUsage) + "%" : "—"
-    readonly property string temperatureLabel: temperature > 0 ? Math.round(temperature) + "°" : "—"
+    readonly property string temperatureLabel: temperature > 0 ? Math.round(temperature) + "°C" : "—"
+    readonly property string sourceLabel: {
+        var src = systemModel && systemModel.dataSource ? String(systemModel.dataSource) : "proc";
+        return src === "proc" ? "/proc and /sys"
+            : src === "proc+nvidia" ? "/proc and NVIDIA"
+            : src === "proc+integrated" ? "/proc and integrated GPU"
+            : "system telemetry";
+    }
+    readonly property string tooltipText: {
+        if (!systemModel) return "System health unavailable";
+        if (freshness === "pending") return "System health waiting for telemetry · click for details";
+        if (freshness === "unavailable")
+            return "System health unavailable" + (systemModel.lastError ? ": " + systemModel.lastError : "");
+        var parts = ["System health " + freshnessLabel,
+            "CPU " + cpuLabel,
+            "memory " + memoryLabel];
+        if (temperature > 0) {
+            parts.push("CPU package sensor " + Math.round(temperature) + "°C"
+                + (thermalState !== "" ? " (" + thermalState + " temperature)" : ""));
+        } else {
+            parts.push("CPU temperature unavailable");
+        }
+        parts.push(sourceLabel);
+        if (freshness === "stale") parts.push("data " + ageSeconds + "s old");
+        return parts.join(" · ") + " · click for details";
+    }
 
     implicitWidth: Theme.Tokens.scaled(Theme.Tokens.heightChip)
     implicitHeight: Theme.Tokens.scaled(Theme.Tokens.heightChip)
@@ -47,27 +76,29 @@ FocusScope {
         if (!systemModel) return "System health unavailable";
         if (freshness === "pending") return "System health not yet ready";
         if (freshness === "unavailable") return "System health unavailable: " + (systemModel.lastError || "no data");
-        var src = systemModel.dataSource || "proc";
         var cpu = "CPU " + Math.round(systemModel.cpuUsage) + " percent";
         var mem = "memory " + memoryLabel;
-        var therm = systemModel.cpuTempAvailable
-            ? ", temperature " + Math.round(systemModel.cpuTemp) + " degrees"
-            : ", temperature unavailable";
-        var source = src === "proc" ? "from /proc and /sys"
-            : src === "proc+nvidia" ? "from /proc and NVIDIA"
-            : src === "proc+integrated" ? "from /proc and integrated GPU"
-            : "from system";
+        var therm = temperature > 0
+            ? ", CPU package sensor " + Math.round(temperature) + " degrees Celsius"
+                + (thermalState !== "" ? ", " + thermalState + " temperature" : "")
+            : ", CPU temperature unavailable";
         var stale = freshness === "stale" ? ", data is " + ageSeconds + " seconds old" : "";
-        return "System health " + freshnessLabel + ": " + cpu + ", " + mem + therm + ", " + source + stale;
+        return "System health " + freshnessLabel + ": " + cpu + ", " + mem + therm
+            + ", from " + sourceLabel + stale;
     }
 
     Rectangle { anchors.fill: parent; radius: Theme.Tokens.radiusMd; color: root.hovered ? Theme.Tokens.surfaceSurfaceHighest : "transparent"; border.color: root.activeFocus ? Theme.Tokens.outlineFocus : "transparent"; border.width: root.activeFocus ? 2 : 0 }
     RowLayout {
         id: values; anchors.centerIn: parent; spacing: Theme.Tokens.scaled(6)
-        Text { text: "\uF2DB"; color: Theme.Tokens.textSecondary; font.family: Theme.Tokens.iconFont; font.pixelSize: Theme.Tokens.iconXs }
+        Text { text: "\uF2DB"; color: root.temperatureColor; font.family: Theme.Tokens.iconFont; font.pixelSize: Theme.Tokens.iconXs }
     }
     HoverHandler { onHoveredChanged: root.ho = hovered }
     TapHandler { onTapped: root.openSystem() }
     Keys.onReturnPressed: root.openSystem()
     Keys.onSpacePressed: root.openSystem()
+
+    Tooltip {
+        target: root
+        text: root.tooltipText
+    }
 }

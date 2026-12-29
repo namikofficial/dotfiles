@@ -22,6 +22,23 @@ FocusScope {
         : batteryPercent >= 60 ? "\uF241"
         : batteryPercent >= 35 ? "\uF242"
         : batteryPercent >= 15 ? "\uF243" : "\uF244"
+    readonly property string audioLabel: !root.audio ? "Audio unavailable"
+        : root.audio.outputMuted ? "Volume muted"
+        : "Volume " + root.audio.outputVolumePercent + " percent"
+    readonly property string audioTooltip: {
+        var parts = [root.audioLabel];
+        if (root.audio && root.audio.outputName) parts.push(String(root.audio.outputName));
+        parts.push("click to mute, scroll to adjust");
+        return parts.join(" · ");
+    }
+    readonly property string batteryLabel: root.batteryReady
+        ? "Battery " + root.batteryPercent + " percent"
+            + (root.charging ? ", charging"
+                : root.battery.chargingState === "fully-charged" || root.battery.chargingState === "full"
+                    ? ", fully charged" : "")
+            + (root.battery && root.battery.critical ? ", critical" : "")
+        : "Battery unavailable"
+    readonly property string batteryTooltip: root.batteryLabel + " · click for power settings"
     implicitWidth: Math.max(Theme.Tokens.scaled(Theme.Tokens.heightChip), values.implicitWidth + Theme.Tokens.scaled(24))
     implicitHeight: Theme.Tokens.scaled(Theme.Tokens.heightChip)
     Rectangle {
@@ -36,10 +53,11 @@ FocusScope {
         FocusScope {
             id: audioAction
             activeFocusOnTab: true
+            readonly property bool hovered: audioHover.hovered
             implicitWidth: audioValues.implicitWidth + Theme.Tokens.scaled(8)
             implicitHeight: Theme.Tokens.scaled(Theme.Tokens.heightChip)
             Accessible.role: Accessible.Button
-            Accessible.name: "Audio " + (root.audio.outputMuted ? "muted" : root.audio.outputVolumePercent + " percent")
+            Accessible.name: root.audioLabel
             Rectangle {
                 anchors.fill: parent
                 radius: Theme.Tokens.radiusSm
@@ -61,16 +79,18 @@ FocusScope {
             WheelHandler { onWheel: function(event) { root.adjustVolume(event.angleDelta.y > 0 ? 5 : -5); event.accepted = true; } }
             Keys.onReturnPressed: root.toggleMute()
             Keys.onSpacePressed: root.toggleMute()
+            Tooltip { target: audioAction; text: root.audioTooltip }
         }
         Rectangle { visible: root.batteryReady; width: 1; height: Theme.Tokens.scaled(14); color: Theme.Tokens.outlineSubtle }
         FocusScope {
             id: powerAction
             visible: root.batteryReady
             activeFocusOnTab: visible
+            readonly property bool hovered: powerHover.hovered
             implicitWidth: powerValues.implicitWidth + Theme.Tokens.scaled(8)
             implicitHeight: Theme.Tokens.scaled(Theme.Tokens.heightChip)
             Accessible.role: Accessible.Button
-            Accessible.name: root.batteryReady ? "Battery " + Math.round(root.battery.percentage) + " percent. Open power settings" : "Power unavailable"
+            Accessible.name: root.batteryLabel + ". Open power settings"
             Rectangle {
                 anchors.fill: parent
                 radius: Theme.Tokens.radiusSm
@@ -92,6 +112,7 @@ FocusScope {
             TapHandler { id: powerTap; onTapped: root.openPower() }
             Keys.onReturnPressed: root.openPower()
             Keys.onSpacePressed: root.openPower()
+            Tooltip { target: powerAction; text: root.batteryTooltip }
         }
     }
     HoverHandler { onHoveredChanged: root.ho = hovered }

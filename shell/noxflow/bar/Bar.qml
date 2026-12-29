@@ -441,6 +441,7 @@ Item {
                     id: contextPill
                     battery: root.battery
                     systemModel: root.systemModel
+                    railMode: true
                     suppressed: root.minimalMode
                     Layout.alignment: Qt.AlignVCenter
                     onOpenBattery: root.toggleQuickSettings(contextPill, "battery")
@@ -545,14 +546,22 @@ Item {
                     radius: Theme.Tokens.scaled(4)
                     color: Theme.Tokens.stateWarning
                     Layout.alignment: Qt.AlignVCenter
+                    readonly property bool hovered: providerHealthHover.hovered
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: "AI provider degraded"
                     onXChanged: morph.requestRegistration()
                     onWidthChanged: morph.requestRegistration()
                     onVisibleChanged: morph.requestRegistration()
                     HoverHandler {
+                        id: providerHealthHover
                         // Always forward both edges: forwarding only `true`
                         // left the island's source-hover map stuck set after
                         // the pointer left the dot.
                         onHoveredChanged: root.islandHover("provider-health", hovered, providerHealthDot)
+                    }
+                    Components.Tooltip {
+                        target: providerHealthDot
+                        text: "One or more AI providers are degraded"
                     }
                 }
             }

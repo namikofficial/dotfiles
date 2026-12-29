@@ -18,6 +18,7 @@ FocusScope {
     property var systemModel: null
     property bool hovered: false
     property bool suppressed: false
+    property bool railMode: false
     signal openBattery()
 
     readonly property bool batteryReady: !!battery && battery.present
@@ -33,7 +34,9 @@ FocusScope {
         && (systemModel.status === "live" || systemModel.status === "stale")
     readonly property real cpuTemp: telemetryReady && systemModel.cpuTempAvailable
         && systemModel.cpuTemp > 0 ? Number(systemModel.cpuTemp) : 0
-    readonly property bool dgpuAwake: telemetryReady && systemModel.gpuAvailable
+    readonly property bool telemetryStale: telemetryReady && systemModel.status === "stale"
+    readonly property bool gpuKnown: telemetryReady && !!systemModel.gpuAvailable
+    readonly property bool dgpuAwake: gpuKnown
         && systemModel.gpuSource === "nvidia"
         && ((Number(systemModel.gpuPower) || 0) > 0 || (Number(systemModel.gpuUsage) || 0) > 0)
     readonly property color tempColor: cpuTemp >= 85 ? Theme.Tokens.stateDanger
@@ -42,14 +45,24 @@ FocusScope {
     readonly property bool lowBattery: batteryReady
         && Number(battery.percentage) < 25
     readonly property bool thermalWarning: cpuTemp >= 75
-    readonly property string tooltipText: {
+    readonly property string tempLabel: cpuTemp > 0 ? Math.round(cpuTemp) + "°C" : ""
+    readonly property string thermalState: cpuTemp >= 85 ? "critical"
+        : cpuTemp >= 75 ? "warning" : ""
+    readonly property string statusText: {
         var parts = [];
-        if (batteryReady) parts.push("Battery " + Math.round(battery.percentage) + "%"
+        if (batteryReady) parts.push("Battery " + batteryPercent + "%"
             + (charging ? " (charging)" : ""));
-        if (cpuTemp > 0) parts.push("CPU " + Math.round(cpuTemp) + "°C");
-        parts.push(dgpuAwake ? "dGPU awake" : "dGPU asleep");
-        return parts.join(" · ") + " · click for power";
+        if (cpuTemp > 0) {
+            parts.push("CPU package temperature " + Math.round(cpuTemp) + "°C"
+                + (thermalState !== "" ? ", " + thermalState + " temperature" : "")
+                + (telemetryStale ? " (stale)" : ""));
+        } else if (telemetryReady) {
+            parts.push("CPU temperature unavailable");
+        }
+        if (gpuKnown) parts.push(dgpuAwake ? "dGPU awake" : "dGPU asleep");
+        return parts.length > 0 ? parts.join(" · ") : "Power and thermals unavailable";
     }
+    readonly property string tooltipText: statusText + " · click for power"
     readonly property bool showBattery: lowBattery
     readonly property bool showThermal: thermalWarning
     readonly property bool showDgpu: dgpuAwake
@@ -61,12 +74,14 @@ FocusScope {
     Layout.alignment: Qt.AlignVCenter
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
-    Accessible.name: tooltipText
+    Accessible.name: statusText + ". Open power settings"
 
     Rectangle {
         anchors.fill: parent
-        radius: Theme.Tokens.radiusPill
-        color: root.hovered ? Theme.Tokens.glass(Theme.Tokens.surfaceSurfaceHighest, 0.78)
+        radius: root.railMode ? Theme.Tokens.radiusSm : Theme.Tokens.radiusPill
+        color: root.railMode
+            ? (root.hovered ? Theme.Tokens.surfaceSurface2 : "transparent")
+            : root.hovered ? Theme.Tokens.glass(Theme.Tokens.surfaceSurfaceHighest, 0.78)
             : Theme.Tokens.glass(Theme.Tokens.surfaceSurfaceContainerHigh, 0.62)
         border.color: root.activeFocus ? Theme.Tokens.outlineFocus : "transparent"
         border.width: root.activeFocus ? 2 : 0
@@ -112,7 +127,7 @@ FocusScope {
         }
         Text {
             visible: root.showThermal
-            text: root.showThermal ? Math.round(root.cpuTemp) + "°" : ""
+            text: root.showThermal ? root.tempLabel : ""
             color: root.tempColor
             font.family: Theme.Tokens.typographyFontFamily
             font.pixelSize: Theme.Tokens.typographyLabelSmall

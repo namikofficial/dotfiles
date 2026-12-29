@@ -16,6 +16,22 @@ FocusScope {
     readonly property bool vpnActive: network && network.vpn && network.vpn.length > 0
     readonly property string shortSsid: network ? String(network.connectedSsid || "") : ""
     readonly property bool online: network && (network.connectivity === "full" || network.connectivity === "limited")
+    readonly property string networkLabel: {
+        if (!root.network) return "Network unavailable";
+        var state = String(root.network.displayState || "");
+        if (state === "") state = root.online ? "Connected to " + (root.shortSsid || "network") : "Network offline";
+        return state + (root.vpnActive ? " · VPN active" : "");
+    }
+    readonly property string networkTooltip: root.networkLabel + " · click for network settings"
+    readonly property string bluetoothLabel: {
+        if (!root.bluetooth) return "Bluetooth unavailable";
+        var state = String(root.bluetooth.displayState || "");
+        if (state !== "") return state;
+        if (root.connectedDevices.length > 0)
+            return "Bluetooth connected to " + String(root.connectedDevices[0].name || root.connectedDevices.length + " devices");
+        return "Bluetooth";
+    }
+    readonly property string bluetoothTooltip: root.bluetoothLabel + " · click for Bluetooth settings"
     implicitWidth: Math.max(Theme.Tokens.scaled(Theme.Tokens.heightChip), values.implicitWidth + Theme.Tokens.scaled(root.railMode ? 8 : 24))
     implicitHeight: Theme.Tokens.scaled(Theme.Tokens.heightChip)
     Rectangle {
@@ -30,10 +46,11 @@ FocusScope {
         FocusScope {
             id: networkAction
             activeFocusOnTab: true
+            readonly property bool hovered: networkHover.hovered
             implicitWidth: networkValues.implicitWidth + Theme.Tokens.scaled(8)
             implicitHeight: Theme.Tokens.scaled(Theme.Tokens.heightChip)
             Accessible.role: Accessible.Button
-            Accessible.name: root.online ? "Connected to " + (root.network.connectedSsid || "network") : "Network offline"
+            Accessible.name: root.networkLabel
             Rectangle {
                 anchors.fill: parent
                 radius: Theme.Tokens.radiusSm
@@ -54,17 +71,17 @@ FocusScope {
             TapHandler { id: networkTap; onTapped: root.openNetwork() }
             Keys.onReturnPressed: root.openNetwork()
             Keys.onSpacePressed: root.openNetwork()
+            Tooltip { target: networkAction; text: root.networkTooltip }
         }
         Rectangle { width: 1; height: Theme.Tokens.scaled(14); color: Theme.Tokens.outlineSubtle }
         FocusScope {
             id: bluetoothAction
             activeFocusOnTab: true
+            readonly property bool hovered: bluetoothHover.hovered
             implicitWidth: bluetoothValues.implicitWidth + Theme.Tokens.scaled(8)
             implicitHeight: Theme.Tokens.scaled(Theme.Tokens.heightChip)
             Accessible.role: Accessible.Button
-            Accessible.name: root.connectedDevices.length > 0
-                ? "Bluetooth connected to " + String(root.connectedDevices[0].name || root.connectedDevices.length + " devices")
-                : "Open Bluetooth"
+            Accessible.name: root.bluetoothLabel
             Rectangle {
                 anchors.fill: parent
                 radius: Theme.Tokens.radiusSm
@@ -85,6 +102,7 @@ FocusScope {
             TapHandler { id: bluetoothTap; onTapped: root.openBluetooth() }
             Keys.onReturnPressed: root.openBluetooth()
             Keys.onSpacePressed: root.openBluetooth()
+            Tooltip { target: bluetoothAction; text: root.bluetoothTooltip }
         }
     }
     HoverHandler { onHoveredChanged: root.ho = hovered }
