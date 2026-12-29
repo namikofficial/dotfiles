@@ -336,7 +336,11 @@ Item {
     }
     function parseWeatherCache() {
         try {
-            var data = JSON.parse(weatherCache.text() || "{}");
+            var payload = JSON.parse(weatherCache.text() || "{}");
+            // WeatherModel wraps the wttr.in payload with fetchedAt; accept a
+            // bare payload too for older caches.
+            var data = payload && payload.data && typeof payload.fetchedAt === "number"
+                ? payload.data : payload;
             var current = data.current_condition && data.current_condition[0];
             if (!current) return;
             root.localWeatherTemp = Math.round(Number(current.temp_C) || 0) + "°";

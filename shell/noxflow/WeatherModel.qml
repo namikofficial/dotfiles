@@ -48,6 +48,29 @@ QtObject {
     // Keep weather data cached for at least 30 minutes between network fetches.
     readonly property int fetchInterval: 1800000
     property double lastFetchMs: 0
+    // Timestamp of the last successful fetch/parse (persisted in the cache as
+    // fetchedAt). Unlike status, this survives a failed refresh so the UI can
+    // report how old the displayed conditions are instead of hiding them.
+    property double lastSuccessMs: 0
+    readonly property bool hasLastSuccess: lastSuccessMs > 0
+    readonly property int staleAfterMs: fetchInterval * 2
+    property bool stale: false
+    property int freshnessTick: 0
+    readonly property string freshness: !hasLastSuccess
+        ? "unavailable" : stale ? "stale" : "live"
+    readonly property string lastSuccessLabel: {
+        freshnessTick;
+        if (!hasLastSuccess) return "";
+        var age = Math.max(0, Date.now() - lastSuccessMs);
+        if (age < 60000) return "Updated just now";
+        if (age < 3600000) return "Updated " + Math.floor(age / 60000) + "m ago";
+        if (age < 86400000) return "Updated " + Math.floor(age / 3600000) + "h ago";
+        return "Updated " + Math.floor(age / 86400000) + "d ago";
+    }
+    function updateFreshness() {
+        freshnessTick++;
+        stale = hasLastSuccess && (Date.now() - lastSuccessMs) > staleAfterMs;
+    }
     // Exponential backoff. The delay used to be a flat 60 s forever, so a
     // machine with no network retried once a minute for the entire session and
     // wrote one journal line each time — the model was the loudest thing in the
@@ -81,16 +104,21 @@ QtObject {
                 root.status = "error";
                 root.retryAttempt = Math.min(root.retryAttempt + 1, 20);
                 root.reportFailure(root.lastError);
+                root.updateFreshness();
                 scheduleRetry();
                 return;
             }
             try {
                 var json = JSON.parse(root.fetchProcess.output);
                 root.parseWeather(json);
+                if (root.lastError !== "") throw new Error(root.lastError);
                 root.status = "available";
+                var attempts = root.retryAttempt;
                 root.retryAttempt = 0;
-                root.reportRecovery();
+                root.reportRecovery(attempts);
                 root.lastFetchMs = Date.now();
+                root.lastSuccessMs = root.lastFetchMs;
+                root.updateFreshness();
                 // Cache with its fetch timestamp so a restart cannot refetch
                 // before the 30-minute cache window has elapsed.
                 try {
@@ -105,6 +133,7 @@ QtObject {
                 root.status = "error";
                 root.retryAttempt = Math.min(root.retryAttempt + 1, 20);
                 root.reportFailure(root.lastError);
+                root.updateFreshness();
                 scheduleRetry();
             }
         }
@@ -137,10 +166,21 @@ QtObject {
         if (root.retryAttempt <= 1) console.warn("weather:", message);
     }
 
-    function reportRecovery() {
+    function reportRecovery(attempts) {
         if (!root.degraded) return;
         root.degraded = false;
-        console.log("weather: recovered after " + root.retryAttempt + " failed attempt(s)");
+        // One line per recovery transition, so a flapping link cannot turn
+        // into a repeating status message.
+        console.log("weather: recovered after " + (attempts || 0) + " failed attempt(s)");
+    }
+
+    // Age the last-success label even when no fetch is pending.
+    property Timer freshnessTimer: Timer {
+        interval: 60000
+        repeat: true
+        running: true
+        triggeredOnStart: true
+        onTriggered: root.updateFreshness()
     }
 
     property FileView cacheFile: FileView {
@@ -158,11 +198,14 @@ QtObject {
                 var fetchedAt = payload && typeof payload.fetchedAt === "number"
                     ? payload.fetchedAt : 0;
                 root.parseWeather(json);
+                if (root.lastError !== "") throw new Error(root.lastError);
                 // Cache loaded successfully means we have data
                 if (root.status !== "available") {
                     root.status = "available";
                 }
                 root.lastFetchMs = fetchedAt > 0 ? fetchedAt : Date.now();
+                root.lastSuccessMs = fetchedAt > 0 ? fetchedAt : Date.now();
+                root.updateFreshness();
                 var elapsed = Math.max(0, Date.now() - root.lastFetchMs);
                 if (elapsed >= root.fetchInterval) {
                     root.scheduleFetch(0);
@@ -226,6 +269,7 @@ QtObject {
             lastError = "No weather data";
             return;
         }
+        lastError = "";
 
         var current = json.current_condition[0];
         location = json.nearest_area && json.nearest_area[0]

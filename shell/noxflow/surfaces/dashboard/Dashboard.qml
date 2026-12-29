@@ -675,6 +675,14 @@ PanelWindow {
                             color: Theme.Tokens.textSecondary
                             font.pixelSize: Theme.Tokens.typographyLabelMedium
                         }
+                        Text {
+                            visible: weatherModel.lastSuccessLabel !== ""
+                            text: (weatherModel.status === "error" || weatherModel.stale
+                                ? "Stale · " : "") + weatherModel.lastSuccessLabel
+                            color: weatherModel.status === "error" || weatherModel.stale
+                                ? Theme.Tokens.stateWarning : Theme.Tokens.textMuted
+                            font.pixelSize: Theme.Tokens.typographyLabelSmall
+                        }
                     }
                 }
 

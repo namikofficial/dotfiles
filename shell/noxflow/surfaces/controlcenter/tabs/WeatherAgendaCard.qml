@@ -27,6 +27,33 @@ Rectangle {
     property real weatherHigh: 0
     property real weatherLow: 0
     property bool weatherLoaded: false
+    property double weatherUpdatedMs: 0
+    property int freshnessTick: 0
+    readonly property int staleAfterMs: 3600000
+    readonly property bool weatherStale: {
+        freshnessTick;
+        return weatherLoaded && weatherUpdatedMs > 0
+            && (Date.now() - weatherUpdatedMs) > staleAfterMs;
+    }
+    readonly property string weatherStatusText: {
+        freshnessTick;
+        // The primary line already says "Weather unavailable"; only annotate
+        // loaded conditions with their freshness.
+        if (!weatherLoaded || weatherUpdatedMs <= 0) return "";
+        var age = Math.max(0, Date.now() - weatherUpdatedMs);
+        var relative = age < 60000 ? "just now"
+            : age < 3600000 ? Math.floor(age / 60000) + "m ago"
+            : age < 86400000 ? Math.floor(age / 3600000) + "h ago"
+            : Math.floor(age / 86400000) + "d ago";
+        return (weatherStale ? "Stale \u00b7 updated " : "Updated ") + relative;
+    }
+    property Timer freshnessTimer: Timer {
+        interval: 60000
+        repeat: true
+        running: true
+        triggeredOnStart: true
+        onTriggered: root.freshnessTick++
+    }
     property var events: []
 
     readonly property string todayKey: {
@@ -50,7 +77,13 @@ Rectangle {
         printErrors: false
         onLoaded: {
             try {
-                var data = JSON.parse(weatherFile.text() || "{}");
+                var payload = JSON.parse(weatherFile.text() || "{}");
+                // WeatherModel wraps the wttr.in payload with a fetch time;
+                // accept a bare payload too for older caches.
+                var data = payload && payload.data && typeof payload.fetchedAt === "number"
+                    ? payload.data : payload;
+                root.weatherUpdatedMs = payload && typeof payload.fetchedAt === "number"
+                    ? payload.fetchedAt : 0;
                 var current = data.current_condition && data.current_condition[0]
                     ? data.current_condition[0] : null;
                 var area = data.nearest_area && data.nearest_area[0]
@@ -68,8 +101,10 @@ Rectangle {
                     root.weatherHigh = Number(day.maxtempC) || 0;
                     root.weatherLow = Number(day.mintempC) || 0;
                 }
+                root.freshnessTick++;
             } catch (error) {
                 root.weatherLoaded = false;
+                root.weatherUpdatedMs = 0;
             }
         }
         onLoadFailed: function(error) { root.weatherLoaded = false; }
@@ -126,6 +161,13 @@ Rectangle {
                                root.weatherHigh > 0 ? Math.round(root.weatherHigh) + "° / " + Math.round(root.weatherLow) + "°" : ""]
                             .filter(function(s) { return s !== ""; }).join(" · ")
                         color: Theme.Tokens.textMuted
+                        font.family: Theme.Tokens.typographyFontFamily
+                        font.pixelSize: Theme.Tokens.typographyLabelSmall
+                    }
+                    Text {
+                        visible: root.weatherStatusText !== ""
+                        text: root.weatherStatusText
+                        color: root.weatherStale ? Theme.Tokens.stateWarning : Theme.Tokens.textMuted
                         font.family: Theme.Tokens.typographyFontFamily
                         font.pixelSize: Theme.Tokens.typographyLabelSmall
                     }
