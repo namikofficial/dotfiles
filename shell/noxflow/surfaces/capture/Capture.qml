@@ -158,6 +158,16 @@ PanelWindow {
         return "/tmp/" + prefix + "-" + Date.now() + "-" + Math.floor(Math.random() * 1000000) + ".png";
     }
 
+    function uniqueFileStamp() {
+        return new Date().toISOString().replace(/[:T]/g, "-").replace(/\..*$/, "")
+            + "-" + Math.floor(Math.random() * 1000000);
+    }
+
+    function screenshotsDir() {
+        var base = Quickshell.env("XDG_PICTURES_DIR") || (Quickshell.env("HOME") + "/Pictures");
+        return base + "/Screenshots";
+    }
+
     function selectionSizeLabel() {
         if (root.selW <= 0 || root.selH <= 0) return "";
         return Math.round(root.selW) + " × " + Math.round(root.selH);
@@ -305,8 +315,10 @@ PanelWindow {
         root.showPreview = false;
         root.previewError = "";
         root.captureWithoutOverlay(function() {
-            root.playSound("shutter");
-            root.regionGrimProcess.run(["grim", "-g", region, root.captureFile]);
+            if (!root.regionGrimProcess.run(["grim", "-g", region, root.captureFile])) {
+                root.captureHidden = false;
+                root.previewError = "Could not start grim";
+            }
         });
     }
 
@@ -361,17 +373,17 @@ PanelWindow {
 
     function saveCapture() {
         if (root.captureFile === "" || root.previewBusy) return;
-        var base = Quickshell.env("XDG_PICTURES_DIR") || (Quickshell.env("HOME") + "/Pictures");
-        var ts = new Date().toISOString().replace(/[:T]/g, "-").replace(/\..*$/, "");
-        var dest = base + "/Screenshots/Screenshot-" + ts + ".png";
+        var dest = root.screenshotsDir() + "/Screenshot-" + root.uniqueFileStamp() + ".png";
         root.previewBusy = true;
         if (!root.saveFileProcess.run(["install", "-D", "-m", "0644", root.captureFile, dest])) {
             root.previewBusy = false;
             root.previewError = "Save already in progress";
             return;
         }
+        root.lastSavedPath = dest;
         root.previewNotice = "Saving…";
     }
+    property string lastSavedPath: ""
     property Components.Command saveFileProcess: Components.Command {
         label: "Save screenshot"
         onExited: function(code) {
@@ -380,11 +392,10 @@ PanelWindow {
                 root.previewError = root.saveFileProcess.failureText();
                 return;
             }
-            var dir = Quickshell.env("XDG_PICTURES_DIR") || (Quickshell.env("HOME") + "/Pictures");
-            root.previewNotice = "Saved to ~/Pictures/Screenshots";
+            root.previewNotice = "Saved to " + root.lastSavedPath;
             root.previewError = "";
             root.notifyProcess.run(["notify-send", "Screenshot saved",
-                dir + "/Screenshots", "-t", "3000"]);
+                root.screenshotsDir(), "-t", "3000"]);
         }
     }
 
@@ -394,10 +405,8 @@ PanelWindow {
             root.previewError = Config.Apps.unavailableReason("satty");
             return;
         }
-        var base = Quickshell.env("XDG_PICTURES_DIR") || (Quickshell.env("HOME") + "/Pictures");
-        var ts = new Date().toISOString().replace(/[:T]/g, "-").replace(/\..*$/, "");
         root.annotationInputFile = root.captureFile;
-        root.annotationOutputFile = base + "/Screenshots/Annotated-" + ts + ".png";
+        root.annotationOutputFile = root.screenshotsDir() + "/Annotated-" + root.uniqueFileStamp() + ".png";
         root.captureWithoutOverlay(function() {
             root.annotationCommand.run(["satty",
                 "--filename", root.annotationInputFile,
@@ -1270,21 +1279,20 @@ PanelWindow {
     }
 
     function performAction(action) {
-        root.captureWithoutOverlay(function() { root.playSound("shutter"); root.executeAction(action) })
+        root.captureWithoutOverlay(function() { root.executeAction(action) })
     }
 
     function executeAction(action) {
         var region = root.globalRegion();
-        var ts = new Date().toISOString().replace(/[:T]/g, "-").replace(/\..*$/, "")
-            + "-" + Math.floor(Math.random() * 1000000);
+        var ts = root.uniqueFileStamp();
         switch (action) {
         case "copy":
             copyToClipboard.run(["bash", "-o", "pipefail", "-c",
                 "grim -g \"" + region + "\" - | wl-copy"]);
             break;
         case "save": {
-            var base = Quickshell.env("XDG_PICTURES_DIR") || (Quickshell.env("HOME") + "/Pictures");
-            var file = base + "/Screenshots/" + ts + ".png";
+            var base = root.screenshotsDir();
+            var file = base + "/" + ts + ".png";
             saveScreenshot.runShell(
                 "mkdir -p \"$(dirname '" + file.replace(/'/g, "'\\''") + "')\""
                 + " && grim -g \"" + region + "\" \"" + file + "\""
@@ -1293,11 +1301,10 @@ PanelWindow {
             break;
         }
         case "annotate": {
-            var base2 = Quickshell.env("XDG_PICTURES_DIR") || (Quickshell.env("HOME") + "/Pictures");
             annotationInputFile = "/tmp/nox-capture-annotation-" + ts + ".png";
-            annotationOutputFile = base2 + "/Screenshots/Annotated-" + ts + ".png";
+            annotationOutputFile = root.screenshotsDir() + "/Annotated-" + ts + ".png";
             annotationCommand.runShell(
-                "mkdir -p " + root.shellQuote(base2 + "/Screenshots")
+                "mkdir -p " + root.shellQuote(root.screenshotsDir())
                 + " && grim -g " + root.shellQuote(region) + " " + root.shellQuote(annotationInputFile)
                 + " && satty --filename " + root.shellQuote(annotationInputFile)
                 + " --output-filename " + root.shellQuote(annotationOutputFile));
@@ -1315,7 +1322,11 @@ PanelWindow {
         onExited: function(code) {
             root.completeCapture(code === 0);
             if (code !== 0) root.showCopyFailure(root.copyToClipboard);
-            else { root.showCopySuccess(); lifecycle.requestClose("copyDone"); }
+            else {
+                root.playSound("shutter");
+                root.showCopySuccess();
+                lifecycle.requestClose("copyDone");
+            }
         }
     }
     property Components.Command saveScreenshot: Components.Command {
@@ -1324,7 +1335,10 @@ PanelWindow {
             root.completeCapture(code === 0);
             if (code !== 0) root.notifyProcess.run(["notify-send", "Save failed",
                 root.saveScreenshot.failureText(), "-u", "critical"]);
-            else lifecycle.requestClose("saveDone");
+            else {
+                root.playSound("shutter");
+                lifecycle.requestClose("saveDone");
+            }
         }
     }
     property Components.Command textCopyProcess: Components.Command {
@@ -1535,8 +1549,7 @@ PanelWindow {
     }
 
     function fullScreenSave() {
-        var base = Quickshell.env("XDG_PICTURES_DIR") || (Quickshell.env("HOME") + "/Pictures")
-        var file = base + "/Screenshots/" + new Date().toISOString().replace(/[:T]/g, "-").replace(/\..*$/, "") + ".png"
+        var file = root.screenshotsDir() + "/" + root.uniqueFileStamp() + ".png"
         root.captureWithoutOverlay(function() { root.fullScreenCaptureRequested(file) })
     }
 
