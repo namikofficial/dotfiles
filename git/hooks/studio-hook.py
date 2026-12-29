@@ -156,11 +156,6 @@ def main():
     skip = os.environ.get("NOX_SKIP_HOOKS") == "1"
     if name == "pre-push":
         refs = sys.stdin.buffer.read()
-        if os.environ.get("ALLOW_MAIN_PUSH") != "1" and any(
-            len(fields := line.split()) == 4 and fields[2] == b"refs/heads/main"
-            for line in refs.splitlines()
-        ):
-            raise ValueError("push to main requires ALLOW_MAIN_PUSH=1")
         if not skip and any((root / file).is_file() for file in ("justfile", "Justfile", ".justfile")):
             if not shutil.which("just"):
                 raise ValueError("just is required for the studio pre-push check")

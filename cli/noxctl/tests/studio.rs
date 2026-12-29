@@ -171,6 +171,13 @@ fn studio_hook_lifecycle_blocks_staged_risks_and_leaves_state_clean() {
         .status
         .success());
 
+    let remote = fixture.home().join("remote.git");
+    ok(fixture
+        .command("git")
+        .args(["init", "-q", "--bare", remote.to_str().unwrap()])
+        .output()
+        .unwrap());
+    ok(fixture.git(&product, &["remote", "add", "origin", remote.to_str().unwrap()]));
     let mut push = fixture
         .command(hooks.join("pre-push").to_str().unwrap())
         .current_dir(&product)
@@ -185,9 +192,8 @@ fn studio_hook_lifecycle_blocks_staged_risks_and_leaves_state_clean() {
         .unwrap()
         .write_all(b"refs/heads/dev abc refs/heads/main def\n")
         .unwrap();
-    let blocked = push.wait_with_output().unwrap();
-    assert!(!blocked.status.success());
-    assert!(String::from_utf8_lossy(&blocked.stderr).contains("ALLOW_MAIN_PUSH"));
+    let pushed = push.wait_with_output().unwrap();
+    assert!(pushed.status.success());
 
     ok(fixture.noxctl(&["studio", "state-sync"]));
     ok(fixture.noxctl(&["studio", "state-sync", "--check"]));
