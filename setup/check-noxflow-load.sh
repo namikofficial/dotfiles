@@ -47,10 +47,78 @@ if grep -q 'Failed to load configuration' <<<"$out" || ! grep -q 'Configuration 
 fi
 
 # A daemon restart can briefly disconnect an otherwise healthy shell.
+health_failed=0
 violations="$(grep -E 'WARN' <<<"$out" | grep -Ev 'QLocalSocket::PeerClosedError|noxd socket disconnected' || true)"
 if [[ -n "$violations" ]]; then
   echo "FAIL: the running shell reported warnings:" >&2
   head -20 <<<"$violations" >&2
+  health_failed=1
+fi
+
+report_fail() {
+  printf 'FAIL     %s\n' "$1" >&2
+  health_failed=1
+}
+
+# Query the active shell because an earlier subscription in its journal is
+# insufficient evidence after a later disconnect.
+shell_path="${XDG_CONFIG_HOME:-$HOME/.config}/noxflow/shell/shell.qml"
+subscription="$(timeout 3 quickshell ipc -p "$shell_path" call noxctl daemonConnectionState 2>/dev/null || true)"
+if [[ "$subscription" == "subscribed" ]]; then
+  printf 'OK       noxd subscription: subscribed\n'
+else
+  report_fail "noxd subscription: ${subscription:-could not query current shell}"
+fi
+
+noxd_state="$(systemctl --user is-active noxd.service 2>/dev/null || true)"
+if [[ "$noxd_state" == "active" ]]; then
+  printf 'OK       noxd service: active\n'
+else
+  report_fail "noxd service: ${noxd_state:-unknown}"
+fi
+
+# hypridle is started by the optional session startup script, not a unit.
+hypridle_bin="$(command -v hypridle || true)"
+if [[ -z "$hypridle_bin" ]]; then
+  printf 'OPTIONAL idle locker: hypridle not installed\n'
+elif pgrep -u "$(id -u)" -x hypridle >/dev/null 2>&1; then
+  printf 'OK       idle locker: hypridle running (%s)\n' "$hypridle_bin"
+else
+  printf 'WARN     idle locker: hypridle installed but not running (%s)\n' "$hypridle_bin"
+fi
+
+# Required portals must be active; optional portals are reported distinctly and
+# never fail the shell load check.
+probe_portal() {
+  local unit="$1" required="$2" load_state active_state
+  load_state="$(systemctl --user show "$unit" -p LoadState --value 2>/dev/null || true)"
+  active_state="$(systemctl --user show "$unit" -p ActiveState --value 2>/dev/null || true)"
+  if [[ "$active_state" == "active" ]]; then
+    printf 'OK       portal %s: active\n' "$unit"
+    return
+  fi
+  if [[ "$load_state" == "not-found" ]]; then
+    if [[ "$required" == "required" ]]; then
+      report_fail "portal $unit: unit not found"
+    else
+      printf 'OPTIONAL portal %s: not installed\n' "$unit"
+    fi
+    return
+  fi
+  if [[ "$required" == "required" ]]; then
+    report_fail "portal $unit: ${active_state:-unknown}"
+  elif [[ "$active_state" == "failed" ]]; then
+    printf 'WARN     portal %s: failed (optional)\n' "$unit"
+  else
+    printf 'OPTIONAL portal %s: %s (optional)\n' "$unit" "${active_state:-unknown}"
+  fi
+}
+
+probe_portal xdg-desktop-portal required
+probe_portal xdg-desktop-portal-hyprland required
+probe_portal xdg-desktop-portal-gtk optional
+
+if ((health_failed)); then
   exit 1
 fi
 
