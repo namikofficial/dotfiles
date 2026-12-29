@@ -468,13 +468,6 @@ ShellRoot {
         } else if (kind === "overview") {
             assignSurfaceProperty(surface, "hyprland", hyprlandModel);
             assignSurfaceProperty(surface, "hyprlandModel", hyprlandModel);
-        } else if (kind === "lock") {
-            assignSurfaceProperty(surface, "audio", audioModel);
-            assignSurfaceProperty(surface, "media", mediaModel);
-            assignSurfaceProperty(surface, "cava", cavaModel);
-            assignSurfaceProperty(surface, "weatherModel", weatherModelInstance);
-            assignSurfaceProperty(surface, "calendarModel", calendarModel);
-            assignSurfaceProperty(surface, "sessionSecurity", sessionSecurity);
         }
     }
 
@@ -825,9 +818,8 @@ ShellRoot {
         function toggleWorkspaceOverview() { shellRoot.toggleWorkspaceOverview(); }
         function openWorkspaceOverview()   { shellRoot.openWorkspaceOverview(); }
         function closeWorkspaceOverview()  { shellRoot.closeWorkspaceOverview(); }
-        function toggleLockScreen() { shellRoot.toggleLockScreen(); }
-        function openLockScreen()   { shellRoot.openLockScreen(); }
-        function closeLockScreen()  { shellRoot.closeLockScreen(); }
+        function toggleLockScreen() { daemonClient.runAction({ lock: {} }); }
+        function openLockScreen()   { daemonClient.runAction({ lock: {} }); }
         function toggleDnd()      { shellRoot.toggleDnd(); }
         function toggleNightLight() { shellRoot.toggleNightLight(); }
         function toggleFlow()      { shellRoot.toggleFlow(); }
@@ -1183,73 +1175,4 @@ ShellRoot {
         else workspaceOverviewClosing = false;
     }
 
-    property bool lockScreenOpen: false
-    property bool lockScreenClosing: false
-    property string lockScreenAction: ""
-    Loader {
-        id: lockScreenLoader
-        active: shellRoot.lockScreenOpen || shellRoot.lockScreenClosing
-        source: Qt.resolvedUrl("surfaces/lockscreen/LockScreen.qml")
-        onLoaded: {
-            var surface = item;
-            if (!surface) return;
-            shellRoot.configureExternalSurface(surface, "lock");
-            var action = shellRoot.lockScreenAction;
-            shellRoot.lockScreenAction = "";
-            if (action === "open" || action === "toggle") {
-                if (typeof surface.open === "function") surface.open();
-                else if (typeof surface.toggle === "function") surface.toggle();
-            }
-        }
-        onStatusChanged: {
-            if (status !== Loader.Error) return;
-            console.warn("shell: LockScreen surface unavailable");
-            shellRoot.lockScreenOpen = false;
-            shellRoot.lockScreenClosing = false;
-            shellRoot.lockScreenAction = "";
-        }
-    }
-    Connections {
-        target: lockScreenLoader.item
-        function onVisibleChanged() {
-            if (!lockScreenLoader.item) return;
-            shellRoot.lockScreenOpen = lockScreenLoader.item.visible;
-            shellRoot.lockScreenClosing = false;
-        }
-    }
-    function toggleLockScreen() {
-        var surface = lockScreenLoader.item;
-        if (surface) {
-            if (surface.visible) {
-                if (typeof surface.close === "function") surface.close();
-            } else if (typeof surface.toggle === "function") {
-                surface.toggle();
-            } else if (typeof surface.open === "function") {
-                surface.open();
-            }
-            return;
-        }
-        lockScreenAction = "open";
-        lockScreenOpen = true;
-    }
-    function openLockScreen() {
-        var surface = lockScreenLoader.item;
-        lockScreenOpen = true;
-        lockScreenClosing = false;
-        if (!surface) {
-            lockScreenAction = "open";
-            return;
-        }
-        if (typeof surface.open === "function") surface.open();
-        else if (typeof surface.toggle === "function") surface.toggle();
-    }
-    function closeLockScreen() {
-        var surface = lockScreenLoader.item;
-        lockScreenAction = "";
-        if (!surface) { lockScreenOpen = false; lockScreenClosing = false; return; }
-        lockScreenOpen = false;
-        lockScreenClosing = true;
-        if (typeof surface.close === "function") surface.close();
-        else lockScreenClosing = false;
-    }
 }
