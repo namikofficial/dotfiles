@@ -45,6 +45,32 @@ Compatibility aliases such as `bg`, `surface`, `surface_alt`, `text`, `muted`,
 remain available to existing adapters. `hypr/scripts/nox-theme.py` is the
 single palette owner; `theme-sync.sh` only renders compatibility adapters.
 
+## Apply outcome receipt
+
+Each theme apply writes `~/.cache/hypr/theme-apply-receipt.json`
+atomically as its final step. The bounded JSON receipt records:
+
+- `schema` (`nox-theme-receipt-v1`), UTC `timestamp`, and `generation`
+  (SHA-256 of the applied palette, or a checksum/`unknown` fallback).
+- `status`: `success` when the apply process exited cleanly, otherwise
+  `failure`.
+- `targets`: one entry per essential or optional fanout with `group`
+  (`essential` or `optional`), `status` (`success`, `skipped`, or `failure`),
+  and a short `detail` token.
+
+Essential targets are `palette`, `palette-env`, `theme-targets`, `hyprland`,
+`kitty`, `nvim`, and `tmux`. A missing or failed essential target makes the
+apply fail. Optional targets are `hooks`, `vscode`, `sddm`, `gsettings`,
+`papirus`, `hyprland-live`, `kitty-live`, `tmux-live`, and `nvim-live`.
+Unavailable optional targets are recorded as `skipped` and do not block the
+remaining fanout; optional failures are recorded explicitly without replacing
+generated outputs wholesale. Targets not reached after an early essential
+failure are recorded as `skipped` with detail `not-reached`.
+
+Generated files continue to use atomic replacement. Existing good outputs are
+left in place when a renderer, VS Code theme generator, or optional integration
+fails, and the prior receipt remains intact if writing the new receipt fails.
+
 ## App Hook Layer
 
 `theme-sync.sh` also runs executable hooks from:
