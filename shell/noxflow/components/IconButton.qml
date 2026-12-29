@@ -15,9 +15,12 @@ FocusScope {
     opacity: enabled ? 1.0 : Theme.Tokens.opacityDisabled
     scale: pressed ? 0.96 : hovered ? 1.03 : 1.0
     focus: false
-    activeFocusOnTab: true
+    activeFocusOnTab: root.enabled
     Accessible.role: Accessible.Button
     Accessible.name: root.accessibleName
+    Accessible.checked: root.checked
+    Accessible.pressed: root.pressed
+    Accessible.focusable: root.enabled
 
     Rectangle {
         id: background
@@ -43,6 +46,9 @@ FocusScope {
         if (root.enabled) root.clicked();
     }
     Keys.onReturnPressed: {
+        if (root.enabled) root.clicked();
+    }
+    Keys.onEnterPressed: {
         if (root.enabled) root.clicked();
     }
 }

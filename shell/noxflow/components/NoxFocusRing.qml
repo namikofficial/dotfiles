@@ -16,12 +16,14 @@ Rectangle {
 
     anchors.fill: parent
     radius: root.cornerRadius
-    visible: root.focused
+    // Stay visible through the fade-out so the opacity animation actually runs.
+    visible: root.focused || root.opacity > 0
     color: "transparent"
     border.color: Theme.Tokens.outlineFocus
     border.width: 2
     opacity: root.focused ? 1.0 : 0.0
     z: 100
+    Accessible.ignored: true
 
     Behavior on opacity {
         enabled: !Theme.Tokens.reducedMotion
