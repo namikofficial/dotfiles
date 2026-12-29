@@ -245,6 +245,8 @@ run_integration() {
   # exactly what an install recorded, and a path the repository does not own
   # is never deleted. Both run against a throwaway HOME.
   check "bootstrap safety" bash setup/test-bootstrap-safety.sh
+  check "session lock wrapper" bash tests/test-lock.sh
+  check "monitor layout controller" bash tests/test-monitor-control.sh
   check "package profile declarations" bash setup/test-package-profiles.sh
   check "local model root" bash setup/test-llama-router-paths.sh
   # The standalone setup suites. They were never wired into anything, so a
@@ -298,17 +300,6 @@ check_shell_launch() {
   fi
 }
 
-check_shell_ipc() {
-  local recent start
-  start="$(systemctl --user show noxflow-shell.service -p ActiveEnterTimestamp --value 2>/dev/null || true)"
-  recent="$(journalctl --user -u noxflow-shell.service --since "${start:-'-2 minutes'}" --no-pager -o cat 2>/dev/null || true)"
-  if ! grep -q 'noxd IPC subscribed' <<<"$recent"; then
-    echo 'FAIL: Quickshell launched but did not connect to `noxd`' >&2
-    echo 'Fix: journalctl --user -u noxflow-shell.service -n 80 --no-pager' >&2
-    return 1
-  fi
-}
-
 check_live() {
   command -v systemctl >/dev/null
   command -v quickshell >/dev/null
@@ -320,12 +311,11 @@ check_live() {
 }
 
 run_live() {
-  check "NoxFlow config loads" bash setup/check-noxflow-load.sh
+  check "NoxFlow loads and is subscribed" bash setup/check-noxflow-load.sh
   check "external program registry" bash setup/check-noxflow-binaries.sh
   check "required shell runtime" check_required_runtime
   check "optional QML modules" check_optional_runtime
   check "Quickshell launch" check_shell_launch
-  check "Quickshell-to-noxd IPC" check_shell_ipc
   check "live shell integration" check_live
 }
 

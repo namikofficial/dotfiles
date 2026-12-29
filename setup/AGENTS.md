@@ -17,6 +17,9 @@ After shell-script changes run:
 `./setup/release-gate.sh [verify-static|verify-integration|verify-live|all]`
 runs the repository, integration, or live checks in isolated output. A failed
 check reports the first 24 lines of stdout and stderr when present.
+The live gate checks the shell's current daemon state through IPC.
+The integration gate exercises the lock and monitor scripts with mocked
+backends. Those cases do not lock or reconfigure the current session.
 `tests/smoke/test-noxflow-surfaces.sh` closes every surface through explicit
 IPC and asserts through `hyprctl layers -j` that no transient shell layer
 remains; the notification centre shortcut is `Super+Ctrl+N`.
