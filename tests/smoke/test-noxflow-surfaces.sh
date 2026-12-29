@@ -47,6 +47,14 @@ toggle_surface() {
   "$NOXCTL" panel toggle "$1"
 }
 
+panel_layers() {
+  hyprctl -j layers | jq -r '
+    [.[] .levels[][]
+     | select(.h > 100 and (.namespace == "quickshell" or (.namespace | startswith("noxflow-"))))
+     | select(.namespace != "noxflow-ambient" and .namespace != "noxflow-pinned" and .namespace != "noxflow-notifications")]
+    | length'
+}
+
 echo "=== NoxFlow Surface Smoke Test ==="
 echo ""
 
@@ -95,6 +103,7 @@ echo ""
 echo "--- Surface toggle tests ---"
 
 for surface in "${SURFACES[@]}"; do
+  baseline="$(panel_layers)"
   # Open
   if toggle_surface "$surface" 2>/dev/null; then
     log_pass "noxctl $surface (toggle open)"
@@ -103,6 +112,11 @@ for surface in "${SURFACES[@]}"; do
   fi
 
   sleep 0.4 # Let animation complete
+  if (( $(panel_layers) > baseline )); then
+    log_pass "$surface rendered a compositor layer"
+  else
+    log_fail "$surface acknowledged the open but rendered no panel layer"
+  fi
 
   # Close
   if toggle_surface "$surface" 2>/dev/null; then
@@ -111,7 +125,12 @@ for surface in "${SURFACES[@]}"; do
     log_fail "noxctl $surface (toggle close) — exit code $?"
   fi
 
-  sleep 0.2
+  sleep 0.4
+  if (( $(panel_layers) == baseline )); then
+    log_pass "$surface returned compositor layers to baseline"
+  else
+    log_fail "$surface left a compositor layer after close"
+  fi
 done
 
 # Capture a rendered panel for screenshot-driven layout checks when grim is
@@ -231,7 +250,7 @@ if command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
     LEFTOVER_LAYERS="$(jq -r '
       [.[] | .levels[][]
        | select(.namespace == "quickshell" or (.namespace | startswith("noxflow-")))
-       | select(.namespace != "noxflow-ambient" and .namespace != "noxflow-pinned")
+       | select(.namespace != "noxflow-ambient" and .namespace != "noxflow-pinned" and .namespace != "noxflow-notifications")
        | select(.h > 100)] | length
     ' <<<"$CLEANUP_LAYERS_JSON")"
     if [ "$LEFTOVER_LAYERS" -eq 0 ]; then
@@ -240,7 +259,7 @@ if command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
       log_fail "$LEFTOVER_LAYERS full-screen shell layer(s) remain after cleanup"
       jq -r '
         .[] | .levels[][] | select(.namespace == "quickshell" or (.namespace | startswith("noxflow-")))
-        | select(.namespace != "noxflow-ambient" and .namespace != "noxflow-pinned")
+        | select(.namespace != "noxflow-ambient" and .namespace != "noxflow-pinned" and .namespace != "noxflow-notifications")
         | select(.h > 100) | "\(.namespace) \(.w)x\(.h) at \(.x),\(.y)"
       ' <<<"$CLEANUP_LAYERS_JSON" | head -20
     fi

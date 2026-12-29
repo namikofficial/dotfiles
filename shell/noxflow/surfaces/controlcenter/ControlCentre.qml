@@ -170,22 +170,22 @@ Item {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 2
-                visible: state.brightnessActionState !== "" || state.volumeActionState !== ""
+                visible: viewState.brightnessActionState !== "" || viewState.volumeActionState !== ""
 
                 Text {
                     Layout.fillWidth: true
-                    visible: state.brightnessActionState !== ""
-                    text: state.brightnessActionState
-                    color: state.brightnessActionIsError ? Theme.Tokens.stateDanger : Theme.Tokens.textSecondary
+                    visible: viewState.brightnessActionState !== ""
+                    text: viewState.brightnessActionState
+                    color: viewState.brightnessActionIsError ? Theme.Tokens.stateDanger : Theme.Tokens.textSecondary
                     font.pixelSize: Theme.Tokens.typographyBodySmall
                     wrapMode: Text.WordWrap
                 }
 
                 Text {
                     Layout.fillWidth: true
-                    visible: state.volumeActionState !== ""
-                    text: state.volumeActionState
-                    color: state.volumeActionIsError ? Theme.Tokens.stateDanger : Theme.Tokens.textSecondary
+                    visible: viewState.volumeActionState !== ""
+                    text: viewState.volumeActionState
+                    color: viewState.volumeActionIsError ? Theme.Tokens.stateDanger : Theme.Tokens.textSecondary
                     font.pixelSize: Theme.Tokens.typographyBodySmall
                     wrapMode: Text.WordWrap
                 }

@@ -143,8 +143,12 @@ Flickable {
                 Keys.onSpacePressed: tabScroller.selectTab(index, true)
                 Keys.onLeftPressed: tabScroller.selectTab(index - 1, true)
                 Keys.onRightPressed: tabScroller.selectTab(index + 1, true)
-                Keys.onHomePressed: tabScroller.selectTab(0, true)
-                Keys.onEndPressed: tabScroller.selectTab(tabScroller.tabLabels.length - 1, true)
+                Keys.onPressed: function(event) {
+                    if (event.key === Qt.Key_Home) tabScroller.selectTab(0, true);
+                    else if (event.key === Qt.Key_End) tabScroller.selectTab(tabScroller.tabLabels.length - 1, true);
+                    else return;
+                    event.accepted = true;
+                }
                 Components.NoxFocusRing { cornerRadius: Theme.Tokens.radiusPill }
             }
         }

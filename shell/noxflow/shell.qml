@@ -843,6 +843,7 @@ ShellRoot {
         function closeAiBridgePanel()  { return shellRoot.closeAiBridgePanel(); }
         function closePanel()       { shellRoot.closeLauncher(); shellRoot.coordinator.closeAll(); return true; }
         function panelState()       { return { activePanel: shellRoot.coordinator.activePanel, state: shellRoot.coordinator.state }; }
+        function daemonConnectionState(): string { return daemonClient.connectionState; }
     }
 
     // ── Unified top chrome (per-screen) ──
