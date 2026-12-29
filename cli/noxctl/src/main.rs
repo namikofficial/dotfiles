@@ -265,13 +265,41 @@ enum WifiAction {
 #[derive(Subcommand, Debug)]
 enum BluetoothCommand {
     Status,
-    Power { action: BluetoothPower },
-    Discover { action: DiscoverAction },
-    Pair { address: String },
-    Connect { address: String },
-    Disconnect { address: String },
-    Trust { address: String },
-    Untrust { address: String },
+    Power {
+        action: BluetoothPower,
+    },
+    Discover {
+        action: DiscoverAction,
+    },
+    Pair {
+        address: String,
+    },
+    Connect {
+        address: String,
+    },
+    Disconnect {
+        address: String,
+    },
+    /// Answer the active pairing request shown in the shell/event stream.
+    PairingResponse {
+        request_id: String,
+        #[arg(long, help = "Accept the pairing request")]
+        accept: bool,
+        #[arg(long, help = "Reject the pairing request")]
+        reject: bool,
+        #[arg(long, help = "Passkey or PIN when the device asks for one")]
+        passkey: Option<String>,
+    },
+    /// Cancel an active pairing request.
+    CancelPairing {
+        request_id: String,
+    },
+    Trust {
+        address: String,
+    },
+    Untrust {
+        address: String,
+    },
 }
 #[derive(ValueEnum, Clone, Debug)]
 enum BluetoothPower {
@@ -1415,6 +1443,26 @@ fn execute(cli: Cli) -> Result<(), CliError> {
                 BluetoothCommand::Disconnect { address } => Action::BluetoothDisconnect {
                     device_id: validate_address(&address)?,
                 },
+                BluetoothCommand::PairingResponse {
+                    request_id,
+                    accept,
+                    reject,
+                    passkey,
+                } => {
+                    if accept == reject {
+                        return Err(CliError::Usage(
+                            "specify exactly one of --accept or --reject".into(),
+                        ));
+                    }
+                    Action::BluetoothPairingResponse {
+                        request_id,
+                        accepted: accept,
+                        passkey: if accept { passkey } else { None },
+                    }
+                }
+                BluetoothCommand::CancelPairing { request_id } => {
+                    Action::BluetoothCancelPairing { request_id }
+                }
                 BluetoothCommand::Trust { address } => Action::BluetoothSetTrusted {
                     device_id: validate_address(&address)?,
                     trusted: true,

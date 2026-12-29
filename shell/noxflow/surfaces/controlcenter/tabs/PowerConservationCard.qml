@@ -2,13 +2,16 @@ import QtQuick
 import QtQuick.Layouts
 import "../../../theme" as Theme
 import "../../../components" as Components
-import "../../../bar/state" as State
 
 // PowerConservationCard — 80% battery charge-conservation toggle.
-// Finds the real sysfs charge threshold path at runtime; read-only files are
-// reported honestly instead of pretending the cap was applied.
+//
+// Capability and state come from the `power` provider: noxd detects the
+// hardware's sysfs threshold attribute, reports whether it is supported and
+// writable, and performs the write. The card never shells out or pretends a
+// root-only/unavailable threshold was applied.
 Rectangle {
     id: root
+    required property var host
     Layout.fillWidth: true
     implicitHeight: content.implicitHeight + Theme.Tokens.spacingMd * 2
     radius: Theme.Tokens.radiusMd
@@ -16,50 +19,24 @@ Rectangle {
     border.color: Theme.Tokens.outlineSubtle
     border.width: 1
 
-    property string thresholdPath: ""
-    property int currentThreshold: -1
-    property bool writable: false
-    property string status: ""
-
-    function probe() {
-        if (probeCmd.busy) return;
-        probeCmd.runShell(
-            "for f in /sys/class/power_supply/BAT*/charge_control_end_threshold; do "
-            + "[ -e \"$f\" ] || continue; "
-            + "printf '%s|%s|%s' \"$f\" \"$(cat \"$f\" 2>/dev/null)\" "
-            + "\"$([ -w \"$f\" ] && echo 1 || echo 0)\"; break; done");
-    }
-    function applyConservation(enabled) {
-        State.ShellMode.setBatteryConservation(enabled);
-        root.status = enabled ? "Applying 80% cap…" : "Restoring full charge…";
-        recheckTimer.restart();
-    }
-
-    Components.Command {
-        id: probeCmd
-        label: "Battery threshold probe"
-        onExited: function(code) {
-            var text = String(probeCmd.output || "").trim();
-            if (code === 0 && text !== "") {
-                var parts = text.split("|");
-                root.thresholdPath = parts[0] || "";
-                root.currentThreshold = parseInt(parts[1] || "-1", 10);
-                root.writable = String(parts[2] || "0") === "1";
-                root.status = !root.writable ? "Threshold file is read-only (needs privilege)"
-                    : "Charge limit: " + root.currentThreshold + "%";
-            } else {
-                root.thresholdPath = "";
-                root.status = "Charge threshold not supported on this device";
-            }
-        }
-    }
-    Timer {
-        id: recheckTimer
-        interval: 450
-        repeat: false
-        onTriggered: root.probe()
-    }
-    Component.onCompleted: Qt.callLater(root.probe)
+    readonly property var powerModel: root.host && root.host.power ? root.host.power : null
+    readonly property bool supported: !!powerModel && powerModel.chargeLimitSupported === true
+    readonly property bool writable: supported && powerModel.chargeLimitWritable === true
+    readonly property bool active: supported && powerModel.chargeLimitActive === true
+    readonly property int limit: supported && powerModel.chargeLimit !== null
+        && powerModel.chargeLimit !== undefined
+        ? Math.round(Number(powerModel.chargeLimit)) : -1
+    readonly property string status: !powerModel || powerModel.status === "pending"
+        ? "Checking charge limit support…"
+        : powerModel.status === "unavailable"
+            ? "Power provider unavailable"
+            : !supported
+                ? "Charge limit is not supported by this battery"
+                : !writable
+                    ? "Charge limit needs write access (run setup/install-charge-limit-udev.sh)"
+                    : active
+                        ? "Charge limit: " + limit + "%"
+                        : "Charge limit off (100%)"
 
     ColumnLayout {
         id: content
@@ -74,7 +51,7 @@ Rectangle {
             spacing: Theme.Tokens.spacingSm
             Text {
                 text: "\uF240"
-                color: State.ShellMode.batteryConservation
+                color: root.active
                     ? Theme.Tokens.stateSuccess : Theme.Tokens.textSecondary
                 font.family: Theme.Tokens.iconFont
                 font.pixelSize: Theme.Tokens.iconSm
@@ -99,9 +76,11 @@ Rectangle {
             }
             Components.Toggle {
                 accessibleName: "Battery conservation 80 percent"
-                enabled: root.thresholdPath !== "" && root.writable
-                checked: State.ShellMode.batteryConservation
-                onToggled: function(value) { root.applyConservation(value); }
+                enabled: root.writable && !!root.host && !!root.host.noxd && root.host.noxd.connected
+                checked: root.active
+                onToggled: function(value) {
+                    if (root.host && root.host.state) root.host.state.setChargeLimit(value);
+                }
             }
         }
     }

@@ -149,6 +149,7 @@ inside a `run_action` request.
 | Action name | Params |
 |-------------|--------|
 | `power_profile_set` | `{ profile: string }` |
+| `power_set_charge_limit` | `{ percent: u8 }` |
 
 #### 4.2.6 Network
 

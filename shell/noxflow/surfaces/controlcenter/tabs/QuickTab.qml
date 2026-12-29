@@ -157,15 +157,11 @@ Flickable {
                 Layout.fillWidth: true
                 spacing: Theme.Tokens.spacingXs
                 Repeater {
-                    model: [
-                        { id: "power-saver", label: "Saver", icon: "\u{F032A}" },
-                        { id: "balanced", label: "Balanced", icon: "\u{F05D1}" },
-                        { id: "performance", label: "Performance", icon: "\u{F04C5}" }
-                    ]
+                    model: host.state.profileNames()
                     delegate: Rectangle {
                         id: segment
-                        required property var modelData
-                        readonly property bool active: host.power.activeProfile === modelData.id
+                        required property string modelData
+                        readonly property bool active: host.power.activeProfile === modelData
                         property bool hovered: false
                         Layout.fillWidth: true
                         Layout.preferredHeight: Theme.Tokens.scaled(Theme.Tokens.heightControl)
@@ -175,22 +171,22 @@ Flickable {
                         border.color: active ? Theme.Tokens.tonalPrimary : "transparent"
                         border.width: active ? 1 : 0
                         Accessible.role: Accessible.RadioButton
-                        Accessible.name: modelData.label + " power profile"
+                        Accessible.name: host.state.profileLabel(modelData) + " power profile"
                         Accessible.checked: active
                         RowLayout {
                             anchors.centerIn: parent
                             spacing: Theme.Tokens.spacingXs
-                            Text { text: segment.modelData.icon; font.family: Theme.Tokens.iconFont; font.pixelSize: Theme.Tokens.iconSm; color: segment.active ? Theme.Tokens.tonalOnPrimaryContainer : Theme.Tokens.textSecondary }
-                            Text { text: segment.modelData.label; font.pixelSize: Theme.Tokens.typographyLabelMedium; font.bold: segment.active; color: segment.active ? Theme.Tokens.tonalOnPrimaryContainer : Theme.Tokens.textSecondary }
+                            Text { text: host.state.profileIcon(modelData); font.family: Theme.Tokens.iconFont; font.pixelSize: Theme.Tokens.iconSm; color: segment.active ? Theme.Tokens.tonalOnPrimaryContainer : Theme.Tokens.textSecondary }
+                            Text { text: host.state.profileLabel(modelData); font.pixelSize: Theme.Tokens.typographyLabelMedium; font.bold: segment.active; color: segment.active ? Theme.Tokens.tonalOnPrimaryContainer : Theme.Tokens.textSecondary }
                         }
                         HoverHandler { onHoveredChanged: segment.hovered = hovered; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: { if (host.noxd.connected && !segment.active) host.noxd.runAction({ power_profile_set: { profile: segment.modelData.id } }) } }
+                        TapHandler { onTapped: { if (host.noxd.connected && !segment.active) host.state.setPowerProfile(segment.modelData) } }
                     }
                 }
             }
         }
 
-        PowerConservationCard { Layout.fillWidth: true }
+        PowerConservationCard { Layout.fillWidth: true; host: tabRoot.host }
         Components.Divider { Layout.fillWidth: true }
         RowLayout {
             Layout.fillWidth: true

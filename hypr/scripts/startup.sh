@@ -227,8 +227,7 @@ if [ -f "$KANSHI_CONFIG_HOME/kanshi/config" ]; then
 fi
 log "starting hypridle"
 run_once hypridle hypridle
-log "starting power profile watcher"
-run_cmd_if_not "$HOME/.config/hypr/scripts/power-profile-auto.sh" "$HOME/.config/hypr/scripts/power-profile-auto.sh"
+# Power profile automation is owned by noxd's power provider (power.auto_profile).
 
 # hyprpm currently fails its header refresh path on Hyprland 0.54.1
 # ("You need to run make all first"), which surfaces a false outdated-plugin

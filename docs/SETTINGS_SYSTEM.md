@@ -32,8 +32,16 @@ settings accept either a JSON string or the raw unquoted value, so both
 The exported schema covers appearance profiles, density, glass mode, theme
 mode/variant, locked palette, bar mode/layout, animation speed, island,
 calendar, AI endpoint/model, the live Hyprland tuner, Flow State, soundscape,
-night light and battery conservation. Enum values, integer ranges and numeric
-ranges are validated by `noxd` before the value is stored.
+night light, power profiles (`power.auto_profile`, `power.default_profile`)
+and battery conservation (`battery.conservation`). Enum values, integer ranges
+and numeric ranges are validated by `noxd` before the value is stored.
+
+`battery.conservation` maps to an 80% charge threshold when the battery
+exposes `/sys/class/power_supply/*/charge_control_end_threshold` (or the older
+`charge_stop_threshold`). Run `sudo ./setup/install-charge-limit-udev.sh` once
+to let the desktop user's group write that attribute; batteries without a
+firmware charge limit report the feature as unsupported instead of silently
+ignoring the toggle.
 
 ## Applying and previewing themes
 

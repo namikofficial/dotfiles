@@ -100,18 +100,18 @@ Flickable {
                 border.width: host.power.activeProfile === modelData ? 1 : 0
                 Text {
                     anchors.centerIn: parent
-                    text: modelData === "power-saver" ? "\uF032A  Power Saver"
-                        : modelData === "balanced" ? "\uF05D1  Balanced" : "\uF04C5  Performance"
+                    text: host.state.profileIcon(modelData) + "  " + host.state.profileLabel(modelData)
                     color: host.power.activeProfile === modelData ? Theme.Tokens.tonalOnPrimaryContainer : Theme.Tokens.textSecondary
                     font.family: Theme.Tokens.iconFont
                     font.pixelSize: Theme.Tokens.typographyBodySmall
                 }
-                TapHandler { onTapped: { if (host.noxd.connected) host.noxd.runAction({ power_profile_set: { profile: modelData } }) } }
+                TapHandler { onTapped: { if (host.noxd.connected && host.power.activeProfile !== modelData) host.state.setPowerProfile(modelData) } }
             }
         }
 
         PowerConservationCard {
             Layout.fillWidth: true
+            host: tabRoot.host
         }
     }
 }

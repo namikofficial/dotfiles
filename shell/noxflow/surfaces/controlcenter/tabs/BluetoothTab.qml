@@ -56,6 +56,10 @@ Flickable {
             color: Theme.Tokens.tonalPrimary
             font.pixelSize: Theme.Tokens.typographyBodySmall
         }
+        BluetoothPairingPrompt {
+            host: tabRoot.host
+            Layout.fillWidth: true
+        }
 
         Components.Divider { Layout.fillWidth: true }
         Text { text: "Devices"; color: Theme.Tokens.textSecondary; font.pixelSize: Theme.Tokens.typographyLabelLarge }
@@ -91,23 +95,38 @@ Flickable {
                             font.pixelSize: Theme.Tokens.typographyLabelSmall
                         }
                     }
-                    Rectangle {
-                        height: Theme.Tokens.scaled(Theme.Tokens.heightChip - 8)
-                        implicitWidth: Theme.Tokens.scaled(50)
-                        radius: Theme.Tokens.radiusPill
-                        color: Theme.Tokens.surfaceSurfaceVariant
-                        visible: modelData.connected
-                        Text {
-                            anchors.centerIn: parent
-                            text: "Disconnect"
-                            color: Theme.Tokens.textSecondary
-                            font.pixelSize: Theme.Tokens.typographyLabelSmall
+                    Components.TextButton {
+                        text: modelData.connected ? "Disconnect" : modelData.paired ? "Connect" : "Pair"
+                        enabled: host.noxd.connected
+                        onClicked: {
+                            if (modelData.connected) {
+                                host.noxd.runAction({ bluetooth_disconnect: { device_id: modelData.id || "" } }, null, function(code, message) {
+                                    host.bluetooth.pairingError = "Disconnect failed: " + (message || code || "daemon rejected the request");
+                                    host.state.markAction("bluetooth", "Disconnect failed");
+                                });
+                                host.state.markAction("bluetooth", "Disconnecting…");
+                            } else if (modelData.paired) {
+                                host.noxd.runAction({ bluetooth_connect: { device_id: modelData.id || "" } }, null, function(code, message) {
+                                    host.bluetooth.pairingError = "Connect failed: " + (message || code || "daemon rejected the request");
+                                    host.state.markAction("bluetooth", "Connect failed");
+                                });
+                                host.state.markAction("bluetooth", "Connecting…");
+                            } else {
+                                host.state.pairBluetooth(modelData.id || "");
+                            }
                         }
-                        TapHandler { onTapped: { if (host.noxd.connected) { host.noxd.runAction({ bluetooth_disconnect: { device_id: modelData.id || modelData.path || "" } }); host.state.markAction("bluetooth", "Disconnecting…"); } } }
                     }
                 }
-                TapHandler { onTapped: { if (host.noxd.connected && !modelData.connected && modelData.paired) { host.noxd.runAction({ bluetooth_connect: { device_id: modelData.id || modelData.path || "" } }); host.state.markAction("bluetooth", "Connecting…"); } } }
             }
+        }
+
+        Text {
+            visible: host.bluetooth.pairingError !== ""
+            text: host.bluetooth.pairingError
+            color: Theme.Tokens.stateDanger
+            font.pixelSize: Theme.Tokens.typographyBodySmall
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
         }
     }
 }

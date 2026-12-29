@@ -100,6 +100,12 @@ string_enum!(ThemeVariant {
     Monochrome => "monochrome",
 });
 
+string_enum!(PowerProfileName {
+    PowerSaver => "power-saver",
+    Balanced => "balanced",
+    Performance => "performance",
+});
+
 // ---------------------------------------------------------------------------
 // Nested setting documents
 // ---------------------------------------------------------------------------
@@ -189,6 +195,7 @@ pub struct Settings {
     pub flow: FlowSettings,
     pub soundscape: SoundscapeSettings,
     pub night_light: NightLightSettings,
+    pub power: PowerSettings,
     pub battery: BatterySettings,
 }
 
@@ -356,6 +363,22 @@ impl Default for NightLightSettings {
             schedule: false,
             start_hour: 20,
             end_hour: 7,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PowerSettings {
+    pub auto_profile: bool,
+    pub default_profile: PowerProfileName,
+}
+
+impl Default for PowerSettings {
+    fn default() -> Self {
+        Self {
+            auto_profile: true,
+            default_profile: PowerProfileName::Balanced,
         }
     }
 }
@@ -556,6 +579,11 @@ impl Settings {
             "night_light.end_hour".into(),
             json!(self.night_light.end_hour),
         );
+        map.insert("power.auto_profile".into(), json!(self.power.auto_profile));
+        map.insert(
+            "power.default_profile".into(),
+            json!(self.power.default_profile),
+        );
         map.insert(
             "battery.conservation".into(),
             json!(self.battery.conservation),
@@ -647,7 +675,9 @@ pub fn validate_setting(key: &str, value: &Value) -> Result<(), String> {
         | "soundscape.enabled"
         | "night_light.enabled"
         | "night_light.schedule"
+        | "power.auto_profile"
         | "battery.conservation" => expect_bool(key, value).map(|_| ()),
+        "power.default_profile" => expect_enum::<PowerProfileName>(key, value).map(|_| ()),
         "bar.mode" => expect_enum::<BarMode>(key, value).map(|_| ()),
         "bar.layout" => expect_enum::<BarLayout>(key, value).map(|_| ()),
         "animation.speed" => expect_number(key, value, 0.0, 2.0).map(|_| ()),
@@ -719,6 +749,8 @@ pub fn is_known_setting(key: &str) -> bool {
             | "night_light.schedule"
             | "night_light.start_hour"
             | "night_light.end_hour"
+            | "power.auto_profile"
+            | "power.default_profile"
             | "battery.conservation"
     )
 }
@@ -860,6 +892,16 @@ pub fn settings_schema() -> Value {
         ("night_light.schedule", boolean()),
         ("night_light.start_hour", integer(0, 23)),
         ("night_light.end_hour", integer(0, 23)),
+        ("power.auto_profile", boolean()),
+        (
+            "power.default_profile",
+            enumeration(
+                &PowerProfileName::ALL
+                    .iter()
+                    .map(|v| v.as_str())
+                    .collect::<Vec<_>>(),
+            ),
+        ),
         ("battery.conservation", boolean()),
     ];
     for (key, mut schema) in entries {
@@ -945,6 +987,12 @@ mod tests {
         assert!(validate_setting("flow.pomodoro_minutes", &json!(25)).is_ok());
         assert!(validate_setting("flow.pomodoro_minutes", &json!(181)).is_err());
         assert!(validate_setting("night_light.temperature", &json!(2000)).is_err());
+        assert!(validate_setting("power.auto_profile", &json!(true)).is_ok());
+        assert!(validate_setting("power.auto_profile", &json!("yes")).is_err());
+        assert!(validate_setting("power.default_profile", &json!("balanced")).is_ok());
+        assert!(validate_setting("power.default_profile", &json!("power-saver")).is_ok());
+        assert!(validate_setting("power.default_profile", &json!("turbo")).is_err());
+        assert!(validate_setting("battery.conservation", &json!(true)).is_ok());
     }
 
     #[test]

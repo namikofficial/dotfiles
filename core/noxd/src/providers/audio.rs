@@ -450,11 +450,28 @@ pub fn resolve_device(devices: &[AudioDevice], selector: &str) -> io::Result<Str
             return Ok(format!("#{id}"));
         }
     }
-    let matches = devices
+    let names = devices
         .iter()
         .filter(|device| device.name == selector)
         .collect::<Vec<_>>();
-    match matches.as_slice() {
+    match names.as_slice() {
+        [device] => return Ok(device.name.clone()),
+        [] => {}
+        _ => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "audio device selector is ambiguous",
+            ))
+        }
+    }
+    // Bluetooth sinks are named `bluez_output.<MAC>.1` while their friendly
+    // description matches the paired device name; accept an unambiguous
+    // description so the Bluetooth "Use as output" action works.
+    let descriptions = devices
+        .iter()
+        .filter(|device| !device.description.is_empty() && device.description == selector)
+        .collect::<Vec<_>>();
+    match descriptions.as_slice() {
         [device] => Ok(device.name.clone()),
         [] => Err(io::Error::new(
             io::ErrorKind::NotFound,
@@ -599,8 +616,11 @@ mod tests {
     }
     #[test]
     fn selector_state_is_unambiguous_by_id_or_name() {
-        let d =
-            json!([{"index":1,"name":"speaker","description":"Speakers","mute":false,"volume":{}}]);
+        let d = json!([
+            {"index":1,"name":"speaker","description":"Speakers","mute":false,"volume":{}},
+            {"index":3,"name":"bluez_output.FC_91.1","description":"Pixel Buds","mute":false,"volume":{}},
+            {"index":4,"name":"hdmi-a","description":"Pixel Buds","mute":false,"volume":{}}
+        ]);
         let s = parse_state(
             &d,
             &json!([]),
@@ -612,8 +632,30 @@ mod tests {
         assert_eq!(s.outputs[0].id, 1);
         assert_eq!(resolve_device(&s.outputs, "1").unwrap(), "#1");
         assert_eq!(resolve_device(&s.outputs, "speaker").unwrap(), "speaker");
+        // A single friendly description resolves to the real PipeWire sink name.
+        assert_eq!(
+            resolve_device(&s.outputs[..2], "Pixel Buds").unwrap(),
+            "bluez_output.FC_91.1"
+        );
+        // Two sinks sharing a description stay ambiguous.
+        assert!(resolve_device(&s.outputs, "Pixel Buds").is_err());
         assert!(resolve_device(&s.outputs, "missing").is_err());
     }
+    #[test]
+    fn description_only_match_resolves_selector() {
+        let devices = vec![AudioDevice {
+            id: 7,
+            name: "bluez_output.AA_BB.1".into(),
+            description: "Headphones".into(),
+            volume: 50,
+            muted: false,
+        }];
+        assert_eq!(
+            resolve_device(&devices, "Headphones").unwrap(),
+            "bluez_output.AA_BB.1"
+        );
+    }
+
     #[test]
     fn volume_is_clamped_to_configured_maximum() {
         assert_eq!(clamp_volume(-5, 100), 0);

@@ -100,6 +100,9 @@ pub enum Action {
     PowerProfileSet {
         profile: String,
     },
+    PowerSetChargeLimit {
+        percent: u8,
+    },
     NetworkWifiSetEnabled {
         enabled: bool,
     },
@@ -386,6 +389,19 @@ mod tests {
                 action: Action::PowerProfileSet {
                     profile: "performance".into(),
                 },
+            },
+        };
+        let json = serde_json::to_string(&envelope).unwrap();
+        assert_eq!(decode_request(&json).unwrap(), envelope);
+    }
+
+    #[test]
+    fn power_charge_limit_action_round_trips() {
+        let envelope = RequestEnvelope {
+            protocol_version: 1,
+            request_id: "power-limit-1".into(),
+            request: Request::RunAction {
+                action: Action::PowerSetChargeLimit { percent: 80 },
             },
         };
         let json = serde_json::to_string(&envelope).unwrap();

@@ -49,8 +49,15 @@ QtObject {
     property bool brightnessActionIsError: false
     property string volumeActionState: ""
     property bool volumeActionIsError: false
+    property string powerActionState: ""
+    property bool powerActionIsError: false
     property int brightnessRequestSerial: 0
     property int volumeRequestSerial: 0
+    property Timer powerFeedbackTimer: Timer {
+        interval: 2600
+        repeat: false
+        onTriggered: { state.powerActionState = ""; state.powerActionIsError = false; }
+    }
     property Timer brightnessFeedbackTimer: Timer {
         id: brightnessFeedbackTimer
         interval: 2400
@@ -226,6 +233,64 @@ QtObject {
         actionStateTimer.restart();
     }
 
+    function setPowerProfile(profile) {
+        var name = String(profile || "");
+        if (name === "") return;
+        state.powerActionState = "Switching power profile to " + state.profileLabel(name) + "…";
+        state.powerActionIsError = false;
+        state.powerFeedbackTimer.restart();
+        if (!state.noxd || !state.noxd.connected) {
+            state.powerActionState = "Cannot change power profile: desktop service disconnected";
+            state.powerActionIsError = true;
+            state.powerFeedbackTimer.restart();
+            return;
+        }
+        var sent = state.noxd.runAction({ power_profile_set: { profile: name } }, function() {
+            state.powerActionState = "Power profile: " + state.profileLabel(name);
+            state.powerActionIsError = false;
+            state.powerFeedbackTimer.restart();
+        }, function(code, message) {
+            state.powerActionState = "Power profile change failed: "
+                + (message || code || "daemon rejected the request");
+            state.powerActionIsError = true;
+            state.powerFeedbackTimer.restart();
+        });
+        if (!sent) {
+            state.powerActionState = "Could not send power profile change to noxd";
+            state.powerActionIsError = true;
+            state.powerFeedbackTimer.restart();
+        }
+    }
+
+    function setChargeLimit(enabled) {
+        var on = !!enabled;
+        var percent = on ? 80 : 100;
+        state.powerActionState = on ? "Applying 80% charge limit…" : "Removing charge limit…";
+        state.powerActionIsError = false;
+        state.powerFeedbackTimer.restart();
+        if (!state.noxd || !state.noxd.connected) {
+            state.powerActionState = "Cannot change charge limit: desktop service disconnected";
+            state.powerActionIsError = true;
+            state.powerFeedbackTimer.restart();
+            return;
+        }
+        var sent = state.noxd.runAction({ power_set_charge_limit: { percent: percent } }, function() {
+            state.powerActionState = on ? "Battery charge limit: 80%" : "Battery charge limit off";
+            state.powerActionIsError = false;
+            state.powerFeedbackTimer.restart();
+        }, function(code, message) {
+            state.powerActionState = "Charge limit change failed: "
+                + (message || code || "daemon rejected the request");
+            state.powerActionIsError = true;
+            state.powerFeedbackTimer.restart();
+        });
+        if (!sent) {
+            state.powerActionState = "Could not send charge limit change to noxd";
+            state.powerActionIsError = true;
+            state.powerFeedbackTimer.restart();
+        }
+    }
+
     function pairBluetooth(deviceId) {
         if (!state.noxd.connected || !deviceId) return;
         state.bluetoothActionState = "Pairing…";
@@ -268,7 +333,20 @@ QtObject {
         var result = [];
         var source = power ? Utils.asArray(power.availableProfiles) : [];
         for (var i = 0; i < source.length; i++) { var name = profileName(source[i]); if (name !== "") result.push(name); }
-        return result.length > 0 ? result : ["power-saver", "balanced", "performance"];
+        return result;
+    }
+    function profileLabel(value) {
+        var name = profileName(value);
+        if (name === "power-saver") return "Power Saver";
+        if (name === "balanced") return "Balanced";
+        if (name === "performance") return "Performance";
+        return name === "" ? "Power profile" : name;
+    }
+    function profileIcon(value) {
+        var name = profileName(value);
+        if (name === "power-saver") return "\u{F032A}";
+        if (name === "performance") return "\u{F04C5}";
+        return "\u{F05D1}";
     }
     function wifiList() {
         // Prefer the model's normalised list; fall back to the raw snapshot.

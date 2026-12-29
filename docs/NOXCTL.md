@@ -39,6 +39,8 @@ noxctl audio volume +5
 noxctl brightness set 70
 noxctl network wifi enable
 noxctl bluetooth connect AA:BB:CC:DD:EE:FF
+noxctl bluetooth pairing-response <request-id> --accept
+noxctl bluetooth cancel-pairing <request-id>
 noxctl media play-pause
 noxctl profile list
 noxctl config --profile focus

@@ -74,29 +74,65 @@ entries:
     description: Kitty new window in current tab and cwd
     copy: launch --cwd=current
     source: ~/.config/kitty/kitty.conf
+  - key: Ctrl+Shift+D
+    description: Kitty dashboard tab (runs noxctl brief)
+    copy: noxctl brief
+    source: ~/.config/kitty/kitty.conf
+  - key: Ctrl+Shift+1/2/3/4/7
+    description: Kitty quick tabs Scratch, Logs, Repo, AI, Clipboard
+    copy: kitty_app_logs | kitty_app_repo | kitty_app_ai | kitty_clipboard_picker
+    source: ~/.config/kitty/kitty.conf
+  - key: Ctrl+Shift+5/6
+    description: Kitty quick tabs Phone menu, Phone mirror
+    copy: hypr-phone menu | hypr-phone mirror --profile default
+    source: ~/.config/kitty/kitty.conf
   - key: Ctrl+Shift+O
     description: Kitty split horizontally
     copy: launch --location=hsplit --cwd=current
     source: ~/.config/kitty/kitty.conf
-  - key: Ctrl+Shift+E
+  - key: Ctrl+Shift+Backslash
     description: Kitty split vertically
     copy: launch --location=vsplit --cwd=current
+    source: ~/.config/kitty/kitty.conf
+  - key: Ctrl+Shift+S
+    description: Kitty split along current layout direction
+    copy: launch --location=split --cwd=current
+    source: ~/.config/kitty/kitty.conf
+  - key: Ctrl+Shift+R
+    description: Kitty rotate split layout
+    copy: layout_action rotate
+    source: ~/.config/kitty/kitty.conf
+  - key: Ctrl+Shift+B
+    description: Kitty toggle stack layout
+    copy: toggle_layout stack
     source: ~/.config/kitty/kitty.conf
   - key: Ctrl+Shift+H/J/K/L
     description: Kitty focus split left/down/up/right
     copy: neighboring_window left|down|up|right
     source: ~/.config/kitty/kitty.conf
-  - key: Ctrl+Shift+U
+  - key: Ctrl+Shift+E
     description: Kitty URL hints picker
-    copy: kitten hints --type=url
+    copy: kitten hints --type=url --prefix-free
     source: ~/.config/kitty/kitty.conf
   - key: Ctrl+Shift+P
-    description: Kitty path hints picker
-    copy: kitten hints --type=path
+    description: Kitty jump to file:line in Neovim
+    copy: kitten hints --type=linenum --linenum-action=tab nvim +{line} {path}
     source: ~/.config/kitty/kitty.conf
   - key: Ctrl+Shift+G
     description: Kitty show scrollback
     copy: show_scrollback
+    source: ~/.config/kitty/kitty.conf
+  - key: Ctrl+Shift+Z / Ctrl+Shift+X
+    description: Kitty jump to previous / next command output
+    copy: scroll_to_prompt -1 | scroll_to_prompt 1
+    source: ~/.config/kitty/kitty.conf
+  - key: Ctrl+Shift+Y
+    description: Kitty copy last command output
+    copy: copy_last_command_output
+    source: ~/.config/kitty/kitty.conf
+  - key: Ctrl+Shift+A
+    description: Kitty copy screen scrollback to clipboard
+    copy: launch --type=clipboard --stdin-source=@screen_scrollback
     source: ~/.config/kitty/kitty.conf
   - key: Ctrl+Shift+Alt+H/J/K/L
     description: Kitty resize split

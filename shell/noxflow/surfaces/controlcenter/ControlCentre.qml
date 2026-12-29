@@ -170,7 +170,9 @@ Item {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 2
-                visible: viewState.brightnessActionState !== "" || viewState.volumeActionState !== ""
+                visible: viewState.brightnessActionState !== ""
+                    || viewState.volumeActionState !== ""
+                    || viewState.powerActionState !== ""
 
                 Text {
                     Layout.fillWidth: true
@@ -186,6 +188,15 @@ Item {
                     visible: viewState.volumeActionState !== ""
                     text: viewState.volumeActionState
                     color: viewState.volumeActionIsError ? Theme.Tokens.stateDanger : Theme.Tokens.textSecondary
+                    font.pixelSize: Theme.Tokens.typographyBodySmall
+                    wrapMode: Text.WordWrap
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    visible: viewState.powerActionState !== ""
+                    text: viewState.powerActionState
+                    color: viewState.powerActionIsError ? Theme.Tokens.stateDanger : Theme.Tokens.textSecondary
                     font.pixelSize: Theme.Tokens.typographyBodySmall
                     wrapMode: Text.WordWrap
                 }

@@ -34,7 +34,9 @@ FocusScope {
     readonly property string batteryLabel: root.batteryReady
         ? "Battery " + root.batteryPercent + " percent"
             + (root.charging ? ", charging"
-                : root.battery.chargingState === "fully-charged" || root.battery.chargingState === "full"
+                : root.battery.chargingState === "fully_charged"
+                    || root.battery.chargingState === "fully-charged"
+                    || root.battery.chargingState === "full"
                     ? ", fully charged" : "")
             + (root.battery && root.battery.critical ? ", critical" : "")
         : "Battery unavailable"

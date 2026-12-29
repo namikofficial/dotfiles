@@ -19,6 +19,19 @@ ColumnLayout {
 
     // The owning ControlCentre, passed through by QuickTab.
     required property var host
+
+    function bluetoothOutputSelector(device) {
+        var outputs = host.audio && host.audio.outputs ? host.audio.outputs : [];
+        var mac = String(device.id || "").toLowerCase().replace(/:/g, "_");
+        for (var i = 0; i < outputs.length; i++) {
+            var out = outputs[i];
+            if (!out) continue;
+            if (out.name === "bluez_output." + mac + ".1" || out.name === "bluez_output." + mac)
+                return out.name;
+        }
+        return device.name || device.id || "";
+    }
+
     // Bluetooth details are progressively disclosed from
     // the summary row so the normal sheet stays calm,
     // while the pairing flow remains fully native.
@@ -55,52 +68,9 @@ ColumnLayout {
             }
         }
 
-        Rectangle {
-            visible: host.bluetooth.pairingRequest !== null
+        BluetoothPairingPrompt {
+            host: root.host
             Layout.fillWidth: true
-            implicitHeight: pairingPrompt.implicitHeight + Theme.Tokens.spacingLg * 2
-            radius: Theme.Tokens.radiusMd
-            color: Theme.Tokens.tonalPrimaryContainer
-            border.color: Theme.Tokens.tonalPrimary
-            border.width: 1
-            ColumnLayout {
-                id: pairingPrompt
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.margins: Theme.Tokens.spacingMd
-                spacing: Theme.Tokens.spacingSm
-                Text {
-                    text: "Pair " + (host.bluetooth.pairingRequest ? host.bluetooth.pairingRequest.deviceName : "device")
-                    color: Theme.Tokens.tonalOnPrimaryContainer
-                    font.pixelSize: Theme.Tokens.typographyBodyMedium
-                    font.bold: true
-                    Layout.fillWidth: true
-                }
-                Text {
-                    visible: host.bluetooth.pairingRequest && host.bluetooth.pairingRequest.passkey !== null
-                    text: host.bluetooth.pairingRequest && host.bluetooth.pairingRequest.method === "confirmation"
-                        ? "Confirm code " + String(host.bluetooth.pairingRequest.passkey)
-                        : "Enter the passkey shown by the device"
-                    color: Theme.Tokens.tonalOnPrimaryContainer
-                    font.pixelSize: Theme.Tokens.typographyBodySmall
-                    Layout.fillWidth: true
-                }
-                Components.TextField {
-                    visible: host.bluetooth.pairingRequest && (host.bluetooth.pairingRequest.method === "pin" || host.bluetooth.pairingRequest.method === "passkey")
-                    label: "Passkey"
-                    placeholderText: "Enter passkey"
-                    text: host.state.bluetoothPasskey
-                    onTextChanged: host.state.bluetoothPasskey = text
-                    Layout.fillWidth: true
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    Item { Layout.fillWidth: true }
-                    Components.TextButton { text: "Cancel"; onClicked: host.state.cancelBluetoothPairing() }
-                    Components.TextButton { text: "Pair"; onClicked: host.state.respondBluetoothPairing(true) }
-                }
-            }
         }
 
         Repeater {
@@ -165,7 +135,14 @@ ColumnLayout {
                 text: "Use as output"
                 onClicked: {
                     var device = host.bluetooth.devices.filter(function(item) { return item.connected && item.device_type === "audio"; })[0];
-                    if (device && host.noxd.connected) host.noxd.runAction({ audio_set_default: { target: "output", selector: device.name || device.id } });
+                    if (!device || !host.noxd.connected) return;
+                    var selector = root.bluetoothOutputSelector(device);
+                    host.noxd.runAction({ audio_set_default: { target: "output", selector: selector } }, function() {
+                        host.bluetooth.pairingError = "";
+                    }, function(code, message) {
+                        host.bluetooth.pairingError = "Could not switch audio output: "
+                            + (message || code || "daemon rejected the request");
+                    });
                 }
             }
         }

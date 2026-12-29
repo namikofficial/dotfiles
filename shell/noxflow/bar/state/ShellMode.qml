@@ -50,8 +50,6 @@ QtObject {
     property bool nightLightSchedule: false
     property int nightLightStartHour: 20
     property int nightLightEndHour: 7
-    // 80% battery charge conservation.
-    property bool batteryConservation: false
     // Live Hyprland tuner values.
     property bool tunerCustom: false
     property real hyprGapsIn: 6
@@ -119,7 +117,6 @@ QtObject {
                 if (data.nightLightSchedule !== undefined) root.nightLightSchedule = !!data.nightLightSchedule;
                 if (data.nightLightStartHour !== undefined) root.nightLightStartHour = root.clampInt(data.nightLightStartHour, 0, 23);
                 if (data.nightLightEndHour !== undefined) root.nightLightEndHour = root.clampInt(data.nightLightEndHour, 0, 23);
-                if (data.batteryConservation !== undefined) root.batteryConservation = !!data.batteryConservation;
                 if (data.tunerCustom !== undefined) root.tunerCustom = !!data.tunerCustom;
                 if (data.hyprGapsIn !== undefined) root.hyprGapsIn = Number(data.hyprGapsIn);
                 if (data.hyprGapsOut !== undefined) root.hyprGapsOut = Number(data.hyprGapsOut);
@@ -155,7 +152,6 @@ QtObject {
             nightLightSchedule: root.nightLightSchedule,
             nightLightStartHour: root.nightLightStartHour,
             nightLightEndHour: root.nightLightEndHour,
-            batteryConservation: root.batteryConservation,
             tunerCustom: root.tunerCustom,
             hyprGapsIn: root.hyprGapsIn,
             hyprGapsOut: root.hyprGapsOut,
@@ -274,18 +270,6 @@ QtObject {
             root.applyNightLight();
             root.save();
         }
-    }
-
-    // ── Battery conservation ──
-    function setBatteryConservation(enabled) {
-        root.batteryConservation = !!enabled;
-        var target = root.batteryConservation ? "80" : "100";
-        Quickshell.execDetached(["sh", "-c",
-            "for f in /sys/class/power_supply/BAT*/charge_control_end_threshold; do "
-            + "[ -e \"$f\" ] || continue; "
-            + "if [ -w \"$f\" ]; then printf '%s\\n' \"$1\" > \"$f\" 2>/dev/null || true; fi; done",
-            "sh", target]);
-        root.save();
     }
 
     // ── Live Hyprland tuner ──

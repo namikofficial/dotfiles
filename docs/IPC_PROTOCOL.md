@@ -92,11 +92,12 @@ Brightness actions use `brightness_set` and `brightness_adjust`. The brightness
 provider reports the selected safe internal backlight, current percentage,
 configured minimum and step, and explicit external-backend availability.
 
-Power actions use `power_profile_set`. The `power` provider reports UPower
-battery and AC state, nullable time and health values, UPower warning level,
-critical state, and the active/available power-profiles-daemon profiles. A
-missing battery is represented by `battery_present: false`; a missing
-power-profiles-daemon leaves the provider degraded and profile changes return
+Power actions use `power_profile_set` and `power_set_charge_limit`. The `power`
+provider reports UPower battery and AC state, nullable time and health values,
+UPower warning level, critical state, battery charge-limit capability/state,
+and the active/available power-profiles-daemon profiles. A missing battery is
+represented by `battery_present: false`; a missing power-profiles-daemon leaves
+the provider degraded and profile changes return
 the structured `unsupported` error.
 
 Network actions are `network_wifi_set_enabled`, `network_connect_saved`,
@@ -113,6 +114,9 @@ metering, and VPN state.
 Bluetooth actions are `bluetooth_set_powered`, `bluetooth_set_discovering`,
 `bluetooth_pair`, `bluetooth_pairing_response`, `bluetooth_cancel_pairing`,
 `bluetooth_connect`, `bluetooth_disconnect`, and `bluetooth_set_trusted`.
+`bluetooth_pair`, `bluetooth_connect`, and `bluetooth_disconnect` acknowledge
+immediately and report completion or failure through events while the BlueZ
+call runs in the provider worker.
 Bluetooth device IDs are canonical uppercase Bluetooth addresses. Discovery
 exposes both nearby unpaired devices and already paired devices. Pairing is a
 user-initiated asynchronous flow: the provider emits a `pairing_request` event

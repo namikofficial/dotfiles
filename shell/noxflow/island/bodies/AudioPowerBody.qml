@@ -43,7 +43,7 @@ ColumnLayout {
             if (root.hasBattery) {
                 rows.push({
                     text: "Battery  " + Math.round(root.battery.percentage || 0) + "%  ·  "
-                        + root.battery.chargingState,
+                        + (root.battery.chargingStateLabel || root.battery.chargingState),
                     emphasis: true,
                     bold: true,
                     color: root.battery.critical ? Theme.Tokens.stateDanger : Theme.Tokens.textPrimary

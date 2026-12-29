@@ -34,6 +34,8 @@ const AGENT_MANAGER: &str = "org.bluez.AgentManager1";
 const AGENT_PATH: &str = "/org/noxflow/agent";
 const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(30);
 const PAIRING_TIMEOUT: Duration = Duration::from_secs(60);
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
+const REFRESH_THROTTLE: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct BluetoothAdapter {
@@ -109,9 +111,9 @@ impl Control {
         self.sender
             .send((command, reply))
             .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "bluetooth provider stopped"))?;
-        receiver.recv().map_err(|_| {
-            io::Error::new(io::ErrorKind::BrokenPipe, "bluetooth action worker stopped")
-        })?
+        receiver
+            .recv_timeout(COMMAND_TIMEOUT)
+            .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "bluetooth action timed out"))?
     }
 }
 
@@ -135,82 +137,121 @@ fn run(
             None
         }
     };
+    let (refresh_sender, refresh_receiver) = mpsc::channel::<()>();
     let mut previous: Option<BluetoothState> = None;
     let mut signals: Option<mpsc::Receiver<()>> = None;
     let mut discovery_deadline: Option<Instant> = None;
     let mut unavailable = false;
     let mut force_refresh = false;
+    let mut last_refresh = Instant::now() - REFRESH_THROTTLE;
     while !stop.load(Ordering::Relaxed) {
         while let Ok((command, reply)) = receiver.try_recv() {
-            // Device1.Pair() blocks while BlueZ waits for Agent1 callbacks.
-            // Run it off the provider loop so the socket reader can process
-            // the in-shell pairing response (or cancellation) immediately.
-            if let CommandRequest::Pair(device_id) = command {
-                if !agent.begin_pairing() {
-                    let _ = reply.send(Err(io::Error::new(
-                        io::ErrorKind::AlreadyExists,
-                        "another Bluetooth pairing request is already active",
-                    )));
-                    continue;
+            match command {
+                CommandRequest::Pair(device_id) => {
+                    if let Err(error) = precheck_device(agent_connection, &device_id, false) {
+                        publish_action_failure(&bus, "pair", Some(&device_id), &error.to_string());
+                        let _ = reply.send(Err(error));
+                        continue;
+                    }
+                    if !agent.begin_pairing() {
+                        let _ = reply.send(Err(io::Error::new(
+                            io::ErrorKind::AlreadyExists,
+                            "another Bluetooth pairing request is already active",
+                        )));
+                        continue;
+                    }
+                    publish_pairing_status(&bus, "pairing_started", &device_id, None);
+                    let worker_bus = bus.clone();
+                    let worker_agent = agent.clone();
+                    let worker_device = device_id.clone();
+                    let worker_refresh = refresh_sender.clone();
+                    thread::spawn(move || {
+                        let command = CommandRequest::Pair(worker_device.clone());
+                        let result = execute(&command, agent_connection, &worker_agent);
+                        worker_agent.end_pairing();
+                        if let Err(error) = &result {
+                            publish_pairing_status(
+                                &worker_bus,
+                                "pairing_failed",
+                                &worker_device,
+                                Some(&error.to_string()),
+                            );
+                        } else {
+                            publish_pairing_status(
+                                &worker_bus,
+                                "pairing_complete",
+                                &worker_device,
+                                None,
+                            );
+                        }
+                        let _ = worker_refresh.send(());
+                    });
+                    // Ack immediately: the pairing confirmation request arrives
+                    // on this same IPC connection, so holding the reply until
+                    // BlueZ finishes Pair() deadlocks the client.
+                    let _ = reply.send(Ok(()));
                 }
-                publish_pairing_status(&bus, "pairing_started", &device_id, None);
-                let worker_bus = bus.clone();
-                let worker_agent = agent.clone();
-                let worker_device = device_id.clone();
-                thread::spawn(move || {
-                    let command = CommandRequest::Pair(worker_device.clone());
-                    let result = execute(&command, agent_connection, &worker_agent);
-                    worker_agent.end_pairing();
+                CommandRequest::Connect(_) | CommandRequest::Disconnect(_) => {
+                    let action = command_name(&command);
+                    let device_id = match &command {
+                        CommandRequest::Connect(id) | CommandRequest::Disconnect(id) => {
+                            normalize_address(id)
+                        }
+                        _ => String::new(),
+                    };
+                    if let Err(error) = precheck_device(agent_connection, &device_id, true) {
+                        publish_action_failure(&bus, action, Some(&device_id), &error.to_string());
+                        let _ = reply.send(Err(error));
+                        continue;
+                    }
+                    let worker_bus = bus.clone();
+                    let worker_agent = agent.clone();
+                    let worker_refresh = refresh_sender.clone();
+                    thread::spawn(move || {
+                        let result = execute(&command, agent_connection, &worker_agent);
+                        if let Err(error) = &result {
+                            publish_action_failure(
+                                &worker_bus,
+                                action,
+                                Some(&device_id),
+                                &error.to_string(),
+                            );
+                        }
+                        let _ = worker_refresh.send(());
+                    });
+                    // BlueZ Connect()/Disconnect() can block for tens of
+                    // seconds when a device is off; never stall the provider
+                    // loop or the client's IPC reader for that duration.
+                    let _ = reply.send(Ok(()));
+                }
+                command => {
+                    if matches!(command, CommandRequest::Refresh) {
+                        force_refresh = true;
+                    }
+                    let result = execute(&command, agent_connection, &agent);
                     if let Err(error) = &result {
-                        publish_pairing_status(
-                            &worker_bus,
-                            "pairing_failed",
-                            &worker_device,
-                            Some(&error.to_string()),
-                        );
-                    } else {
-                        publish_pairing_status(
-                            &worker_bus,
-                            "pairing_complete",
-                            &worker_device,
+                        publish_action_failure(
+                            &bus,
+                            command_name(&command),
                             None,
+                            &error.to_string(),
                         );
+                    }
+                    if result.is_ok() {
+                        match command {
+                            CommandRequest::SetDiscovering(true) => {
+                                discovery_deadline = Some(Instant::now() + DISCOVERY_TIMEOUT)
+                            }
+                            CommandRequest::SetDiscovering(false) => discovery_deadline = None,
+                            _ => {}
+                        }
+                        if !matches!(command, CommandRequest::Refresh) {
+                            force_refresh = true;
+                        }
                     }
                     let _ = reply.send(result);
-                });
-                continue;
-            }
-            if matches!(command, CommandRequest::Refresh) {
-                force_refresh = true;
-            }
-            let result = execute(&command, agent_connection, &agent);
-            if let Err(error) = &result {
-                let data = BTreeMap::from([
-                    (
-                        "action".into(),
-                        Value::String(command_name(&command).into()),
-                    ),
-                    ("message".into(), Value::String(error.to_string())),
-                ]);
-                let snapshot = bus.snapshot().get(PROVIDER).cloned().unwrap_or_else(|| {
-                    BluetoothState::default().snapshot(ProviderStatus::Available)
-                });
-                let _ = bus.publish(BluetoothEvent {
-                    event_type: "action_failed".into(),
-                    data,
-                    snapshot,
-                });
-            }
-            if result.is_ok() {
-                match command {
-                    CommandRequest::SetDiscovering(true) => {
-                        discovery_deadline = Some(Instant::now() + DISCOVERY_TIMEOUT)
-                    }
-                    CommandRequest::SetDiscovering(false) => discovery_deadline = None,
-                    _ => {}
                 }
             }
-            let _ = reply.send(result);
         }
 
         let timed_out = discovery_deadline.is_some_and(|deadline| Instant::now() >= deadline);
@@ -223,14 +264,34 @@ fn run(
             discovery_deadline = None;
         }
 
-        let refresh = force_refresh
-            || signals
-                .as_ref()
-                .map(|rx| rx.try_recv().is_ok())
-                .unwrap_or(true);
+        let signals_pending = signals
+            .as_ref()
+            .map(|rx| {
+                let mut any = false;
+                while rx.try_recv().is_ok() {
+                    any = true;
+                }
+                any
+            })
+            .unwrap_or(true);
+        let refresh_requested = {
+            let mut any = false;
+            while refresh_receiver.try_recv().is_ok() {
+                any = true;
+            }
+            any
+        };
+        let refresh = force_refresh || signals_pending || refresh_requested;
         force_refresh = false;
         if refresh {
-            match read_snapshot() {
+            let since_last = last_refresh.elapsed();
+            if since_last < REFRESH_THROTTLE {
+                // Coalesce bursts of BlueZ signals (discovery/RSSI) into one
+                // GetManagedObjects round-trip.
+                thread::sleep(REFRESH_THROTTLE - since_last);
+            }
+            last_refresh = Instant::now();
+            match read_snapshot(agent_connection) {
                 Ok(state) => {
                     let changed = previous.as_ref() != Some(&state);
                     let status = ProviderStatus::Available;
@@ -292,6 +353,29 @@ fn publish_pairing_status(
         .unwrap_or_else(|| BluetoothState::default().snapshot(ProviderStatus::Available));
     let _ = bus.publish(BluetoothEvent {
         event_type: event_type.into(),
+        data,
+        snapshot,
+    });
+}
+
+fn publish_action_failure(bus: &EventBus, action: &str, device_id: Option<&str>, message: &str) {
+    let mut data = BTreeMap::from([
+        ("action".into(), Value::String(action.into())),
+        ("message".into(), Value::String(message.into())),
+    ]);
+    if let Some(device_id) = device_id {
+        data.insert(
+            "device_id".into(),
+            Value::String(normalize_address(device_id)),
+        );
+    }
+    let snapshot = bus
+        .snapshot()
+        .get(PROVIDER)
+        .cloned()
+        .unwrap_or_else(|| BluetoothState::default().snapshot(ProviderStatus::Available));
+    let _ = bus.publish(BluetoothEvent {
+        event_type: "action_failed".into(),
         data,
         snapshot,
     });
@@ -617,8 +701,11 @@ fn managed_objects(connection: &Connection) -> zbus::Result<ManagedObjects> {
     manager(connection)?.call("GetManagedObjects", &())
 }
 
-fn read_snapshot() -> zbus::Result<BluetoothState> {
-    let connection = Connection::system()?;
+fn read_snapshot(agent_connection: Option<&Connection>) -> zbus::Result<BluetoothState> {
+    let connection = match agent_connection {
+        Some(connection) => connection.clone(),
+        None => Connection::system()?,
+    };
     let objects = managed_objects(&connection)?;
     let mut adapters = Vec::new();
     let mut devices = Vec::new();
@@ -759,23 +846,33 @@ fn default_adapter(objects: &ManagedObjects) -> io::Result<&str> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no Bluetooth adapter is present"))
 }
 
-fn device_call(
-    connection: &Connection,
-    objects: &ManagedObjects,
+fn precheck_device(
+    agent_connection: Option<&Connection>,
     device_id: &str,
-    method: &str,
-    trusted: Option<bool>,
     paired_only: bool,
 ) -> io::Result<()> {
+    let connection = match agent_connection {
+        Some(connection) => connection.clone(),
+        None => Connection::system().map_err(io::Error::other)?,
+    };
+    let objects = managed_objects(&connection).map_err(io::Error::other)?;
+    find_device_path(&objects, device_id, paired_only).map(|_| ())
+}
+
+fn find_device_path<'a>(
+    objects: &'a ManagedObjects,
+    device_id: &str,
+    paired_only: bool,
+) -> io::Result<&'a str> {
     let address = normalize_address(device_id);
-    let (path, properties) = objects
+    objects
         .iter()
         .find_map(|(path, interfaces)| {
             interfaces.get(DEVICE).and_then(|props| {
                 ((!paired_only || bool_property(props, "Paired"))
                     && string_property(props, "Address").map(|value| normalize_address(&value))
                         == Some(address.clone()))
-                .then_some((path, props))
+                .then_some(path.as_str())
             })
         })
         .ok_or_else(|| {
@@ -787,15 +884,25 @@ fn device_call(
                     "Bluetooth device is not visible; start discovery and try again"
                 },
             )
-        })?;
-    let proxy = Proxy::new(connection, SERVICE, path.as_str(), DEVICE).map_err(io::Error::other)?;
+        })
+}
+
+fn device_call(
+    connection: &Connection,
+    objects: &ManagedObjects,
+    device_id: &str,
+    method: &str,
+    trusted: Option<bool>,
+    paired_only: bool,
+) -> io::Result<()> {
+    let path = find_device_path(objects, device_id, paired_only)?;
+    let proxy = Proxy::new(connection, SERVICE, path, DEVICE).map_err(io::Error::other)?;
     if let Some(value) = trusted {
         proxy
             .set_property("Trusted", value)
             .map_err(io::Error::other)
     } else {
         let _: () = proxy.call(method, &()).map_err(io::Error::other)?;
-        let _ = properties;
         Ok(())
     }
 }

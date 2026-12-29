@@ -187,26 +187,22 @@ apply_panel() {
 }
 
 apply_power() {
-  local json profile auto_profile watcher live_watcher
+  local json profile auto_profile noxctl
   json="$1"
   profile="$(jq -r '.power.default_profile' <<<"$json")"
   auto_profile="$(jq -r '.power.auto_profile' <<<"$json")"
-  watcher="$ROOT_DIR/hypr/scripts/power-profile-auto.sh"
-  live_watcher="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/power-profile-auto.sh"
 
-  if [[ "$auto_profile" == "true" ]]; then
-    if [[ -x "$watcher" ]] && ! pgrep -f "$watcher" >/dev/null 2>&1 && ! pgrep -f "$live_watcher" >/dev/null 2>&1; then
-      "$watcher" >/dev/null 2>&1 &
-    fi
-  else
-    pkill -f "$watcher" >/dev/null 2>&1 || true
-    [[ "$live_watcher" == "$watcher" ]] || pkill -f "$live_watcher" >/dev/null 2>&1 || true
+  # Power profile automation is owned by noxd's power provider. Retire any
+  # legacy watcher process so it cannot overwrite a manual selection.
+  pkill -f 'power-profile-auto\.sh' >/dev/null 2>&1 || true
+
+  noxctl="${NOXCTL_BIN:-$HOME/.local/bin/noxctl}"
+  if [[ ! -x "$noxctl" ]]; then
+    noxctl="$(command -v noxctl 2>/dev/null || true)"
   fi
-
-  # With automation disabled, the configured profile is authoritative.
-  # With automation enabled, the watcher owns AC/battery transitions.
-  if [[ "$auto_profile" != "true" ]] && command -v powerprofilesctl >/dev/null 2>&1; then
-    powerprofilesctl set "$profile" >/dev/null 2>&1 || true
+  if [[ -n "$noxctl" ]]; then
+    "$noxctl" settings set power.auto_profile "$auto_profile" >/dev/null 2>&1 || true
+    "$noxctl" settings set power.default_profile "$profile" >/dev/null 2>&1 || true
   fi
   jq '{power: .power}' <<<"$json" >"$GENERATED_DIR/power-settings.generated.json"
 }
