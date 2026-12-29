@@ -49,6 +49,7 @@ Item {
     // Prefix modes: all, commands (>), projects (@), tmux (#), tabs (/),
     // timer (!timer), calc (=), icons (:), keybinds (?) and ai (??).
     property string activePrefix: "all"
+    property bool showModes: false
     property string activeQuery: ""
     property string modeNotice: ""
     property var filteredResults: []
@@ -175,7 +176,7 @@ Item {
         target: lifecycle
         function onOpened() {
             resetAi(); launchError = ""; searchText = ""; searchField.text = "";
-            activeMode = 0; activePrefix = "all"; activeQuery = ""; modeNotice = "";
+            activeMode = 0; activePrefix = "all"; activeQuery = ""; modeNotice = ""; showModes = false;
             filteredResults = []; selectedIndex = 0; scanStarted = false;
             screenshotScanStarted = false; tmuxScanStarted = false;
             chromeTabsScanStarted = false; keybindScanStarted = false;
@@ -210,6 +211,7 @@ Item {
     Item {
         anchors.fill: parent
         opacity: lifecycle.openProgress
+        Keys.onEscapePressed: lifecycle.requestClose("escape")
 
         ColumnLayout { anchors.fill: parent; anchors.margins: Theme.Tokens.spacingLg; spacing: Theme.Tokens.spacingMd
             RowLayout {
@@ -264,24 +266,46 @@ Item {
                 onNavigateDown: root.moveList(1)
                 onNavigateHome: root.selectBoundary(false)
                 onNavigateEnd: root.selectBoundary(true)
-                Keys.onEscapePressed: lifecycle.requestClose("escape")
+                escapeClosesParent: true
             }
-            Text {
+            RowLayout {
                 Layout.fillWidth: true
-                text: root.modeHintText()
-                color: Theme.Tokens.textMuted
-                font.pixelSize: Theme.Tokens.typographyLabelMedium
-                elide: Text.ElideRight
+                Text {
+                    Layout.fillWidth: true
+                    text: root.modeHintText()
+                    color: Theme.Tokens.textMuted
+                    font.pixelSize: Theme.Tokens.typographyLabelMedium
+                    elide: Text.ElideRight
+                }
+                Components.TextButton {
+                    visible: root.activeMode !== 5
+                    text: root.showModes ? "Hide modes" : "Search modes"
+                    onClicked: root.showModes = !root.showModes
+                }
+            }
+            Flow {
+                Layout.fillWidth: true
+                visible: root.showModes && root.activeMode !== 5
+                spacing: Theme.Tokens.spacingXs
+                Repeater {
+                    model: root.modeEntries
+                    delegate: Components.TextButton {
+                        id: modeChip
+                        required property var modelData
+                        text: modeChip.modelData.label
+                        onClicked: root.activateMode(modeChip.modelData)
+                    }
+                }
             }
             Components.Divider { Layout.fillWidth: true }
             RowLayout {
                 Layout.fillWidth: true
-                visible: root.launchBusy || root.scanBusy || root.projectScanBusy || root.launchError !== "" || root.scanError !== "" || root.projectScanError !== "" || root.modeNotice !== ""
+                visible: root.statusIsLoading() || root.launchError !== "" || root.scanError !== "" || root.projectScanError !== "" || root.modeNotice !== ""
                 spacing: Theme.Tokens.spacingSm
                 Text {
                     Layout.fillWidth: true
-                    text: root.launchBusy ? "Opening " + root.launchTarget + "\u2026" : root.scanBusy ? "Loading applications\u2026" : root.projectScanBusy ? "Loading project contexts\u2026" : (root.launchError || root.scanError || root.projectScanError || root.modeNotice)
-                    color: root.launchBusy || root.scanBusy || root.projectScanBusy ? Theme.Tokens.textMuted : Theme.Tokens.stateDanger
+                    text: root.statusText()
+                    color: root.statusIsLoading() ? Theme.Tokens.textMuted : Theme.Tokens.stateDanger
                     font.pixelSize: Theme.Tokens.typographyLabelSmall
                     wrapMode: Text.WordWrap
                 }
@@ -325,15 +349,14 @@ Item {
                         Text { Layout.fillWidth: true; visible: !root.aiLoading && (root.aiStatus === 2 || root.aiStatus === 3); text: "via " + root.aiModel; color: Theme.Tokens.textDisabled; font.pixelSize: Theme.Tokens.typographyLabelSmall; horizontalAlignment: Text.AlignRight }
                     }
                 }
-                // Empty
+                // Empty / loading / error state for the active mode
                 Text { anchors.centerIn: parent
-                    text: root.activeMode === 5 ? "Ask AI — press Enter to send"
-                        : root.activePrefix === "projects" && root.projectScanStarted && !root.projectScanBusy
-                            && root.projectScanError === "" && root.projectCache.length === 0
-                            ? "No project contexts are registered in Workbench"
-                        : root.activeQuery !== "" ? "No matching actions"
-                        : "Start typing to search"
-                    color: Theme.Tokens.textMuted; font.pixelSize: Theme.Tokens.typographyBodyMedium
+                    width: Math.min(parent.width - Theme.Tokens.spacingXl * 2, Theme.Tokens.scaled(560))
+                    text: root.emptyStateText()
+                    color: root.emptyStateIsError() ? Theme.Tokens.stateDanger : Theme.Tokens.textMuted
+                    font.pixelSize: Theme.Tokens.typographyBodyMedium
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
                     visible: root.filteredResults.length === 0 && !(root.activeMode === 5 && (root.aiResponse !== "" || root.aiLoading)) }
                 // List
                 ListView { id: resultsList
@@ -601,18 +624,112 @@ Item {
         return { prefix: "all", query: trim, mode: 0 };
     }
 
+    // Visible advanced-mode catalogue. Keys match parsePrefix() prefixes so a
+    // chip inserts exactly the character trained users already type.
+    readonly property var modeEntries: [
+        { prefix: ">", key: "commands", label: "> Commands" },
+        { prefix: "@", key: "projects", label: "@ Projects" },
+        { prefix: "#", key: "tmux", label: "# Tmux" },
+        { prefix: "/", key: "tabs", label: "/ Tabs" },
+        { prefix: "!", key: "timer", label: "! Timer" },
+        { prefix: "=", key: "calc", label: "= Calc" },
+        { prefix: ":", key: "icons", label: ": Icons" },
+        { prefix: "?", key: "keybinds", label: "? Keybinds" },
+        { prefix: "??", key: "ai", label: "?? AI" }
+    ]
+    function activateMode(entry) {
+        if (!entry) return
+        var prefix = String(entry.prefix || "")
+        searchField.text = prefix === "??" ? "?? " : prefix
+        root.showModes = false
+        searchField.focusInput()
+    }
+
     function placeholderFor(prefix) {
         switch (prefix) {
-        case "ai": return "Ask AI — press Enter to send";
-        case "commands": return "> command · power · monitor · theme · flow · shader · demo · noxctl";
-        case "projects": return "@ project name";
-        case "tmux": return "# tmux session";
-        case "tabs": return "/ Chrome tab";
-        case "timer": return "!timer 25m";
-        case "calc": return "= expression";
-        case "icons": return ": Nerd Font icon name";
-        case "keybinds": return "? filter keybinds";
-        default: return "Search apps & screenshots · > @ # / ! = : ?";
+        case "all": return "Search apps, windows, and settings";
+        case "ai": return "Ask AI";
+        case "timer": return "Enter a duration";
+        case "calc": return "Enter an expression";
+        default: return "Filter results";
+        }
+    }
+
+    function statusIsLoading() {
+        return root.launchBusy || root.scanBusy || root.projectScanBusy
+            || (root.activePrefix === "tmux" && root.tmuxScanner.running)
+            || (root.activePrefix === "tabs" && root.chromeTabsScanner.running)
+            || (root.activePrefix === "keybinds" && root.keybindScanner.running)
+    }
+    function statusText() {
+        if (root.launchBusy) return "Opening " + root.launchTarget + "\u2026"
+        if (root.scanBusy) return "Loading applications\u2026"
+        if (root.projectScanBusy) return "Loading project contexts\u2026"
+        if (root.activePrefix === "tmux" && root.tmuxScanner.running) return "Loading tmux sessions\u2026"
+        if (root.activePrefix === "tabs" && root.chromeTabsScanner.running) return "Loading Chrome tabs\u2026"
+        if (root.activePrefix === "keybinds" && root.keybindScanner.running) return "Loading keybinds\u2026"
+        return root.launchError || root.scanError || root.projectScanError || root.modeNotice
+    }
+    function emptyStateText() {
+        if (root.activeMode === 5) return "Ask AI — press Enter to send"
+        switch (root.activePrefix) {
+        case "all":
+            if (root.scanBusy) return "Loading applications\u2026"
+            if (root.projectScanBusy) return "Loading project contexts\u2026"
+            if (root.scanFailed && root.scanError !== "")
+                return root.activeQuery !== ""
+                    ? "No matches — application scan failed, retry above"
+                    : "Applications unavailable — retry above"
+            if (root.activeQuery !== "")
+                return "No apps, windows, or settings match \u201C" + root.activeQuery + "\u201D"
+            return root.scanStarted
+                ? "No results — start typing to search apps, windows, and settings"
+                : "Start typing to search apps, windows, and settings"
+        case "commands":
+            return root.activeQuery !== "" ? "No matching commands" : "No commands available"
+        case "projects":
+            if (root.projectScanBusy) return "Loading project contexts\u2026"
+            if (root.projectScanError !== "") return "Project contexts unavailable — retry above"
+            if (!root.projectScanStarted) return "Project registry is not configured"
+            if (root.activeQuery !== "") return "No matching project contexts"
+            if (root.projectCache.length === 0) return "No project contexts are registered in Workbench"
+            return "No matching project contexts"
+        case "tmux":
+            if (root.tmuxScanner.running) return "Loading tmux sessions\u2026"
+            if (root.modeNotice !== "") return root.modeNotice
+            return root.activeQuery !== "" ? "No matching tmux sessions"
+                : root.tmuxSessions.length === 0 ? "No tmux sessions" : "No matching tmux sessions"
+        case "tabs":
+            if (root.chromeTabsScanner.running) return "Loading Chrome tabs\u2026"
+            if (root.chromeTabsError !== "") return root.chromeTabsError
+            if (root.modeNotice !== "") return root.modeNotice
+            return root.activeQuery !== "" ? "No matching Chrome tabs"
+                : root.chromeTabCache.length === 0
+                    ? "No Chrome tabs reported by nox-browser-bridge" : "No matching Chrome tabs"
+        case "timer":
+            return "Type a duration — 25m, 90s, or 1h"
+        case "calc":
+            return "Type an expression after =, e.g. 2 + 2"
+        case "icons":
+            return root.activeQuery !== "" ? "No matching icons" : "Type an icon name after :"
+        case "keybinds":
+            if (root.keybindScanner.running) return "Loading keybinds\u2026"
+            if (root.keybindError !== "") return "Keybinds unavailable — " + root.keybindError
+            if (root.activeQuery !== "") return "No matching keybinds"
+            return root.keybindCache.length === 0 ? "No keybinds found" : "No matching keybinds"
+        default:
+            return "Start typing to search"
+        }
+    }
+    function emptyStateIsError() {
+        if (root.activeMode === 5) return root.aiStatus === 3
+        switch (root.activePrefix) {
+        case "all": return root.scanFailed && root.scanError !== ""
+        case "projects": return root.projectScanError !== ""
+        case "tmux": return root.modeNotice !== "" && root.tmuxSessions.length === 0
+        case "tabs": return root.chromeTabsError !== ""
+        case "keybinds": return root.keybindError !== ""
+        default: return false
         }
     }
 
@@ -652,8 +769,8 @@ Item {
             return "? Keybinds · live from hypr/conf/*.lua, tmux.conf and nvim keymaps.lua";
         default:
             return root.activeQuery === "" && root.hasRecentResults()
-                ? "Recent commands first   ·   Apps · Screenshots · Windows · Projects · Actions"
-                : "Apps · Recent screenshots · Windows · Projects · Actions · Calculations   ·   > @ # / ! = : ? modes";
+                ? "Recent commands first   ·   Apps · Windows · Settings · Actions"
+                : "Apps · Windows · Settings · Actions · Calculations";
         }
     }
 
@@ -1177,6 +1294,13 @@ Item {
         var script = "umask 077; dir=${1%/*}; mkdir -p -- \"$dir\" || exit 1; tmp=\"$dir/.launcher-history.$$\"; trap 'rm -f -- \"$tmp\"' EXIT; printf %s \"$2\" > \"$tmp\" && chmod 600 \"$tmp\" && mv -f -- \"$tmp\" \"$1\""
         historyWriter.run(["sh", "-c", script, "noxflow-history", launcherHistoryPath, payload])
     }
+    function hierarchyBoost(item) {
+        var action = item && item.action ? String(item.action) : ""
+        if (action === "launch" || action === "launchProgram") return 300
+        if (action === "focus_window") return 200
+        if (action === "open_settings") return 150
+        return 0
+    }
     function ranked(items, query, limit) {
         var scored = [];
         for (var i = 0; i < items.length; i++) {
@@ -1195,6 +1319,8 @@ Item {
             }
             var scoreDelta = b.score - a.score;
             if (scoreDelta !== 0) return scoreDelta;
+            var hierarchyDelta = root.hierarchyBoost(b.item) - root.hierarchyBoost(a.item);
+            if (hierarchyDelta !== 0) return hierarchyDelta;
             var aTitle = String(a.item.title || a.item.name || "");
             var bTitle = String(b.item.title || b.item.name || "");
             return aTitle.localeCompare(bTitle);
@@ -1265,6 +1391,13 @@ Item {
     function buildAllResults() {
         var items = buildAppResults().concat(buildScreenshotItems(), buildWindowResults(),
             buildCommandResults(), buildProjectResults())
+        var hasSettingsAction = false
+        for (var s = 0; s < items.length; s++)
+            if (items[s] && items[s].action === "open_settings") { hasSettingsAction = true; break }
+        if (!hasSettingsAction)
+            items.push({ title: "Settings", icon: "\uF013",
+                subtitle: "NoxFlow settings · theme, appearance, shell, AI",
+                action: "open_settings", actionParams: {} })
         items.push({ title: "Open clipboard history", icon: "\uF0EA",
             subtitle: "Clipboard · Search, copy, pin, and manage history",
             action:"open_clipboard", actionParams: {} })
@@ -1278,7 +1411,7 @@ Item {
         return items
     }
     function buildScreenshotItems() { return root.screenshotCache; }
-    function buildWindowResults() { try { if (!hyprland || !hyprland.windows) return []; var out = []; var wins = hyprland.windows; for (var i = 0; i < wins.length; i++) { var w = wins[i]; if (!w) continue; var wsLabel = ""; if (w.workspace) wsLabel = "ws " + (w.workspace.name || w.workspace.id || ""); out.push({ title:w.title||"Untitled", icon:"\uF2D2", subtitle:wsLabel, action:"focus_window", actionParams:{address:w.address||""} }) } return out } catch(e) { return [] } }
+    function buildWindowResults() { try { if (!hyprland || !hyprland.windows) return []; var out = []; var wins = hyprland.windows; for (var i = 0; i < wins.length; i++) { var w = wins[i]; if (!w) continue; var wsLabel = ""; if (w.workspace) wsLabel = "ws " + (w.workspace.name || w.workspace.id || ""); out.push({ title:w.title||"Untitled", icon:"\uF2D2", subtitle:wsLabel !== "" ? "Window · " + wsLabel : "Window", action:"focus_window", actionParams:{address:w.address||""} }) } return out } catch(e) { return [] } }
     function buildCommandResults() {
         return [
             { title: "Lock", icon: "\uF023", subtitle: "Lock the screen", action: "lock", actionParams: {} },
