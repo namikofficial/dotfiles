@@ -93,20 +93,29 @@ QtObject {
     // ── Heartbeat ──
     // noxd silently drops a subscriber whose 256-slot event queue fills, and a
     // half-open socket looks connected forever: the shell keeps rendering the
-    // last snapshot it saw and nothing reports the stall. A `ping` every
-    // heartbeatIntervalMs and a reconnect on a missed pong turns that silent
-    // freeze into a visible reconnect.
+    // last snapshot it saw and nothing reports the stall. Each tick sends one
+    // `ping` with its own bounded timeout, and consecutive missed probes
+    // trigger a reconnect so the silent freeze becomes visible.
     readonly property int heartbeatIntervalMs: 15000
+    /// Maximum time a single ping may wait for its pong. Bounded below the
+    /// interval so a probe always resolves before the next tick is due.
+    readonly property int heartbeatProbeTimeoutMs: 4000
+    /// Extra time a timer callback may run late before the wait is treated as
+    /// a suspend/event-loop pause rather than a missed pong. This is not a
+    /// heartbeat grace period: probes that resolve within their bound still
+    /// count as misses, and a pause never clears already-recorded misses.
+    readonly property int heartbeatDelaySlackMs: 5000
     /// Missed pongs before the link is declared dead. Two, so one dropped
-    /// frame or a busy event loop does not cause a reconnect storm.
+    /// frame does not cause a reconnect storm.
     readonly property int heartbeatMissLimit: 2
 
     // `double`, not `int`: QML's int is 32-bit and Date.now() (~1.79e12)
-    // overflows it, so the idle check saw ~1.8e9 seconds and tore the socket
-    // down on the first tick.
-    property double lastPongAt: 0
+    // overflows it.
+    property double lastHeartbeatTickAt: 0
+    property double heartbeatProbeSentAt: 0
     property int heartbeatMisses: 0
     property bool heartbeatActive: false
+    property string heartbeatProbeId: ""
 
     property Timer heartbeatTimer: Timer {
         interval: root.heartbeatIntervalMs
@@ -115,10 +124,18 @@ QtObject {
         onTriggered: root.sendHeartbeat()
     }
 
+    property Timer heartbeatProbeTimer: Timer {
+        interval: root.heartbeatProbeTimeoutMs
+        repeat: false
+        onTriggered: root.handleHeartbeatProbeTimeout()
+    }
+
     function startHeartbeat() {
         if (root.heartbeatActive) return;
-        root.lastPongAt = Date.now();
         root.heartbeatMisses = 0;
+        root.heartbeatProbeId = "";
+        root.heartbeatProbeTimer.stop();
+        root.lastHeartbeatTickAt = Date.now();
         root.heartbeatActive = true;
         root.heartbeatTimer.restart();
     }
@@ -126,13 +143,96 @@ QtObject {
     function stopHeartbeat() {
         root.heartbeatActive = false;
         root.heartbeatTimer.stop();
+        root.abandonHeartbeatProbe();
+    }
+
+    function abandonHeartbeatProbe() {
+        if (root.heartbeatProbeId !== "") {
+            delete pendingRequests[root.heartbeatProbeId];
+        }
+        root.heartbeatProbeId = "";
+        root.heartbeatProbeTimer.stop();
     }
 
     function sendHeartbeat() {
-        if (!root.socket.connected) return;
-        var idle = Date.now() - root.lastPongAt;
-        if (idle > root.heartbeatIntervalMs * root.heartbeatMissLimit) {
-            console.warn("noxd heartbeat missed", Math.round(idle / 1000) + "s; reconnecting");
+        if (!root.heartbeatActive || !root.socket.connected) return;
+        var now = Date.now();
+        var elapsed = now - root.lastHeartbeatTickAt;
+        var delayed = root.lastHeartbeatTickAt > 0
+            && elapsed > root.heartbeatIntervalMs + root.heartbeatDelaySlackMs;
+        // Track the scheduled tick time separately from Date.now() jumps so a
+        // suspend or blocked event loop is not mistaken for a missed pong.
+        root.lastHeartbeatTickAt = now;
+        if (delayed) {
+            // Discard a probe that was waiting across the pause without
+            // counting it; recorded misses from earlier probes stay until a
+            // pong actually arrives. Probe again immediately with a fresh bound.
+            root.abandonHeartbeatProbe();
+        } else if (root.heartbeatProbeId !== "") {
+            // Never stack a second ping while one probe is still outstanding.
+            return;
+        }
+        root.sendHeartbeatProbe(now);
+    }
+
+    function sendHeartbeatProbe(now) {
+        if (!root.heartbeatActive || !root.socket.connected) return;
+        if (root.heartbeatProbeId !== "") return;
+        requestCounter += 1;
+        var requestId = "shell-" + requestCounter;
+        var request = {
+            version: Protocol.protocolVersion,
+            id: requestId,
+            method: "ping"
+        };
+        pendingRequests[requestId] = {
+            method: "ping",
+            callback: root.handleHeartbeatPong,
+            errorCallback: root.handleHeartbeatProbeFailure,
+            deadline: now + root.heartbeatProbeTimeoutMs,
+            metadata: { method: "ping", params: undefined, internal: "heartbeat" }
+        };
+        root.heartbeatProbeId = requestId;
+        root.heartbeatProbeSentAt = now;
+        root.heartbeatProbeTimer.restart();
+        socket.write(JSON.stringify(request) + "\n");
+        socket.flush();
+    }
+
+    function handleHeartbeatPong() {
+        if (!root.heartbeatActive) return;
+        root.heartbeatProbeId = "";
+        root.heartbeatProbeTimer.stop();
+        root.heartbeatMisses = 0;
+    }
+
+    function handleHeartbeatProbeFailure(code, message) {
+        if (!root.heartbeatActive || root.heartbeatProbeId === "") return;
+        root.abandonHeartbeatProbe();
+        root.noteHeartbeatMiss(Date.now());
+    }
+
+    function handleHeartbeatProbeTimeout() {
+        if (!root.heartbeatActive || root.heartbeatProbeId === "") return;
+        var now = Date.now();
+        var waited = now - root.heartbeatProbeSentAt;
+        delete pendingRequests[root.heartbeatProbeId];
+        root.heartbeatProbeId = "";
+        root.heartbeatProbeTimer.stop();
+        if (waited > root.heartbeatProbeTimeoutMs + root.heartbeatDelaySlackMs) {
+            // The timeout timer itself was delayed by a process pause, so this
+            // probe never received its bounded wait. Probe again fresh.
+            root.lastHeartbeatTickAt = now;
+            root.sendHeartbeatProbe(now);
+            return;
+        }
+        root.noteHeartbeatMiss(now);
+    }
+
+    function noteHeartbeatMiss(now) {
+        root.heartbeatMisses += 1;
+        if (root.heartbeatMisses >= root.heartbeatMissLimit) {
+            console.warn("noxd heartbeat missed", root.heartbeatMisses + " probes; reconnecting");
             // Force the socket down so the normal disconnect path runs: it
             // cancels pending requests, clears the subscription id and
             // schedules the backoff reconnect.
@@ -140,12 +240,7 @@ QtObject {
             root.disconnectSocketDeferred();
             return;
         }
-        root.sendRequest("ping", undefined, root.noteHeartbeatPong, root.noteHeartbeatPong);
-    }
-
-    function noteHeartbeatPong() {
-        root.lastPongAt = Date.now();
-        root.heartbeatMisses = 0;
+        console.warn("noxd heartbeat probe missed", root.heartbeatMisses + "/" + root.heartbeatMissLimit);
     }
 
     // ── Socket ──
@@ -334,6 +429,9 @@ QtObject {
         for (var i = 0; i < keys.length; i++) {
             var id = keys[i];
             var entry = pendingRequests[id];
+            // Heartbeat probes have their own bounded one-at-a-time timer and
+            // must never enter the generic retry policy below.
+            if (entry && entry.metadata && entry.metadata.internal === "heartbeat") continue;
             if (entry && now >= entry.deadline) {
                 // Request timed out
                 console.warn("noxd request timed out:", id, entry.method);
@@ -377,7 +475,7 @@ QtObject {
         // handleSubscription's error callback, which fails the protocol and
         // drops the socket; the normal reconnect path then subscribes exactly
         // once on a fresh connection.
-        if (method === "subscribe") return false;
+        if (method === "subscribe" || method === "ping") return false;
 
         // Never retry actions whose outcome depends on a human or device
         // handshake. Replaying one after a socket reconnect can create a
@@ -417,6 +515,8 @@ QtObject {
         for (var i = 0; i < keys.length; i++) {
             var id = keys[i];
             var entry = pendingRequests[id];
+            if (entry && entry.metadata && entry.metadata.internal === "heartbeat")
+                continue;
             if (entry && entry.metadata) {
                 var request = {
                     version: Protocol.protocolVersion,
@@ -682,6 +782,7 @@ QtObject {
         errorText = message;
         phase = "disconnected";
         connectionStateUpdated("disconnected");
+        root.stopHeartbeat();
         cancelPendingRequests("protocol_failure");
         root.disconnectSocketDeferred();
     }
