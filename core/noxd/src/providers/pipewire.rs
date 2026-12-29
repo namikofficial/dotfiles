@@ -74,7 +74,9 @@ impl PipewireSnapshot {
             let mut map: BTreeMap<&str, Vec<Value>> = BTreeMap::new();
             for stream in &self.streams {
                 if !stream.app.is_empty() {
-                    map.entry(stream.app.as_str()).or_default().push(stream_json(stream));
+                    map.entry(stream.app.as_str())
+                        .or_default()
+                        .push(stream_json(stream));
                 }
             }
             map
@@ -101,10 +103,7 @@ impl PipewireSnapshot {
             ("input_volume".into(), json!(self.master.input_volume)),
             ("output_muted".into(), json!(self.master.output_muted)),
             ("input_muted".into(), json!(self.master.input_muted)),
-            (
-                "default_output".into(),
-                json!(self.master.default_output),
-            ),
+            ("default_output".into(), json!(self.master.default_output)),
             ("default_input".into(), json!(self.master.default_input)),
             ("streams".into(), json!(streams)),
             ("apps".into(), json!(apps)),
@@ -115,10 +114,7 @@ impl PipewireSnapshot {
             ("screen_capture_active".into(), json!(screen_active)),
             ("privacy_known".into(), json!(self.privacy_known)),
             ("screen_capture_known".into(), json!(self.privacy_known)),
-            (
-                "screen_capture_status".into(),
-                json!(status_text),
-            ),
+            ("screen_capture_status".into(), json!(status_text)),
             ("privacy".into(), privacy),
             ("capture_nodes".into(), json!(self.capture_nodes)),
         ]);
@@ -375,11 +371,7 @@ fn drain_signals(signal_rx: &mpsc::Receiver<()>) -> bool {
     drained
 }
 
-fn run(
-    bus: EventBus,
-    stop: Arc<AtomicBool>,
-    receiver: mpsc::Receiver<CommandRequest>,
-) {
+fn run(bus: EventBus, stop: Arc<AtomicBool>, receiver: mpsc::Receiver<CommandRequest>) {
     let (signal_tx, signal_rx) = mpsc::channel();
     let pactl_child = spawn_watcher(
         "pactl",
@@ -421,10 +413,11 @@ fn run(
                 let _ = bus.update_snapshot(provider);
             } else {
                 let event_type = match &previous {
-                    Some(old) if old.privacy_known != snapshot.privacy_known
-                        || old.mic_active != snapshot.mic_active
-                        || old.camera_active != snapshot.camera_active
-                        || old.screen_share_active != snapshot.screen_share_active =>
+                    Some(old)
+                        if old.privacy_known != snapshot.privacy_known
+                            || old.mic_active != snapshot.mic_active
+                            || old.camera_active != snapshot.camera_active
+                            || old.screen_share_active != snapshot.screen_share_active =>
                     {
                         "privacy_changed"
                     }
@@ -571,11 +564,7 @@ pub fn parse_streams(sink_inputs: &Value, source_outputs: &Value) -> Vec<AppStre
             })
             .collect()
     };
-    [
-        parse(sink_inputs, "output"),
-        parse(source_outputs, "input"),
-    ]
-    .concat()
+    [parse(sink_inputs, "output"), parse(source_outputs, "input")].concat()
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -611,10 +600,7 @@ pub fn parse_privacy_nodes(dump: &Value) -> Option<PrivacySignals> {
             .get("media.role")
             .and_then(Value::as_str)
             .unwrap_or("");
-        let node_name = props
-            .get("node.name")
-            .and_then(Value::as_str)
-            .unwrap_or("");
+        let node_name = props.get("node.name").and_then(Value::as_str).unwrap_or("");
         let media_name = props
             .get("media.name")
             .and_then(Value::as_str)
@@ -715,12 +701,7 @@ pub fn read_snapshot() -> PipewireSnapshot {
         .unwrap_or(false);
     let privacy = read_privacy();
     let (camera_active, screen_share_active, privacy_known, capture_nodes) = match privacy {
-        Some(signals) => (
-            signals.camera,
-            signals.screen_share,
-            true,
-            signals.nodes,
-        ),
+        Some(signals) => (signals.camera, signals.screen_share, true, signals.nodes),
         None => (false, false, false, Vec::new()),
     };
     PipewireSnapshot {
@@ -747,20 +728,16 @@ impl PartialEq for PipewireSnapshot {
             && self.screen_share_active == other.screen_share_active
             && self.privacy_known == other.privacy_known
             && self.streams.len() == other.streams.len()
-            && self
-                .streams
-                .iter()
-                .zip(&other.streams)
-                .all(|(a, b)| {
-                    a.id == b.id
-                        && a.app == b.app
-                        && a.application == b.application
-                        && a.name == b.name
-                        && a.media_name == b.media_name
-                        && a.volume == b.volume
-                        && a.muted == b.muted
-                        && a.direction == b.direction
-                })
+            && self.streams.iter().zip(&other.streams).all(|(a, b)| {
+                a.id == b.id
+                    && a.app == b.app
+                    && a.application == b.application
+                    && a.name == b.name
+                    && a.media_name == b.media_name
+                    && a.volume == b.volume
+                    && a.muted == b.muted
+                    && a.direction == b.direction
+            })
     }
 }
 
@@ -841,7 +818,8 @@ mod tests {
         let port = "added:\n\tid: 72\n\tpermissions: rwxm-\n\ttype: PipeWire:Interface:Port (version 3)\n  \tproperties:\n  \t\tport.name = \"monitor_FR\"\n";
         assert!(!port.lines().any(|line| filter.push_line(line)));
 
-        let link = "added:\n\tid: 73\n\tpermissions: rwxm-\n\ttype: PipeWire:Interface:Link (version 3)\n";
+        let link =
+            "added:\n\tid: 73\n\tpermissions: rwxm-\n\ttype: PipeWire:Interface:Link (version 3)\n";
         assert!(!link.lines().any(|line| filter.push_line(line)));
     }
 

@@ -142,13 +142,13 @@ impl HyprTuner {
         check_range("hypr.tuner.border_size", self.border_size as f64, 0.0, 8.0)?;
         check_range("hypr.tuner.blur_size", self.blur_size as f64, 0.0, 16.0)?;
         check_range("hypr.tuner.blur_passes", self.blur_passes as f64, 0.0, 6.0)?;
-        check_range("hypr.tuner.blur_variant", self.blur_variant as f64, 0.0, 3.0)?;
         check_range(
-            "hypr.tuner.animation_speed",
-            self.animation_speed,
-            0.2,
-            2.0,
+            "hypr.tuner.blur_variant",
+            self.blur_variant as f64,
+            0.0,
+            3.0,
         )?;
+        check_range("hypr.tuner.animation_speed", self.animation_speed, 0.2, 2.0)?;
         Ok(())
     }
 
@@ -168,9 +168,7 @@ impl HyprTuner {
 
 fn check_range(path: &str, value: f64, min: f64, max: f64) -> Result<(), String> {
     if !value.is_finite() || value < min || value > max {
-        Err(format!(
-            "{path}: value {value} out of range {min}–{max}"
-        ))
+        Err(format!("{path}: value {value} out of range {min}–{max}"))
     } else {
         Ok(())
     }
@@ -405,7 +403,9 @@ pub struct BatterySettings {
 
 impl Default for BatterySettings {
     fn default() -> Self {
-        Self { conservation: false }
+        Self {
+            conservation: false,
+        }
     }
 }
 
@@ -423,7 +423,12 @@ impl Settings {
         );
         record(
             "appearance.radius",
-            check_range("appearance.radius", self.appearance.radius as f64, 0.0, 36.0),
+            check_range(
+                "appearance.radius",
+                self.appearance.radius as f64,
+                0.0,
+                36.0,
+            ),
         );
         record(
             "appearance.motion",
@@ -473,14 +478,8 @@ impl Settings {
                 23.0,
             ),
         );
-        record(
-            "ai.provider",
-            non_empty("ai.provider", &self.ai.provider),
-        );
-        record(
-            "ai.endpoint",
-            non_empty("ai.endpoint", &self.ai.endpoint),
-        );
+        record("ai.provider", non_empty("ai.provider", &self.ai.provider));
+        record("ai.endpoint", non_empty("ai.endpoint", &self.ai.endpoint));
         record("ai.model", non_empty("ai.model", &self.ai.model));
         record("hypr.tuner", self.hypr.tuner.validate());
         if errors.is_empty() {
@@ -494,10 +493,7 @@ impl Settings {
     pub fn to_map(&self) -> BTreeMap<String, Value> {
         let mut map = BTreeMap::new();
         map.insert("appearance.profile".into(), json!(self.appearance.profile));
-        map.insert(
-            "appearance.density".into(),
-            json!(self.appearance.density),
-        );
+        map.insert("appearance.density".into(), json!(self.appearance.density));
         map.insert("appearance.radius".into(), json!(self.appearance.radius));
         map.insert(
             "appearance.glass_mode".into(),
@@ -541,8 +537,14 @@ impl Settings {
         map.insert("ai.model".into(), json!(self.ai.model));
         map.insert("hypr.tuner".into(), json!(self.hypr.tuner));
         map.insert("hypr.tuner.gaps_in".into(), json!(self.hypr.tuner.gaps_in));
-        map.insert("hypr.tuner.gaps_out".into(), json!(self.hypr.tuner.gaps_out));
-        map.insert("hypr.tuner.rounding".into(), json!(self.hypr.tuner.rounding));
+        map.insert(
+            "hypr.tuner.gaps_out".into(),
+            json!(self.hypr.tuner.gaps_out),
+        );
+        map.insert(
+            "hypr.tuner.rounding".into(),
+            json!(self.hypr.tuner.rounding),
+        );
         map.insert(
             "hypr.tuner.border_size".into(),
             json!(self.hypr.tuner.border_size),
@@ -576,10 +578,7 @@ impl Settings {
             "flow.pomodoro_minutes".into(),
             json!(self.flow.pomodoro_minutes),
         );
-        map.insert(
-            "soundscape.enabled".into(),
-            json!(self.soundscape.enabled),
-        );
+        map.insert("soundscape.enabled".into(), json!(self.soundscape.enabled));
         map.insert(
             "night_light.enabled".into(),
             json!(self.night_light.enabled),
@@ -663,7 +662,8 @@ fn expect_enum<T: std::str::FromStr<Err = String> + Copy>(
     let Value::String(text) = value else {
         return Err(format!("{key}: value must be a string"));
     };
-    text.parse::<T>().map_err(|message| format!("{key}: {message}"))
+    text.parse::<T>()
+        .map_err(|message| format!("{key}: {message}"))
 }
 
 /// Validate one dotted setting key/value pair.
@@ -676,11 +676,20 @@ pub fn validate_setting(key: &str, value: &Value) -> Result<(), String> {
         "appearance.theme_mode" => expect_enum::<ThemeMode>(key, value).map(|_| ()),
         "appearance.theme_variant" => expect_enum::<ThemeVariant>(key, value).map(|_| ()),
         "appearance.locked_palette" => expect_bool(key, value).map(|_| ()),
-        "appearance.motion" | "appearance.transparency" | "ai.provider" | "ai.endpoint"
+        "appearance.motion"
+        | "appearance.transparency"
+        | "ai.provider"
+        | "ai.endpoint"
         | "ai.model" => expect_string(key, value).map(|_| ()),
-        "shell.reduced_motion" | "shell.sound_enabled" | "island.enabled"
-        | "calendar.sync_enabled" | "flow.active" | "flow.shader_enabled"
-        | "soundscape.enabled" | "night_light.enabled" | "night_light.schedule"
+        "shell.reduced_motion"
+        | "shell.sound_enabled"
+        | "island.enabled"
+        | "calendar.sync_enabled"
+        | "flow.active"
+        | "flow.shader_enabled"
+        | "soundscape.enabled"
+        | "night_light.enabled"
+        | "night_light.schedule"
         | "battery.conservation" => expect_bool(key, value).map(|_| ()),
         "bar.mode" => expect_enum::<BarMode>(key, value).map(|_| ()),
         "bar.layout" => expect_enum::<BarLayout>(key, value).map(|_| ()),
@@ -807,15 +816,30 @@ pub fn settings_schema() -> Value {
         ("appearance.radius", integer(0, 36)),
         (
             "appearance.glass_mode",
-            enumeration(&GlassMode::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>()),
+            enumeration(
+                &GlassMode::ALL
+                    .iter()
+                    .map(|v| v.as_str())
+                    .collect::<Vec<_>>(),
+            ),
         ),
         (
             "appearance.theme_mode",
-            enumeration(&ThemeMode::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>()),
+            enumeration(
+                &ThemeMode::ALL
+                    .iter()
+                    .map(|v| v.as_str())
+                    .collect::<Vec<_>>(),
+            ),
         ),
         (
             "appearance.theme_variant",
-            enumeration(&ThemeVariant::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>()),
+            enumeration(
+                &ThemeVariant::ALL
+                    .iter()
+                    .map(|v| v.as_str())
+                    .collect::<Vec<_>>(),
+            ),
         ),
         ("appearance.locked_palette", boolean()),
         ("appearance.motion", string(1)),
@@ -828,7 +852,12 @@ pub fn settings_schema() -> Value {
         ),
         (
             "bar.layout",
-            enumeration(&BarLayout::ALL.iter().map(|v| v.as_str()).collect::<Vec<_>>()),
+            enumeration(
+                &BarLayout::ALL
+                    .iter()
+                    .map(|v| v.as_str())
+                    .collect::<Vec<_>>(),
+            ),
         ),
         ("animation.speed", number(0.0, 2.0)),
         ("island.enabled", boolean()),

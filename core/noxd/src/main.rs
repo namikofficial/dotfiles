@@ -808,9 +808,9 @@ fn handle_client(
                     request => {
                         let outbound_response =
                             match handle_request(request, &bus, &settings, &controls) {
-                            Ok(result) => response(request_id, result),
-                            Err(error) => error_response(request_id, error),
-                        };
+                                Ok(result) => response(request_id, result),
+                                Err(error) => error_response(request_id, error),
+                            };
                         outbound
                             .send(Outbound::Response(outbound_response))
                             .map_err(|_| {

@@ -470,11 +470,7 @@ mod tests {
     #[test]
     fn version_above_u32_max_is_rejected_without_truncation() {
         // u32::MAX + 1 used to truncate to 0 and u32::MAX + 2 to version 1.
-        for raw in [
-            u64::from(u32::MAX) + 1,
-            u64::from(u32::MAX) + 2,
-            u64::MAX,
-        ] {
+        for raw in [u64::from(u32::MAX) + 1, u64::from(u32::MAX) + 2, u64::MAX] {
             let payload = format!(r#"{{"version":{raw},"id":"huge","method":"ping"}}"#);
             match decode_request(&payload) {
                 Err(DecodeError::InvalidRequest(message)) => {

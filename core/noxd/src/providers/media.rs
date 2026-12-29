@@ -574,13 +574,7 @@ fn spawn_artwork_worker(
     thread::spawn(move || {
         while let Ok(job) = request_rx.recv() {
             let path = fetch_and_store_artwork(&job.url, &config).ok().flatten();
-            if done_tx
-                .send(ArtworkDone {
-                    url: job.url,
-                    path,
-                })
-                .is_err()
-            {
+            if done_tx.send(ArtworkDone { url: job.url, path }).is_err() {
                 break;
             }
         }

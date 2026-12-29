@@ -1,6 +1,4 @@
-use crate::{
-    cache_home, command_exists, print_json, state_home, validate_name, Client, CliError,
-};
+use crate::{cache_home, command_exists, print_json, state_home, validate_name, CliError, Client};
 use clap::{Args, Subcommand};
 use noxflow_ipc::{ProviderStatus, Request, Response};
 use serde_json::{json, Value};
@@ -172,9 +170,9 @@ fn snapshot_data() -> Value {
 
 fn safe_label(label: &str) -> Result<String, CliError> {
     if !label.is_empty()
-        && label
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.'))
+        && label.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.')
+        })
     {
         Ok(label.to_owned())
     } else {
@@ -192,10 +190,12 @@ pub(crate) fn run_snapshot(json: bool, label: Option<String>) -> Result<(), CliE
         None => String::new(),
     };
     let directory = state_home().join("noxctl/snapshots");
-    fs::create_dir_all(&directory)
-        .map_err(|error| CliError::Local(format!("unable to create {}: {error}", directory.display())))?;
+    fs::create_dir_all(&directory).map_err(|error| {
+        CliError::Local(format!("unable to create {}: {error}", directory.display()))
+    })?;
     let path = directory.join(format!("snapshot-{created}{suffix}.json"));
-    let body = serde_json::to_string_pretty(&snapshot).map_err(|error| CliError::Local(error.to_string()))?;
+    let body = serde_json::to_string_pretty(&snapshot)
+        .map_err(|error| CliError::Local(error.to_string()))?;
     let mut file = OpenOptions::new()
         .create(true)
         .write(true)
@@ -276,7 +276,9 @@ pub(crate) fn run_brief(client: &Client, json: bool) -> Result<(), CliError> {
             data["daemon"]["providers_available"]
                 .as_u64()
                 .unwrap_or_default(),
-            data["daemon"]["providers_total"].as_u64().unwrap_or_default()
+            data["daemon"]["providers_total"]
+                .as_u64()
+                .unwrap_or_default()
         );
     } else {
         println!("noxd: unavailable");
@@ -384,7 +386,10 @@ fn api_root(endpoint: &str) -> String {
 }
 
 fn chat_url(endpoint: &str) -> String {
-    if endpoint.trim_end_matches('/').ends_with("/chat/completions") {
+    if endpoint
+        .trim_end_matches('/')
+        .ends_with("/chat/completions")
+    {
         endpoint.trim_end_matches('/').to_owned()
     } else {
         format!("{}/chat/completions", api_root(endpoint))
@@ -447,7 +452,10 @@ pub(crate) fn run_ai(client: &Client, json: bool, command: AiCommand) -> Result<
                     }
                 }
             } else {
-                println!("{}", serde_json::to_string_pretty(&parsed).unwrap_or_default());
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&parsed).unwrap_or_default()
+                );
             }
             Ok(())
         }
@@ -527,7 +535,8 @@ fn bridge_ctl_path() -> Result<PathBuf, CliError> {
     let root = env::var_os("NOX_BROWSER_BRIDGE_DIR")
         .map(PathBuf::from)
         .or_else(|| {
-            env::var_os("HOME").map(|home| PathBuf::from(home).join("Documents/code/nox-browser-bridge"))
+            env::var_os("HOME")
+                .map(|home| PathBuf::from(home).join("Documents/code/nox-browser-bridge"))
         })
         .ok_or_else(|| CliError::Local("HOME is not set".into()))?;
     let ctl = root.join("dist/server/ctl.js");

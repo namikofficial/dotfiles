@@ -36,7 +36,11 @@ pub(super) fn run(
     };
     match tag_commit(&repo, &tag)? {
         Some(commit) if commit == head => {
-            report.item(&tag, if cx.dry { "would-keep" } else { "existing" }, Value::Null);
+            report.item(
+                &tag,
+                if cx.dry { "would-keep" } else { "existing" },
+                Value::Null,
+            );
         }
         Some(commit) => {
             let short = &commit[..7.min(commit.len())];
@@ -252,7 +256,11 @@ fn config_value(line: &str, key: &str) -> Option<String> {
     let value = value
         .strip_prefix('"')
         .and_then(|value| value.strip_suffix('"'))
-        .or_else(|| value.strip_prefix('\'').and_then(|value| value.strip_suffix('\'')))
+        .or_else(|| {
+            value
+                .strip_prefix('\'')
+                .and_then(|value| value.strip_suffix('\''))
+        })
         .unwrap_or(value);
     (!value.is_empty()).then(|| value.to_owned())
 }

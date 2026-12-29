@@ -124,11 +124,7 @@ pub fn start(bus: EventBus, stop: Arc<AtomicBool>) -> (thread::JoinHandle<()>, C
     (thread, control)
 }
 
-fn run(
-    bus: EventBus,
-    stop: Arc<AtomicBool>,
-    receiver: mpsc::Receiver<CommandRequest>,
-) {
+fn run(bus: EventBus, stop: Arc<AtomicBool>, receiver: mpsc::Receiver<CommandRequest>) {
     let (wake_tx, wake_rx) = mpsc::channel();
     let signal_rx = subscribe_signals();
     // Media playback changes are event-driven too; subscribe to the media
@@ -175,8 +171,8 @@ fn run(
                     Err(_) => {
                         if !unavailable {
                             let state = SessionLockState::default();
-                            let _ = bus
-                                .update_snapshot(state.snapshot(ProviderStatus::Unavailable));
+                            let _ =
+                                bus.update_snapshot(state.snapshot(ProviderStatus::Unavailable));
                             unavailable = true;
                         }
                         thread::sleep(Duration::from_millis(500));
@@ -229,22 +225,16 @@ fn run(
                     drop(inhibitor.take());
                     if !unavailable {
                         let state = SessionLockState::default();
-                        let _ = bus.update_snapshot(
-                            state.snapshot(ProviderStatus::Unavailable),
-                        );
+                        let _ = bus.update_snapshot(state.snapshot(ProviderStatus::Unavailable));
                         unavailable = true;
                     }
                 }
             }
         }
         match wake_rx.recv_timeout(Duration::from_millis(250)) {
-            Ok(()) => {
-                while wake_rx.try_recv().is_ok() {}
-            }
+            Ok(()) => while wake_rx.try_recv().is_ok() {},
             Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                thread::sleep(Duration::from_millis(250))
-            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => thread::sleep(Duration::from_millis(250)),
         }
     }
 }
@@ -314,12 +304,7 @@ fn read_state(connection: &Connection, media_playing: bool) -> io::Result<Sessio
 }
 
 fn acquire_inhibitor(connection: &Connection) -> zbus::Result<OwnedFd> {
-    let manager = Proxy::new(
-        connection,
-        LOGIN1_SERVICE,
-        LOGIN1_PATH,
-        LOGIN1_MANAGER,
-    )?;
+    let manager = Proxy::new(connection, LOGIN1_SERVICE, LOGIN1_PATH, LOGIN1_MANAGER)?;
     manager.call(
         "Inhibit",
         &(

@@ -132,10 +132,9 @@ impl SettingsStore {
             let settings = self.lock();
             serde_json::to_string_pretty(&*settings)?
         };
-        let parent = self
-            .path
-            .parent()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "settings path has no parent"))?;
+        let parent = self.path.parent().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "settings path has no parent")
+        })?;
         fs::create_dir_all(parent)?;
         let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
         let nonce = SystemTime::now()
@@ -187,7 +186,10 @@ mod tests {
             settings.get("appearance.profile"),
             Some(&json!("material-expressive"))
         );
-        assert_eq!(settings.get("appearance.glass_mode"), Some(&json!("liquid")));
+        assert_eq!(
+            settings.get("appearance.glass_mode"),
+            Some(&json!("liquid"))
+        );
         assert_eq!(settings.get("bar.layout"), Some(&json!("pills")));
         assert!(settings.contains_key("hypr.tuner"));
         assert!(settings.contains_key("flow.active"));
@@ -259,9 +261,7 @@ mod tests {
         store
             .set("appearance.glass_mode", json!("frosted"))
             .unwrap();
-        assert!(store
-            .set("appearance.glass_mode", json!("plasma"))
-            .is_err());
+        assert!(store.set("appearance.glass_mode", json!("plasma")).is_err());
         store
             .set("appearance.theme_variant", json!("vibrant"))
             .unwrap();

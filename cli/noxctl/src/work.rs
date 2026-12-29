@@ -57,9 +57,9 @@ fn resolve_project(arg: &str) -> Result<PathBuf, CliError> {
         });
     }
     if let Some(path) = git_worktree_for(arg) {
-        return path.canonicalize().map_err(|error| {
-            CliError::Usage(format!("worktree unavailable: {arg} ({error})"))
-        });
+        return path
+            .canonicalize()
+            .map_err(|error| CliError::Usage(format!("worktree unavailable: {arg} ({error})")));
     }
     let home = env::var_os("HOME")
         .map(PathBuf::from)
@@ -77,9 +77,9 @@ fn resolve_project(arg: &str) -> Result<PathBuf, CliError> {
     }
     for candidate in candidates {
         if candidate.is_dir() {
-            return candidate.canonicalize().map_err(|error| {
-                CliError::Usage(format!("project unavailable: {arg} ({error})"))
-            });
+            return candidate
+                .canonicalize()
+                .map_err(|error| CliError::Usage(format!("project unavailable: {arg} ({error})")));
         }
     }
     Err(CliError::Usage(format!("unknown project: {arg}")))
@@ -171,9 +171,7 @@ fn attach(session: &str, json: bool) -> Result<bool, CliError> {
             .status()
             .map_err(|error| CliError::Local(format!("unable to attach tmux: {error}")))?;
         if !status.success() {
-            return Err(CliError::Local(format!(
-                "tmux attach failed with {status}"
-            )));
+            return Err(CliError::Local(format!("tmux attach failed with {status}")));
         }
         return Ok(true);
     }

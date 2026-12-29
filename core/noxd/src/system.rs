@@ -142,22 +142,16 @@ pub fn active_graphical_session(connection: &Connection) -> io::Result<SessionId
         else {
             continue;
         };
-        let class: String = session
-            .get_property::<String>("Class")
-            .unwrap_or_default();
+        let class: String = session.get_property::<String>("Class").unwrap_or_default();
         if class != "user" {
             continue;
         }
-        let session_type: String = session
-            .get_property::<String>("Type")
-            .unwrap_or_default();
+        let session_type: String = session.get_property::<String>("Type").unwrap_or_default();
         if !is_graphical_session_type(&session_type) {
             continue;
         }
         let active: bool = session.get_property::<bool>("Active").unwrap_or(false);
-        let state: String = session
-            .get_property::<String>("State")
-            .unwrap_or_default();
+        let state: String = session.get_property::<String>("State").unwrap_or_default();
         if !(active || state == "active") {
             continue;
         }
@@ -215,9 +209,10 @@ pub fn lock_session() -> Result<(), SystemError> {
         (Ok(()), Some(Err(error))) => Err(SystemError::Io(error)),
         (Err(_), Some(Ok(()))) => Ok(()),
         (Err(error), None) => Err(error),
-        (Err(error), Some(Err(script_error))) => {
-            Err(SystemError::Io(format!("{}; {script_error}", error.message())))
-        }
+        (Err(error), Some(Err(script_error))) => Err(SystemError::Io(format!(
+            "{}; {script_error}",
+            error.message()
+        ))),
     }
 }
 
@@ -241,7 +236,9 @@ fn lock_session_logind() -> Result<(), SystemError> {
         let fallback_result: zbus::Result<()> =
             manager.call("LockSession", &(session.id.as_str(),));
         fallback_result.map_err(|fallback| {
-            SystemError::Io(format!("session lock failed: {error}; fallback: {fallback}"))
+            SystemError::Io(format!(
+                "session lock failed: {error}; fallback: {fallback}"
+            ))
         })?;
     }
     Ok(())
@@ -322,9 +319,9 @@ pub fn perform_power_action(action: PowerAction) -> Result<(), SystemError> {
     let connection = Connection::system()
         .map_err(|error| SystemError::Io(format!("logind unavailable: {error}")))?;
     let manager = manager(&connection).map_err(|error| SystemError::Io(error.to_string()))?;
-    let can: String = manager
-        .call(action.can_method(), &())
-        .map_err(|error| SystemError::Io(format!("logind {} failed: {error}", action.can_method())))?;
+    let can: String = manager.call(action.can_method(), &()).map_err(|error| {
+        SystemError::Io(format!("logind {} failed: {error}", action.can_method()))
+    })?;
     let blockers = if can == "inhibited" {
         check_inhibitors(&manager, action)
     } else {

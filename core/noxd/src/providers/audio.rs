@@ -165,9 +165,9 @@ impl Control {
         self.sender
             .send((command, reply))
             .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "audio provider stopped"))?;
-        receiver.recv().map_err(|_| {
-            io::Error::new(io::ErrorKind::BrokenPipe, "audio action worker stopped")
-        })?
+        receiver
+            .recv()
+            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "audio action worker stopped"))?
     }
 }
 
@@ -638,14 +638,7 @@ mod tests {
             "properties": { "application.name": "Chromium" },
             "volume": { "front-left": { "value_percent": "64%" } }
         }]);
-        let state = parse_state(
-            &sinks,
-            &sinks,
-            &sink_inputs,
-            &json!([]),
-            None,
-            None,
-        );
+        let state = parse_state(&sinks, &sinks, &sink_inputs, &json!([]), None, None);
         assert_eq!(state.streams.len(), 1);
         assert_eq!(state.streams[0].id, 60);
         assert_eq!(state.streams[0].volume, 64);

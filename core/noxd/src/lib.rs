@@ -23,7 +23,9 @@ pub const DEFAULT_QUEUE_CAPACITY: usize = 256;
 pub const MAX_SUBSCRIBERS: usize = 256;
 
 fn lock_state(mutex: &Mutex<State>) -> MutexGuard<'_, State> {
-    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 struct IslandTestEvent {
@@ -264,10 +266,7 @@ impl EventSubscription {
             Ok(event) => Ok(event),
             Err(error) => {
                 let already_sent = self.notice_sent.replace(true);
-                if let Some(notice) = self
-                    .lagged
-                    .notice(self.bus.stream_id(), already_sent)
-                {
+                if let Some(notice) = self.lagged.notice(self.bus.stream_id(), already_sent) {
                     self.notice_sent.set(true);
                     Ok(Arc::new(notice))
                 } else {
@@ -291,10 +290,7 @@ impl EventSubscription {
             Ok(event) => Ok(event),
             Err(mpsc::TryRecvError::Disconnected) => {
                 let already_sent = self.notice_sent.replace(true);
-                if let Some(notice) = self
-                    .lagged
-                    .notice(self.bus.stream_id(), already_sent)
-                {
+                if let Some(notice) = self.lagged.notice(self.bus.stream_id(), already_sent) {
                     Ok(Arc::new(notice))
                 } else {
                     self.notice_sent.set(already_sent);
@@ -513,10 +509,7 @@ impl EventBus {
         state
             .providers
             .insert(event.provider().to_owned(), snapshot);
-        state.sequence = state
-            .sequence
-            .checked_add(1)
-            .ok_or(BusError::Closed)?;
+        state.sequence = state.sequence.checked_add(1).ok_or(BusError::Closed)?;
         let envelope = Arc::new(EventEnvelope {
             protocol_version: PROTOCOL_VERSION,
             timestamp: timestamp(),

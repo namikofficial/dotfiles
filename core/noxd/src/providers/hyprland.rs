@@ -370,11 +370,7 @@ fn apply_event(line: &str, state: &Mutex<HyprlandState>) -> Option<(HyprlandEven
             let (monitor, workspace) = split_once(payload);
             current.focused_monitor = monitor.clone();
             set_active_workspace(&mut current, Some(&monitor), json!({"name": workspace}));
-            vec![
-                Query::ActiveWorkspace,
-                Query::Monitors,
-                Query::ActiveWindow,
-            ]
+            vec![Query::ActiveWorkspace, Query::Monitors, Query::ActiveWindow]
         }
         "focusedmonv2" => {
             let (monitor, workspace_id) = split_once(payload);
@@ -384,11 +380,7 @@ fn apply_event(line: &str, state: &Mutex<HyprlandState>) -> Option<(HyprlandEven
                 Some(&monitor),
                 workspace_value(workspace_id, String::new()),
             );
-            vec![
-                Query::ActiveWorkspace,
-                Query::Monitors,
-                Query::ActiveWindow,
-            ]
+            vec![Query::ActiveWorkspace, Query::Monitors, Query::ActiveWindow]
         }
         "openwindow" | "closewindow" | "movewindow" | "urgent" | "windowtitle" => {
             if kind == "closewindow" {

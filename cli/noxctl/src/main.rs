@@ -532,9 +532,9 @@ fn surface_spec(surface: Surface) -> &'static SurfaceSpec {
         .expect("every Surface has a table entry")
 }
 fn direct_surface_spec(name: &str) -> Option<&'static SurfaceSpec> {
-    SURFACES.iter().find(|spec| {
-        spec.name == name || spec.aliases.contains(&name)
-    })
+    SURFACES
+        .iter()
+        .find(|spec| spec.name == name || spec.aliases.contains(&name))
 }
 #[derive(Subcommand, Debug)]
 enum ProfileCommand {
@@ -755,9 +755,7 @@ pub(crate) fn client(cli: &Cli) -> Client {
     }
 }
 pub(crate) fn home_dir() -> PathBuf {
-    env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default()
+    env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
 }
 pub(crate) fn config_home() -> PathBuf {
     env::var_os("XDG_CONFIG_HOME")
@@ -1560,9 +1558,7 @@ fn execute(cli: Cli) -> Result<(), CliError> {
         CommandGroup::Logs { follow, provider } => {
             run_logs(follow, provider.as_deref(), json_output)
         }
-        CommandGroup::Doctor { full, perf, fix } => {
-            doctor::run(&c, json_output, full, perf, fix)
-        }
+        CommandGroup::Doctor { full, perf, fix } => doctor::run(&c, json_output, full, perf, fix),
     }
 }
 

@@ -1,4 +1,4 @@
-use crate::{cache_home, config_home, print_json, Client, CliError};
+use crate::{cache_home, config_home, print_json, CliError, Client};
 use clap::{Subcommand, ValueEnum};
 use noxflow_ipc::{Request, Response};
 use serde_json::{json, Value};
@@ -138,7 +138,9 @@ fn set_setting(client: &Client, key: &str, value: Value, id: &str) -> Result<Val
         id,
     )?;
     match response {
-        Response::SettingUpdated(updated) => Ok(json!({"key": updated.key, "value": updated.value})),
+        Response::SettingUpdated(updated) => {
+            Ok(json!({"key": updated.key, "value": updated.value}))
+        }
         _ => Err(CliError::Protocol(format!(
             "daemon returned an unexpected response to {id}"
         ))),
@@ -189,10 +191,8 @@ pub(crate) fn run(client: &Client, json: bool, command: ThemeCommand) -> Result<
                 json!(value),
                 "theme-variant",
             )?;
-            let (synced, output) = sync_if_available(&[
-                OsString::from("--variant"),
-                OsString::from(value),
-            ])?;
+            let (synced, output) =
+                sync_if_available(&[OsString::from("--variant"), OsString::from(value)])?;
             report_setting(json, setting, synced, output);
             Ok(())
         }

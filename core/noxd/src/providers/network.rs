@@ -289,8 +289,7 @@ fn subscribe_signals() -> Option<mpsc::Receiver<()>> {
             let tx = tx.clone();
             let connection = connection.clone();
             threads.push(thread::spawn(move || {
-                let Ok(mut messages) =
-                    MessageIterator::for_match_rule(rule, &connection, Some(64))
+                let Ok(mut messages) = MessageIterator::for_match_rule(rule, &connection, Some(64))
                 else {
                     return;
                 };
@@ -330,7 +329,8 @@ impl IwdAgent {
         *self
             .pending
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(PendingSecret { ssid, passphrase });
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+            Some(PendingSecret { ssid, passphrase });
     }
 
     fn clear(&self) {
@@ -397,12 +397,7 @@ fn build_connection() -> io::Result<(Connection, IwdAgent)> {
         .map_err(io::Error::other)?
         .build()
         .map_err(io::Error::other)?;
-    if let Ok(manager) = Proxy::new(
-        &connection,
-        IWD_SERVICE,
-        IWD_ROOT,
-        IWD_AGENT_MANAGER,
-    ) {
+    if let Ok(manager) = Proxy::new(&connection, IWD_SERVICE, IWD_ROOT, IWD_AGENT_MANAGER) {
         if let Ok(path) = OwnedObjectPath::try_from(IWD_AGENT_PATH) {
             let _: Result<(), _> = manager.call("RegisterAgent", &(path,));
         }
@@ -457,7 +452,9 @@ fn device_properties<'a>(
     objects: &'a ManagedObjects,
     station: &OwnedObjectPath,
 ) -> Option<&'a HashMap<String, OwnedValue>> {
-    objects.get(station).and_then(|interfaces| interfaces.get(IWD_DEVICE))
+    objects
+        .get(station)
+        .and_then(|interfaces| interfaces.get(IWD_DEVICE))
 }
 
 struct NetworkRecord {
@@ -523,20 +520,15 @@ fn iwd_summary(connection: &Connection) -> zbus::Result<(NetworkState, Option<St
     let Some(station_path) = station else {
         return Ok((state, None));
     };
-    let station_proxy = Proxy::new(
-        connection,
-        IWD_SERVICE,
-        station_path.as_str(),
-        IWD_STATION,
-    )?;
+    let station_proxy = Proxy::new(connection, IWD_SERVICE, station_path.as_str(), IWD_STATION)?;
     let station_state: String = station_proxy.get_property("State").unwrap_or_default();
     let connected_path = station_proxy
         .get_property::<OwnedObjectPath>("ConnectedNetwork")
         .ok()
         .map(|path| path.to_string())
         .filter(|path| path != "/");
-    let interface = device_properties(&objects, &station_path)
-        .and_then(|props| string_property(props, "Name"));
+    let interface =
+        device_properties(&objects, &station_path).and_then(|props| string_property(props, "Name"));
     let device_powered = device_properties(&objects, &station_path)
         .and_then(|props| bool_property(props, "Powered"));
     let adapter_powered = device_properties(&objects, &station_path)
@@ -660,14 +652,8 @@ fn networkd_link_state(connection: &Connection, interface: &str) -> zbus::Result
         NETWORK1_PATH,
         NETWORK1_MANAGER,
     )?;
-    let (_index, path): (i32, OwnedObjectPath) =
-        manager.call("GetLinkByName", &(interface,))?;
-    let link = Proxy::new(
-        connection,
-        NETWORK1_SERVICE,
-        path.as_str(),
-        NETWORK1_LINK,
-    )?;
+    let (_index, path): (i32, OwnedObjectPath) = manager.call("GetLinkByName", &(interface,))?;
+    let link = Proxy::new(connection, NETWORK1_SERVICE, path.as_str(), NETWORK1_LINK)?;
     let online_state: String = link.get_property("OnlineState").unwrap_or_default();
     let operational_state: String = link.get_property("OperationalState").unwrap_or_default();
     let address_state: String = link.get_property("AddressState").unwrap_or_default();
@@ -727,10 +713,7 @@ impl Drop for IfAddrsGuard {
 }
 
 fn prefix_bits(bytes: &[u8]) -> u8 {
-    bytes
-        .iter()
-        .map(|byte| byte.count_ones() as u8)
-        .sum::<u8>()
+    bytes.iter().map(|byte| byte.count_ones() as u8).sum::<u8>()
 }
 
 pub fn interface_addresses(interface: &str) -> io::Result<(Vec<String>, Vec<String>)> {
@@ -748,8 +731,7 @@ pub fn interface_addresses(interface: &str) -> io::Result<(Vec<String>, Vec<Stri
     while !current.is_null() {
         let entry = unsafe { &*current };
         if !entry.ifa_name.is_null() && !entry.ifa_addr.is_null() {
-            let name = unsafe { CStr::from_ptr(entry.ifa_name) }
-                .to_string_lossy();
+            let name = unsafe { CStr::from_ptr(entry.ifa_name) }.to_string_lossy();
             if name == interface {
                 let family = unsafe { (*entry.ifa_addr).sa_family as i32 };
                 if family == libc::AF_INET {
@@ -801,14 +783,15 @@ fn execute(connection: &Connection, agent: &IwdAgent, command: &CommandRequest) 
         ));
     }
     let objects = iwd_objects(connection).map_err(|error| io::Error::other(error.to_string()))?;
-    let station = station_path(&objects).ok_or_else(|| {
-        io::Error::new(io::ErrorKind::NotFound, "no iwd station available")
-    })?;
+    let station = station_path(&objects)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no iwd station available"))?;
     match command {
         CommandRequest::WifiSetEnabled(enabled) => {
             let adapter_path = device_properties(&objects, &station)
                 .and_then(|props| path_property(props, "Adapter"))
-                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no iwd adapter available"))?;
+                .ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::NotFound, "no iwd adapter available")
+                })?;
             let adapter = Proxy::new(connection, IWD_SERVICE, adapter_path.as_str(), IWD_ADAPTER)
                 .map_err(|error| io::Error::other(error.to_string()))?;
             adapter
@@ -816,13 +799,8 @@ fn execute(connection: &Connection, agent: &IwdAgent, command: &CommandRequest) 
                 .map_err(|error| io::Error::other(error.to_string()))
         }
         CommandRequest::Refresh => {
-            let station_proxy = Proxy::new(
-                connection,
-                IWD_SERVICE,
-                station.as_str(),
-                IWD_STATION,
-            )
-            .map_err(|error| io::Error::other(error.to_string()))?;
+            let station_proxy = Proxy::new(connection, IWD_SERVICE, station.as_str(), IWD_STATION)
+                .map_err(|error| io::Error::other(error.to_string()))?;
             let _: () = station_proxy
                 .call("Scan", &())
                 .map_err(|error| io::Error::other(error.to_string()))?;
@@ -852,13 +830,8 @@ fn execute(connection: &Connection, agent: &IwdAgent, command: &CommandRequest) 
             Ok(())
         }
         CommandRequest::DisconnectWifi => {
-            let station_proxy = Proxy::new(
-                connection,
-                IWD_SERVICE,
-                station.as_str(),
-                IWD_STATION,
-            )
-            .map_err(|error| io::Error::other(error.to_string()))?;
+            let station_proxy = Proxy::new(connection, IWD_SERVICE, station.as_str(), IWD_STATION)
+                .map_err(|error| io::Error::other(error.to_string()))?;
             let _: () = station_proxy
                 .call("Disconnect", &())
                 .map_err(|error| io::Error::other(error.to_string()))?;
@@ -889,9 +862,9 @@ fn connect_network(
     let _ = station;
     let proxy = Proxy::new(connection, IWD_SERVICE, network.as_str(), IWD_NETWORK)
         .map_err(|error| io::Error::other(error.to_string()))?;
-    let _: () = proxy
-        .call("Connect", &())
-        .map_err(|error| io::Error::other(format!("iwd rejected the network connection: {error}")))?;
+    let _: () = proxy.call("Connect", &()).map_err(|error| {
+        io::Error::other(format!("iwd rejected the network connection: {error}"))
+    })?;
     Ok(())
 }
 

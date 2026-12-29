@@ -82,7 +82,10 @@ impl DevResourcesState {
             ("generated_at".into(), json!(self.generated_at)),
             ("ports".into(), json!(ports)),
             ("ports_source".into(), json!(self.ports_source)),
-            ("listening_ports".into(), json!(self.ports.iter().map(DevPort::value).collect::<Vec<_>>())),
+            (
+                "listening_ports".into(),
+                json!(self.ports.iter().map(DevPort::value).collect::<Vec<_>>()),
+            ),
             ("containers".into(), json!(self.containers)),
             (
                 "docker".into(),
@@ -95,18 +98,9 @@ impl DevResourcesState {
             ("docker_available".into(), json!(self.docker_available)),
             ("sparklines".into(), sparklines.clone()),
             ("resources".into(), sparklines.clone()),
-            (
-                "cpu_sparkline".into(),
-                json!(self.sparklines.cpu),
-            ),
-            (
-                "memory_sparkline".into(),
-                json!(self.sparklines.memory),
-            ),
-            (
-                "network_sparkline".into(),
-                json!(self.sparklines.network),
-            ),
+            ("cpu_sparkline".into(), json!(self.sparklines.cpu)),
+            ("memory_sparkline".into(), json!(self.sparklines.memory)),
+            ("network_sparkline".into(), json!(self.sparklines.network)),
         ]);
         if let Some(error) = &self.docker_error {
             data.insert("docker_error".into(), json!(error));
@@ -153,10 +147,7 @@ pub struct Control {
 impl Control {
     pub fn refresh(&self) -> io::Result<()> {
         self.sender.send(CommandRequest::Refresh).map_err(|_| {
-            io::Error::new(
-                io::ErrorKind::BrokenPipe,
-                "dev_resources provider stopped",
-            )
+            io::Error::new(io::ErrorKind::BrokenPipe, "dev_resources provider stopped")
         })
     }
 }
@@ -224,8 +215,7 @@ impl SparklineSampler {
                 if delta_total == 0 {
                     0.0
                 } else {
-                    (100.0 * (delta_total.saturating_sub(delta_idle)) as f64
-                        / delta_total as f64)
+                    (100.0 * (delta_total.saturating_sub(delta_idle)) as f64 / delta_total as f64)
                         .round()
                 }
             }
@@ -312,11 +302,7 @@ fn sample_load() -> Option<f64> {
     text.split_whitespace().next()?.parse().ok()
 }
 
-fn run(
-    bus: EventBus,
-    stop: Arc<AtomicBool>,
-    receiver: mpsc::Receiver<CommandRequest>,
-) {
+fn run(bus: EventBus, stop: Arc<AtomicBool>, receiver: mpsc::Receiver<CommandRequest>) {
     let mut sampler = SparklineSampler::new();
     let mut state = DevResourcesState::default();
     let mut previous: Option<DevResourcesState> = None;
@@ -435,11 +421,7 @@ pub fn parse_ports_markdown(markdown: &str) -> Vec<DevPort> {
         if !line.starts_with('|') || !line.ends_with('|') {
             continue;
         }
-        let cells: Vec<&str> = line
-            .trim_matches('|')
-            .split('|')
-            .map(str::trim)
-            .collect();
+        let cells: Vec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
         if cells.len() < 2 {
             continue;
         }
@@ -569,7 +551,10 @@ mod tests {
         let provider = state.snapshot(ProviderStatus::Available);
         assert_eq!(provider.data["ports"][0]["port"], json!(3001));
         assert_eq!(provider.data["docker_available"], json!(true));
-        assert_eq!(provider.data["docker"]["containers"][0]["name"], json!("redis"));
+        assert_eq!(
+            provider.data["docker"]["containers"][0]["name"],
+            json!("redis")
+        );
         assert_eq!(provider.data["sparklines"]["cpu"][0], json!(12.5));
         assert_eq!(provider.data["memory_sparkline"][0], json!(40.0));
     }

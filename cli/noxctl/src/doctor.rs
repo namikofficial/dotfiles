@@ -1,4 +1,4 @@
-use crate::{command_exists, print_json, Client, CliError};
+use crate::{command_exists, print_json, CliError, Client};
 use noxflow_config::ConfigLoader;
 use noxflow_ipc::Request;
 use serde_json::{json, Value};
@@ -74,10 +74,7 @@ pub(crate) fn run(
                 .join("; "),
         )),
     }
-    checks.push(Check::ok(
-        "socket",
-        client.socket.display().to_string(),
-    ));
+    checks.push(Check::ok("socket", client.socket.display().to_string()));
 
     if full {
         for program in ["systemctl", "qmllint", "quickshell"] {
@@ -142,10 +139,7 @@ pub(crate) fn run(
                 )),
             }
         } else {
-            checks.push(Check::fail(
-                "shell",
-                "noxflow-shell.service is not active",
-            ));
+            checks.push(Check::fail("shell", "noxflow-shell.service is not active"));
         }
     }
 
@@ -408,9 +402,7 @@ fn scx_lavd_state() -> (Option<String>, Option<String>, bool) {
         .ok()
         .map(|value| value.trim().to_owned());
     let active = state.as_deref() == Some("enabled")
-        && ops
-            .as_deref()
-            .is_some_and(|ops| ops.contains("scx_lavd"));
+        && ops.as_deref().is_some_and(|ops| ops.contains("scx_lavd"));
     (state, ops, active)
 }
 

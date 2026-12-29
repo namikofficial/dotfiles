@@ -1,4 +1,4 @@
-use crate::{print_json, Client, CliError};
+use crate::{print_json, CliError, Client};
 use clap::Subcommand;
 use noxflow_config::{default_setting, default_settings, validate_setting, validate_settings_map};
 use noxflow_ipc::{Request, Response};
@@ -18,7 +18,10 @@ pub(crate) enum SettingsCommand {
     /// Print the JSON Schema for typed runtime settings.
     Schema,
     /// Validate the daemon settings map or a single key/value pair.
-    Validate { key: Option<String>, value: Option<String> },
+    Validate {
+        key: Option<String>,
+        value: Option<String>,
+    },
 }
 
 pub(crate) fn run(client: &Client, json: bool, command: SettingsCommand) -> Result<(), CliError> {

@@ -96,7 +96,11 @@ impl ActivitySnapshot {
             ("count".into(), json!(self.items.len())),
             (
                 "items".into(),
-                json!(self.items.iter().map(ActivityItem::value).collect::<Vec<_>>()),
+                json!(self
+                    .items
+                    .iter()
+                    .map(ActivityItem::value)
+                    .collect::<Vec<_>>()),
             ),
             ("agents".into(), json!(agents)),
             ("builds".into(), json!(builds)),
@@ -105,22 +109,25 @@ impl ActivitySnapshot {
                 "command".into(),
                 json!(primary.map(|item| item.command.clone()).unwrap_or_default()),
             ),
-            (
-                "pid".into(),
-                json!(primary.map(|item| item.pid)),
-            ),
+            ("pid".into(), json!(primary.map(|item| item.pid))),
             (
                 "elapsed_seconds".into(),
                 json!(primary.map(|item| item.elapsed_seconds).unwrap_or(0)),
             ),
             (
                 "tmux_pane".into(),
-                json!(primary.and_then(|item| item.tmux_pane.clone()).unwrap_or_default()),
+                json!(primary
+                    .and_then(|item| item.tmux_pane.clone())
+                    .unwrap_or_default()),
             ),
         ]);
         data.insert(
             "processes".into(),
-            json!(self.items.iter().map(ActivityItem::value).collect::<Vec<_>>()),
+            json!(self
+                .items
+                .iter()
+                .map(ActivityItem::value)
+                .collect::<Vec<_>>()),
         );
         ProviderState {
             provider: PROVIDER.into(),
@@ -262,10 +269,7 @@ fn base_name(arg: &str) -> &str {
 /// Classify a process using its comm and argv. Returns (kind, command label).
 pub fn classify_process<'a>(comm: &'a str, args: &'a [String]) -> Option<(&'static str, &'a str)> {
     let comm = comm.trim();
-    let first = args
-        .first()
-        .map(|arg| base_name(arg))
-        .unwrap_or(comm);
+    let first = args.first().map(|arg| base_name(arg)).unwrap_or(comm);
     let cmdline = args.join(" ").to_ascii_lowercase();
     if comm.contains("nox-whisper")
         || comm.contains("whisper-dictation")
