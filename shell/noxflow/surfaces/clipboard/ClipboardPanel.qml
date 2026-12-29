@@ -3,8 +3,8 @@
 // Author Clipboard owns the history backend; this panel only presents it:
 // live image thumbnails (Author's thumbnails directory), inline hex colour
 // swatch dots, locally pinned snippets (a lightweight state overlay in
-// ~/.local/state/noxflow/clipboard-pins.json), and instant paste-on-Enter via
-// wtype/ydotool once the backend copy succeeded.
+// ~/.local/state/noxflow/clipboard-pins.json), and closes on Enter once the
+// backend copy succeeded so the user can paste in the destination app.
 
 import QtQuick
 import QtQuick.Controls
@@ -113,7 +113,7 @@ Item {
     }
 
     // Backend copy completion belongs to the request that started it; stale
-    // completions are ignored rather than paired with a newer paste intent.
+    // completions are ignored rather than paired with a newer panel action.
     Connections {
         target: clipModel.copyCommand
         function onExited(code) {
