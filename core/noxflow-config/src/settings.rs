@@ -175,7 +175,7 @@ fn check_range(path: &str, value: f64, min: f64, max: f64) -> Result<(), String>
 }
 
 /// Complete strongly-typed runtime settings document.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub appearance: AppearanceSettings,
@@ -190,25 +190,6 @@ pub struct Settings {
     pub soundscape: SoundscapeSettings,
     pub night_light: NightLightSettings,
     pub battery: BatterySettings,
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        Self {
-            appearance: AppearanceSettings::default(),
-            shell: ShellSettings::default(),
-            bar: BarSettings::default(),
-            animation: AnimationSettings::default(),
-            island: IslandSettings::default(),
-            calendar: CalendarSettings::default(),
-            ai: AiSettings::default(),
-            hypr: HyprSettings::default(),
-            flow: FlowSettings::default(),
-            soundscape: SoundscapeSettings::default(),
-            night_light: NightLightSettings::default(),
-            battery: BatterySettings::default(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -297,18 +278,10 @@ impl Default for IslandSettings {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CalendarSettings {
     pub sync_enabled: bool,
-}
-
-impl Default for CalendarSettings {
-    fn default() -> Self {
-        Self {
-            sync_enabled: false,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -329,18 +302,10 @@ impl Default for AiSettings {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HyprSettings {
     pub tuner: HyprTuner,
-}
-
-impl Default for HyprSettings {
-    fn default() -> Self {
-        Self {
-            tuner: HyprTuner::default(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -395,18 +360,10 @@ impl Default for NightLightSettings {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BatterySettings {
     pub conservation: bool,
-}
-
-impl Default for BatterySettings {
-    fn default() -> Self {
-        Self {
-            conservation: false,
-        }
-    }
 }
 
 impl Settings {

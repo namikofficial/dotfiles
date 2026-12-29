@@ -191,7 +191,7 @@ fn ngk_version(path: &Path) -> Result<Option<String>> {
             section = trimmed;
             continue;
         }
-        if section == "" || section == "[project]" {
+        if section.is_empty() || section == "[project]" {
             for key in ["version", "version_name"] {
                 if let Some(value) = config_value(trimmed, key) {
                     return Ok(Some(value));

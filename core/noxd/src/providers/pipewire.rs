@@ -608,12 +608,10 @@ pub fn parse_privacy_nodes(dump: &Value) -> Option<PrivacySignals> {
         if role == "Camera" {
             signals.camera = true;
             signals.nodes.push("camera".into());
-        } else if role == "Screen" {
-            signals.screen_share = true;
-            signals.nodes.push("screen".into());
-        } else if role.is_empty()
-            && node_name.starts_with("xdg-desktop-portal")
-            && media_name.contains("xdpw-stream-")
+        } else if role == "Screen"
+            || (role.is_empty()
+                && node_name.starts_with("xdg-desktop-portal")
+                && media_name.contains("xdpw-stream-"))
         {
             signals.screen_share = true;
             signals.nodes.push("screen".into());
