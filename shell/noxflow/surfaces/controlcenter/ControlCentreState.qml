@@ -41,6 +41,28 @@ QtObject {
     property string bluetoothPasskey: ""
     property string expandedSection: ""
     property string audioActionState: ""
+    // Brightness and volume feedback is tracked separately from audioActionState
+    // (which covers mutes and other audio actions) so a slider acknowledgement or
+    // error can be surfaced next to its control. The serials invalidate callbacks
+    // from an older slider request once a newer one has been queued.
+    property string brightnessActionState: ""
+    property bool brightnessActionIsError: false
+    property string volumeActionState: ""
+    property bool volumeActionIsError: false
+    property int brightnessRequestSerial: 0
+    property int volumeRequestSerial: 0
+    property Timer brightnessFeedbackTimer: Timer {
+        id: brightnessFeedbackTimer
+        interval: 2400
+        repeat: false
+        onTriggered: { state.brightnessActionState = ""; state.brightnessActionIsError = false; }
+    }
+    property Timer volumeFeedbackTimer: Timer {
+        id: volumeFeedbackTimer
+        interval: 2400
+        repeat: false
+        onTriggered: { state.volumeActionState = ""; state.volumeActionIsError = false; }
+    }
     // The Wi-Fi connect flow lives in NetworkModel (it owns the connect action
     // and the connectedSsid transition that resolves it). These aliases keep
     // every existing `state.wifiX` reference working without a second copy of
@@ -79,16 +101,19 @@ QtObject {
         repeat: false
         onTriggered: {
             if (!state.noxd || !state.noxd.connected) {
-                state.clearPendingWrites();
+                state.failPendingWrites();
                 return;
             }
             if (state.pendingBrightness >= 0) {
-                state.noxd.runAction({ brightness_set: { percentage: Math.round(state.pendingBrightness * 100) } });
+                var brightnessPercentage = Math.round(state.pendingBrightness * 100);
                 state.pendingBrightness = -1;
+                state.sendBrightness(brightnessPercentage);
             }
             if (state.pendingVolume >= 0) {
-                state.noxd.runAction({ audio_set_volume: { target: "output", volume: Math.round(state.pendingVolume * (audio.maxVolume || 100)) } });
+                var maxVolume = audio.maxVolume || 100;
+                var volumeLevel = Math.round(state.pendingVolume * maxVolume);
                 state.pendingVolume = -1;
+                state.sendVolume(volumeLevel, maxVolume);
             }
         }
     }
@@ -97,17 +122,103 @@ QtObject {
         state.pendingVolume = -1;
         sliderCommitTimer.stop();
     }
+    function failPendingWrites() {
+        if (state.pendingBrightness >= 0)
+            state.setBrightnessError("Could not set brightness: desktop service disconnected");
+        if (state.pendingVolume >= 0)
+            state.setVolumeError("Could not set volume: desktop service disconnected");
+        state.clearPendingWrites();
+    }
     property Connections noxdConnection: Connections {
         target: state.noxd
         function onConnectionStateUpdated(connectionState) {
-            if (connectionState !== "subscribed") state.clearPendingWrites();
+            if (connectionState !== "subscribed") state.failPendingWrites();
         }
         function onConnectedChanged() {
-            if (!state.noxd || !state.noxd.connected) state.clearPendingWrites();
+            if (!state.noxd || !state.noxd.connected) state.failPendingWrites();
         }
     }
-    function queueBrightness(v) { state.pendingBrightness = v; sliderCommitTimer.restart(); }
-    function queueVolume(v) { state.pendingVolume = v; sliderCommitTimer.restart(); }
+    function queueBrightness(v) {
+        state.pendingBrightness = v;
+        state.brightnessRequestSerial += 1;
+        state.brightnessActionState = "";
+        state.brightnessActionIsError = false;
+        brightnessFeedbackTimer.stop();
+        sliderCommitTimer.restart();
+    }
+    function queueVolume(v) {
+        state.pendingVolume = v;
+        state.volumeRequestSerial += 1;
+        state.volumeActionState = "";
+        state.volumeActionIsError = false;
+        volumeFeedbackTimer.stop();
+        sliderCommitTimer.restart();
+    }
+    function setBrightnessError(message) {
+        state.brightnessRequestSerial += 1;
+        state.brightnessActionState = message;
+        state.brightnessActionIsError = true;
+        brightnessFeedbackTimer.restart();
+    }
+    function setVolumeError(message) {
+        state.volumeRequestSerial += 1;
+        state.volumeActionState = message;
+        state.volumeActionIsError = true;
+        volumeFeedbackTimer.restart();
+    }
+    function sendBrightness(percentage) {
+        var serial = ++state.brightnessRequestSerial;
+        state.brightnessActionState = "Setting brightness…";
+        state.brightnessActionIsError = false;
+        brightnessFeedbackTimer.restart();
+        var sent = state.noxd.runAction(
+            { brightness_set: { percentage: percentage } },
+            function() {
+                if (serial !== state.brightnessRequestSerial) return;
+                state.brightnessActionState = "Brightness set to " + percentage + "%";
+                state.brightnessActionIsError = false;
+                brightnessFeedbackTimer.restart();
+            },
+            function(code, message) {
+                if (serial !== state.brightnessRequestSerial) return;
+                state.brightnessActionState = "Brightness change failed: "
+                    + (message || code || "daemon rejected the request");
+                state.brightnessActionIsError = true;
+                brightnessFeedbackTimer.restart();
+            });
+        if (!sent && serial === state.brightnessRequestSerial) {
+            state.brightnessActionState = "Could not send brightness change to noxd";
+            state.brightnessActionIsError = true;
+            brightnessFeedbackTimer.restart();
+        }
+    }
+    function sendVolume(level, maxVolume) {
+        var serial = ++state.volumeRequestSerial;
+        state.volumeActionState = "Setting volume…";
+        state.volumeActionIsError = false;
+        volumeFeedbackTimer.restart();
+        var sent = state.noxd.runAction(
+            { audio_set_volume: { target: "output", volume: level } },
+            function() {
+                if (serial !== state.volumeRequestSerial) return;
+                var percent = maxVolume > 0 ? Math.round(level * 100 / maxVolume) : 0;
+                state.volumeActionState = "Volume set to " + percent + "%";
+                state.volumeActionIsError = false;
+                volumeFeedbackTimer.restart();
+            },
+            function(code, message) {
+                if (serial !== state.volumeRequestSerial) return;
+                state.volumeActionState = "Volume change failed: "
+                    + (message || code || "daemon rejected the request");
+                state.volumeActionIsError = true;
+                volumeFeedbackTimer.restart();
+            });
+        if (!sent && serial === state.volumeRequestSerial) {
+            state.volumeActionState = "Could not send volume change to noxd";
+            state.volumeActionIsError = true;
+            volumeFeedbackTimer.restart();
+        }
+    }
     function markAction(kind, message) {
         if (kind === "wifi") state.wifiActionState = message;
         else if (kind === "bluetooth") state.bluetoothActionState = message;

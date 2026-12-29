@@ -30,63 +30,6 @@ Flickable {
         anchors.right: parent.right
         spacing: Theme.Tokens.spacingMd
 
-        WeatherAgendaCard {
-            Layout.fillWidth: true
-        }
-
-        // Flow State + Demo Workspace quick actions.
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: Theme.Tokens.spacingSm
-
-            Components.ControlTile {
-                Layout.fillWidth: true
-                icon: "\uF06E"
-                label: State.ShellMode.flowActive ? "Flow State · ON" : "Flow State"
-                subtitle: State.ShellMode.flowActive
-                    ? "Focus profile, DND, minimal bar, Pomodoro"
-                    : "Focus + DND + minimal bar + Pomodoro"
-                active: State.ShellMode.flowActive
-                toggleChecked: State.ShellMode.flowActive
-                showToggle: true
-                statusColor: State.ShellMode.flowActive
-                    ? Theme.Tokens.tonalPrimary : Theme.Tokens.textSecondary
-                Accessible.name: "Flow State"
-                onToggleChanged: function(value) {
-                    State.ShellMode.setFlowActive(value);
-                }
-            }
-            Components.TextButton {
-                text: "Demo"
-                accessibleName: "Demo Workspace privacy preset"
-                onClicked: {
-                    Quickshell.execDetached(["hyprctl", "eval", "_G.NOX_HYPR_DEMO()"]);
-                    if (host.notificationModel) host.notificationModel.setDnd(true);
-                }
-            }
-        }
-
-        PowerConservationCard {
-            Layout.fillWidth: true
-        }
-
-        MonitorLayoutCard {
-            Layout.fillWidth: true
-        }
-
-        NightLightCard {
-            Layout.fillWidth: true
-        }
-
-        ShaderCard {
-            Layout.fillWidth: true
-        }
-
-        PhoneCard {
-            Layout.fillWidth: true
-            hyprland: host.hyprland
-        }
-
         Components.ControlTile {
             // The same wifi codepoint ConnectivityCapsule uses, so this matches
             // the bar. The old value was U+2301 (an electric arrow), which is not
@@ -134,15 +77,6 @@ Flickable {
                 // cannot flip the state the wrong way.
                 host.notificationModel.setDnd(value);
             }
-        }
-
-        Text {
-            visible: false
-            text: ""
-            color: Theme.Tokens.stateDanger
-            font.pixelSize: Theme.Tokens.typographyBodySmall
-            wrapMode: Text.WordWrap
-            Layout.fillWidth: true
         }
 
         Components.Divider { Layout.fillWidth: true }
@@ -205,6 +139,9 @@ Flickable {
 
         Components.Divider { Layout.fillWidth: true }
 
+        MonitorLayoutCard { Layout.fillWidth: true }
+        NightLightCard { Layout.fillWidth: true }
+
         // Power profile: one segmented control. Picking a segment is the
         // action; the old separate "Confirmed profile … Cycle" row repeated it.
         ColumnLayout {
@@ -252,5 +189,36 @@ Flickable {
                 }
             }
         }
+
+        PowerConservationCard { Layout.fillWidth: true }
+        Components.Divider { Layout.fillWidth: true }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Theme.Tokens.spacingSm
+
+            Components.ControlTile {
+                Layout.fillWidth: true
+                icon: "\uF06E"
+                label: "Flow State"
+                subtitle: "Focus profile, DND, minimal bar, Pomodoro"
+                active: State.ShellMode.flowActive
+                toggleChecked: State.ShellMode.flowActive
+                showToggle: true
+                statusColor: active ? Theme.Tokens.tonalPrimary : Theme.Tokens.textSecondary
+                Accessible.name: "Flow State"
+                onToggleChanged: function(value) { State.ShellMode.setFlowActive(value); }
+            }
+            Components.TextButton {
+                text: "Demo Workspace"
+                accessibleName: "Demo Workspace privacy preset"
+                onClicked: {
+                    Quickshell.execDetached(["hyprctl", "eval", "_G.NOX_HYPR_DEMO()"]);
+                    if (host.notificationModel) host.notificationModel.setDnd(true);
+                }
+            }
+        }
+        ShaderCard { Layout.fillWidth: true }
+        PhoneCard { Layout.fillWidth: true; hyprland: host.hyprland }
+        WeatherAgendaCard { Layout.fillWidth: true }
     }
 }

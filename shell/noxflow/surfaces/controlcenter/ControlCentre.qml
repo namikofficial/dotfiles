@@ -164,6 +164,33 @@ Item {
 
             ControlTabBar { host: root }
 
+            // Brightness and volume slider acknowledgement/error feedback,
+            // shown directly above the controls and kept separate so one
+            // slider's result cannot mask the other's.
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                visible: state.brightnessActionState !== "" || state.volumeActionState !== ""
+
+                Text {
+                    Layout.fillWidth: true
+                    visible: state.brightnessActionState !== ""
+                    text: state.brightnessActionState
+                    color: state.brightnessActionIsError ? Theme.Tokens.stateDanger : Theme.Tokens.textSecondary
+                    font.pixelSize: Theme.Tokens.typographyBodySmall
+                    wrapMode: Text.WordWrap
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    visible: state.volumeActionState !== ""
+                    text: state.volumeActionState
+                    color: state.volumeActionIsError ? Theme.Tokens.stateDanger : Theme.Tokens.textSecondary
+                    font.pixelSize: Theme.Tokens.typographyBodySmall
+                    wrapMode: Text.WordWrap
+                }
+            }
+
             // ── Tab content ──
             Item {
                 Layout.fillWidth: true
