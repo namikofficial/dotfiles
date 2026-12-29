@@ -44,6 +44,10 @@ hypr_monitor() {
   hyprctl eval "$code" >/dev/null 2>&1
 }
 
+hypr_disable_monitor() {
+  hyprctl eval "hl.monitor({output = \"$1\", disabled = true})" >/dev/null
+}
+
 state_get() {
   local key="$1"
   jq -r --arg key "$key" '.[$key]' "$STATE_FILE"
@@ -79,13 +83,12 @@ emit_event() {
 
 detect_external_name() {
   command -v hyprctl >/dev/null 2>&1 || return 0
-  hyprctl monitors -j 2>/dev/null |
+  hyprctl -j monitors all 2>/dev/null |
     jq -r --arg internal "$INTERNAL_MONITOR" '
         [
           .[]
           | select(.name != $internal)
-          | .name
-        ] | sort | .[0] // empty
+        ] | sort_by([(.disabled // false), .name]) | .[0].name // empty
       ' |
     sed -e '/^$/d'
 }
@@ -108,18 +111,18 @@ resolve_external_name() {
 }
 
 all_connected_monitors() {
-  hyprctl monitors -j 2>/dev/null |
-    jq -r '.[].name' |
+  hyprctl -j monitors all 2>/dev/null |
+    jq -r '.[] | select((.disabled // false) | not) | .name' |
     sed -e '/^$/d' |
     sort
 }
 
 first_connected_external() {
-  hyprctl monitors -j 2>/dev/null |
+  hyprctl -j monitors all 2>/dev/null |
     jq -r --arg internal "$INTERNAL_MONITOR" '
         [
           .[]
-          | select(.name != $internal)
+          | select(.name != $internal and ((.disabled // false) | not))
           | .name
         ] | sort | .[0] // empty
       ' |
@@ -272,10 +275,27 @@ apply_state_inner() {
   internal_scale="$(state_get internal_scale)"
   external_name="$(resolve_external_name)"
 
-  # A mirrored output disappears from the layout; restore it as a normal
-  # output before any extend/position rule can see it.
-  if [[ "$layout" != "mirror" && -n "$external_name" ]]; then
+  # A mirrored or disabled output disappears from the layout; restore it as a
+  # normal output before any extend/position rule can see it.
+  if [[ "$layout" != "mirror" && "$layout" != "internal" && -n "$external_name" ]]; then
     hypr_monitor "$external_name" "$external_mode" auto-right "$external_scale" ""
+  fi
+
+  if [[ "$layout" == "internal" ]]; then
+    local mon monitor_json
+    monitor_json="$(hyprctl -j monitors all)"
+    if ! jq -e --arg internal "$INTERNAL_MONITOR" 'any(.[]; .name == $internal)' >/dev/null <<<"$monitor_json"; then
+      printf 'Internal display %s is unavailable\n' "$INTERNAL_MONITOR" >&2
+      return 1
+    fi
+    hypr_monitor "$INTERNAL_MONITOR" preferred 0x0 "$internal_scale"
+    while IFS= read -r mon; do
+      hypr_disable_monitor "$mon"
+    done < <(jq -r --arg internal "$INTERNAL_MONITOR" '.[] | select(.name != $internal) | .name' <<<"$monitor_json")
+    apply_workspace_routing
+    hyprctl dispatch dpms on >/dev/null || true
+    emit_event info "Monitor layout applied" "Layout=internal only"
+    return 0
   fi
 
   if [[ "$layout" == "mirror" ]]; then
@@ -498,17 +518,35 @@ EOF
   esac
 }
 
+apply_layout_choice() {
+  local choice="$1" previous
+  ensure_state
+  previous="$(state_get layout)"
+  state_set layout "$choice"
+  if "$0" apply; then return 0; fi
+  state_set layout "$previous"
+  if ! "$0" apply; then
+    printf 'Could not restore the previous display layout (%s)\n' "$previous" >&2
+  fi
+  return 1
+}
+
 case "${1:-menu}" in
   apply)
     apply_state
     ;;
   mirror)
-    state_set layout mirror
-    apply_state
+    if [[ -z "$(detect_external_name)" ]]; then
+      printf 'Mirror requires an external display\n' >&2
+      exit 1
+    fi
+    apply_layout_choice mirror
     ;;
   extend)
-    state_set layout dynamic-right
-    apply_state
+    apply_layout_choice dynamic-right
+    ;;
+  laptop-only)
+    apply_layout_choice internal
     ;;
   recover)
     recover_outputs
@@ -517,7 +555,7 @@ case "${1:-menu}" in
     show_menu
     ;;
   *)
-    echo "Usage: monitor-control.sh [menu|apply|recover|mirror|extend]" >&2
+    echo "Usage: monitor-control.sh [menu|apply|recover|mirror|extend|laptop-only]" >&2
     exit 1
     ;;
 esac

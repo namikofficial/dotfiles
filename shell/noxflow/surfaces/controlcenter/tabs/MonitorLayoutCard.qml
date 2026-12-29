@@ -1,12 +1,13 @@
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import "../../../theme" as Theme
 import "../../../components" as Components
 
 // MonitorLayoutCard — live monitor layout switcher.
 //
-// Discovers connected outputs at runtime via `hyprctl monitors -j` (never
-// hardcoding DRM card numbers) and applies the chosen layout through hyprctl.
+// Discovers all outputs via `hyprctl -j monitors all` and applies layouts
+// through monitor-control.sh without hardcoding DRM card numbers.
 Rectangle {
     id: root
     Layout.fillWidth: true
@@ -21,12 +22,15 @@ Rectangle {
     property string error: ""
     property string pending: ""
 
+    readonly property string controlScript: (Quickshell.env("XDG_CONFIG_HOME")
+        || (Quickshell.env("HOME") + "/.config")) + "/hypr/scripts/monitor-control.sh"
+
     readonly property var internalName: {
         for (var i = 0; i < root.monitors.length; i++) {
             var n = String(root.monitors[i].name || "");
             if (/^(eDP|LVDS|DSI)/i.test(n)) return n;
         }
-        return root.monitors.length > 0 ? String(root.monitors[0].name || "") : "";
+        return "";
     }
     readonly property var externalNames: {
         var out = [];
@@ -37,45 +41,17 @@ Rectangle {
         return out;
     }
 
-    function safeName(name) {
-        return /^[A-Za-z0-9._-]+$/.test(String(name || ""));
-    }
     function refresh() {
         if (probe.busy) return;
-        probe.run(["hyprctl", "monitors", "-j"]);
+        probe.run(["hyprctl", "-j", "monitors", "all"]);
     }
     function applyLayout(mode) {
         if (applyCmd.busy || root.monitors.length === 0) return;
-        if (!root.safeName(root.internalName)) return;
-        var lines = [];
-        if (mode === "laptop") {
-            for (var i = 0; i < root.externalNames.length; i++) {
-                if (root.safeName(root.externalNames[i]))
-                    lines.push("hyprctl keyword monitor " + root.externalNames[i] + ",disable");
-            }
-            lines.push("hyprctl keyword monitor " + root.internalName + ",preferred,auto,1");
-        } else if (mode === "mirror") {
-            for (var j = 0; j < root.externalNames.length; j++) {
-                if (root.safeName(root.externalNames[j]))
-                    lines.push("hyprctl keyword monitor " + root.externalNames[j]
-                        + ",preferred,auto,1,mirror," + root.internalName);
-            }
-        } else {
-            // extend / auto: enable every output at preferred resolution.
-            var all = root.monitors;
-            for (var k = 0; k < all.length; k++) {
-                var name = String(all[k].name || "");
-                if (root.safeName(name))
-                    lines.push("hyprctl keyword monitor " + name + ",preferred,auto,1");
-            }
-        }
-        if (lines.length === 0) return;
+        if (root.internalName === "" || (mode === "mirror" && root.externalNames.length === 0)) return;
         root.pending = mode;
         root.error = "";
         root.status = "Applying " + mode + "…";
-        // `set -e` stops at the first rejected keyword; stderr is captured by
-        // Command so the UI reports exactly which monitor command failed.
-        if (!applyCmd.run(["sh", "-ec", lines.join("\n")])) {
+        if (!applyCmd.run([root.controlScript, mode])) {
             root.pending = "";
             root.status = "";
             root.error = "Another monitor layout change is still running";
@@ -92,7 +68,7 @@ Rectangle {
                     root.monitors = Array.isArray(parsed) ? parsed : [];
                     root.status = root.monitors.length + " monitor"
                         + (root.monitors.length === 1 ? "" : "s") + " · "
-                        + root.monitors.map(function(m) { return m.name || "?"; }).join(", ");
+                        + root.monitors.map(function(m) { return (m.name || "?") + (m.disabled ? " (disabled)" : ""); }).join(", ");
                 } catch (error) {
                     root.status = "Monitor probe parse failed";
                 }
@@ -158,19 +134,29 @@ Rectangle {
             font.pixelSize: Theme.Tokens.typographyLabelSmall
             wrapMode: Text.Wrap
         }
+        Text {
+            Layout.fillWidth: true
+            visible: root.monitors.length > 0 && (root.internalName === "" || root.externalNames.length === 0)
+            text: root.internalName === "" ? "Laptop display unavailable" : "Connect an external display to mirror."
+            color: Theme.Tokens.textMuted
+            font.family: Theme.Tokens.typographyFontFamily
+            font.pixelSize: Theme.Tokens.typographyLabelSmall
+            wrapMode: Text.Wrap
+        }
         Flow {
             Layout.fillWidth: true
             spacing: Theme.Tokens.spacingXs
             Repeater {
                 model: [
                     { id: "extend", label: "Extend", icon: "\uF108" },
-                    { id: "laptop", label: "Laptop only", icon: "\uF2CC" },
+                    { id: "laptop-only", label: "Laptop only", icon: "\uF2CC" },
                     { id: "mirror", label: "Mirror", icon: "\uF24D" }
                 ]
                 delegate: Components.TextButton {
                     required property var modelData
                     text: modelData.label
-                    enabled: !applyCmd.busy && root.monitors.length > 0
+                    enabled: !applyCmd.busy && root.internalName !== ""
+                        && (modelData.id !== "mirror" || root.externalNames.length > 0)
                     onClicked: root.applyLayout(modelData.id)
                 }
             }
