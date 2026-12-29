@@ -52,31 +52,35 @@ Item {
     readonly property bool isEmpty: notifModel.privacyRedacted || currentItems.length === 0
 
     readonly property string protectionReason: notifModel.redactionReason || ""
+    // Unread is seen-state only; retained counts every item kept in the
+    // selected list, including notifications that were seen but not cleared.
+    readonly property int retainedItems: root.currentItems.length
     readonly property int unreadItems: {
-        var count = Number(notifModel.unreadCount) || 0;
-        return Math.max(0, Math.min(root.currentItems.length, count));
+        var count = Number(notifModel.countUnread(root.currentItems)) || 0;
+        return Math.max(0, Math.min(root.retainedItems, count));
     }
-    readonly property int seenItems: Math.max(0, root.currentItems.length - root.unreadItems)
+    readonly property int seenItems: Math.max(0, root.retainedItems - root.unreadItems)
 
     readonly property string headerSubtitle: {
         if (notifModel.privacyRedacted) {
             return root.protectionReason !== "" ? root.protectionReason : "Protected";
         }
         if (root.showHistory) {
-            return root.currentItems.length > 0
-                ? root.currentItems.length + " archived"
-                : "";
+            if (root.retainedItems === 0) return "";
+            return root.unreadItems > 0
+                ? root.unreadItems + " unread · " + root.retainedItems + " retained"
+                : root.retainedItems + " retained";
         }
         if (notifModel.dnd) {
-            return root.currentItems.length > 0
-                ? "Do Not Disturb on · " + root.currentItems.length + " critical"
+            return root.retainedItems > 0
+                ? "Do Not Disturb on · " + root.retainedItems + " retained"
                 : "Do Not Disturb on";
         }
-        if (root.unreadItems > 0 && root.seenItems > 0)
-            return root.unreadItems + " unread · " + root.seenItems + " seen";
-        if (root.unreadItems > 0) return root.unreadItems + " unread";
-        if (root.seenItems > 0) return root.seenItems + " seen";
-        return "";
+        if (root.retainedItems === 0) return "";
+        var parts = [root.unreadItems + " unread"];
+        if (root.seenItems > 0) parts.push(root.seenItems + " seen");
+        parts.push(root.retainedItems + " retained");
+        return parts.join(" · ");
     }
 
     readonly property real headerHeight: headerRow.implicitHeight
@@ -222,13 +226,14 @@ Item {
                             radius: Theme.Tokens.radiusPill
                             activeFocusOnTab: true
                             Accessible.role: Accessible.Button
-                            Accessible.name: "Active notifications tab"
+                            Accessible.name: "Active notifications tab, "
+                                + notifModel.notifications.length + " retained"
                             color: "transparent"
                             border.color: activeFocus ? Theme.Tokens.outlineFocus : "transparent"
                             border.width: activeFocus ? 1 : 0
                             Text {
                                 anchors.centerIn: parent
-                                text: "Active (" + notifModel.notifications.length + ")"
+                                text: "Active · " + notifModel.notifications.length + " retained"
                                 color: !root.showHistory ? Theme.Tokens.tonalOnPrimaryContainer : Theme.Tokens.textSecondary
                                 font.family: Theme.Tokens.typographyFontFamily
                                 font.pixelSize: Theme.Tokens.typographyLabelMedium
@@ -252,13 +257,14 @@ Item {
                             radius: Theme.Tokens.radiusPill
                             activeFocusOnTab: true
                             Accessible.role: Accessible.Button
-                            Accessible.name: "Notification history tab"
+                            Accessible.name: "Notification history tab, "
+                                + notifModel.history.length + " retained"
                             color: "transparent"
                             border.color: activeFocus ? Theme.Tokens.outlineFocus : "transparent"
                             border.width: activeFocus ? 1 : 0
                             Text {
                                 anchors.centerIn: parent
-                                text: "History (" + notifModel.history.length + ")"
+                                text: "History · " + notifModel.history.length + " retained"
                                 color: root.showHistory ? Theme.Tokens.tonalOnPrimaryContainer : Theme.Tokens.textSecondary
                                 font.family: Theme.Tokens.typographyFontFamily
                                 font.pixelSize: Theme.Tokens.typographyLabelMedium

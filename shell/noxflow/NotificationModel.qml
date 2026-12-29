@@ -56,19 +56,11 @@ QtObject {
     // action buttons stay available in the centre.
     property var toasts: []
     property int maxToasts: 3
-    // Seen state tracks the unread count independently of toast expiry.
+    // Seen state tracks the unread count independently of toast expiry and
+    // retention: notifications stay retained in the active list or history
+    // after they have been seen.
     property var seenIds: []
-    readonly property int unreadCount: {
-        var ids = root.seenIds || [];
-        var list = root.notifications || [];
-        var count = 0;
-        for (var i = 0; i < list.length; i++) {
-            var note = list[i];
-            var noteId = note && note.id !== undefined && note.id !== null ? String(note.id) : "";
-            if (noteId === "" || ids.indexOf(noteId) < 0) count++;
-        }
-        return count;
-    }
+    readonly property int unreadCount: root.countUnread(root.notifications)
     property int maxActive: 20
     property int maxHistory: 50
     property int nextId: 1
@@ -278,10 +270,29 @@ QtObject {
         if (root.toasts.length > 0) root.toasts = [];
     }
 
+    function isSeen(id) {
+        var key = id !== undefined && id !== null ? String(id) : "";
+        return key !== "" && (root.seenIds || []).indexOf(key) >= 0;
+    }
+
+    function isUnread(note) {
+        if (!note) return false;
+        var key = note.id !== undefined && note.id !== null ? String(note.id) : "";
+        return key === "" || !root.isSeen(key);
+    }
+
+    function countUnread(items) {
+        var list = items || [];
+        var count = 0;
+        for (var i = 0; i < list.length; i++) {
+            if (root.isUnread(list[i])) count++;
+        }
+        return count;
+    }
+
     function markSeen(id) {
         var key = id !== undefined && id !== null ? String(id) : "";
-        if (key === "") return;
-        if (root.seenIds.indexOf(key) >= 0) return;
+        if (key === "" || root.isSeen(key)) return;
         root.seenIds = root.seenIds.concat([key]).slice(-400);
     }
 
