@@ -218,16 +218,32 @@ done
 sleep 0.5
 log_info "All surfaces explicitly closed"
 
-# A full-screen quickshell layer after cleanup means an invisible modal is
-# still alive and can intercept input. Keep this diagnostic-only on compositors
-# that do not expose layer output.
-if command -v hyprctl >/dev/null 2>&1; then
-  EXTRA_LAYERS=$(hyprctl layers -a 2>/dev/null | awk '/namespace: quickshell/ && /xywh: 0 40/ { count++ } END { print count+0 }')
-  if [ "$EXTRA_LAYERS" -eq 0 ]; then
-    log_pass "No full-screen quickshell layer remains after cleanup"
+# A full-screen shell layer after cleanup means an invisible modal is still
+# alive and can intercept input. Query the compositor's layer JSON and assert
+# that no transient shell namespace remains large enough to be a panel or
+# overlay. The ambient background and user-pinned screenshots are expected
+# persistent layers and are excluded.
+if command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+  CLEANUP_LAYERS_JSON="$(hyprctl layers -j 2>/dev/null || true)"
+  if ! jq -e . >/dev/null 2>&1 <<<"$CLEANUP_LAYERS_JSON"; then
+    log_fail "Could not read compositor layer JSON during cleanup"
   else
-    log_fail "$EXTRA_LAYERS full-screen quickshell layer(s) remain after cleanup"
-    hyprctl layers -a 2>/dev/null | sed -n '/namespace: quickshell/,+2p' | head -20
+    LEFTOVER_LAYERS="$(jq -r '
+      [.[] | .levels[][]
+       | select(.namespace == "quickshell" or (.namespace | startswith("noxflow-")))
+       | select(.namespace != "noxflow-ambient" and .namespace != "noxflow-pinned")
+       | select(.h > 100)] | length
+    ' <<<"$CLEANUP_LAYERS_JSON")"
+    if [ "$LEFTOVER_LAYERS" -eq 0 ]; then
+      log_pass "No full-screen shell layer remains after cleanup"
+    else
+      log_fail "$LEFTOVER_LAYERS full-screen shell layer(s) remain after cleanup"
+      jq -r '
+        .[] | .levels[][] | select(.namespace == "quickshell" or (.namespace | startswith("noxflow-")))
+        | select(.namespace != "noxflow-ambient" and .namespace != "noxflow-pinned")
+        | select(.h > 100) | "\(.namespace) \(.w)x\(.h) at \(.x),\(.y)"
+      ' <<<"$CLEANUP_LAYERS_JSON" | head -20
+    fi
   fi
 fi
 
@@ -244,7 +260,7 @@ echo "    • Super+D — Dashboard opens and closes"
 echo "    • Super+Space — Launcher opens and closes"
 echo "    • Super+, — Settings opens, Escape closes it"
 echo "    • Super+Shift+B — Control Centre opens, Escape closes it"
-echo "    • Super+N — Notification Centre opens, Escape closes it"
+echo "    • Super+Ctrl+N — Notification Centre opens, Escape closes it"
 echo "    • Super+Shift+S — Capture opens, draw a region, Escape twice"
 echo "    • Open Dashboard → press Super+D again during animation — should reverse"
 echo "    • Open Overview → press Escape immediately — should close"

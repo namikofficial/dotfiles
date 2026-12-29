@@ -74,7 +74,14 @@ check() {
     echo PASS
   else
     echo FAIL
-    sed -n '1,24p' "$gate_tmp/err" >&2
+    if [ -s "$gate_tmp/out" ]; then
+      printf -- '--- stdout (first 24 lines) ---\n' >&2
+      sed -n '1,24p' "$gate_tmp/out" >&2
+    fi
+    if [ -s "$gate_tmp/err" ]; then
+      printf -- '--- stderr (first 24 lines) ---\n' >&2
+      sed -n '1,24p' "$gate_tmp/err" >&2
+    fi
     failed=1
   fi
 }
