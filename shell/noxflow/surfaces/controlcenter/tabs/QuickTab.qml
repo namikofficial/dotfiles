@@ -186,7 +186,6 @@ Flickable {
             }
         }
 
-        PowerConservationCard { Layout.fillWidth: true; host: tabRoot.host }
         Components.Divider { Layout.fillWidth: true }
         RowLayout {
             Layout.fillWidth: true

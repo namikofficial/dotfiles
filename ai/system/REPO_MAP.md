@@ -17,30 +17,31 @@ manifests, not an endorsement that every repo has a full verify gate —
 | `archive-code/seo-marketing-automation` | node | pnpm@10.33.2 | build,test | — | none | — |
 | `archive-code/workspace` | — | — | — / just:default,setup,preflight,validate-env,up,backend-run | — | 208 | Y |
 | `author-clipboard` | rust | — | — / just:default,build,build-release,check,fmt,fmt-check | — | 144 | Y |
-| `dotfiles` | rust+android | — | — | — | 78 | — |
+| `dotfiles` | rust+android | — | — | — | 79 | — |
 | `healing-tuch` | — | — | — / just:default,build,check,alias | — | 28 | — |
 | `hypr-phone` | rust | — | — | — | none | — |
 | `nox-browser-bridge` | node | — | build,test,typecheck | — | 63 | — |
 | `nox-colors` | node | — | dev,build | — | none | — |
-| `noxflow-dojo` | node | — node>=22 | dev,build,test,lint,typecheck | — | 71 | — |
-| `noxloops` | android | — | — / just:android_home,ndk,android_platform,jni_libs,host_build,default | — | 157 | — |
+| `noxflow-dojo` | node | — node>=22 | dev,build,test,lint,typecheck / just:default,dev,build,check,test,test-e2e | — | 71 | — |
+| `noxloops` | android | — | — / just:android_home,ndk,android_platform,jni_libs,host_build,default | — | 168 | — |
+| `noxorigin/ashpact` | node | pnpm@11.20.0 node>=24 <25 | — / just:default,help,verify,test,api,db-migrate | — | 57 | — |
 | `noxorigin/nox-beat-reclaim` | godot+android | — | — / just:godot,apk,aab,default,run,import | — | 89 | — |
 | `noxorigin/nox-crypt` | godot+android | — | — / just:godot,default,setup,run,lint,test | — | 11 | — |
 | `noxorigin/nox-dead-route` | godot+android | — | — / just:godot,jobs,gdtoolkit,src,default,import | — | 10 | — |
-| `noxorigin/nox-factory` | godot+android | — | — / just:GODOT_BIN,default,check,test,test-visual,bench-visual | — | 443 | — |
+| `noxorigin/nox-factory` | godot+android | — | — / just:GODOT_BIN,default,check,test,test-visual,bench-visual | — | 446 | — |
 | `noxorigin/nox-game-assets` | godot | — | — | — | 20 | — |
-| `noxorigin/nox-game-kit` | rust+godot+android | — | — | — | 57 | — |
-| `noxorigin/nox-packer` | godot+android | — | — / just:GODOT_BIN,default,dev,setup,build,install | — | 29 | — |
-| `noxorigin/nox-rings` | godot+android | — | — / just:GODOT_BIN,default,build,install,run,check | — | 17 | — |
-| `noxorigin/nox-tickets` | node+compose | pnpm@11.20.0 node>=24 <25 | dev,build,test,lint,typecheck,check / just:default,check,verify,sync-truth,changelog,deploy-dev | 5432 | 566 | Y |
-| `noxorigin/noxorigin` | node+compose | pnpm@11.20.0 node>=24 <25 | dev,build,lint,typecheck,check / just:default,help,up,down,restart,reconcile | 5432,6379 | 194 | Y |
-| `noxorigin/noxorigin-echo-vault` | android | — | — / just:default,check,ngk-check,test,verify,doctor | — | 9 | — |
+| `noxorigin/nox-game-kit` | rust+godot+android | — | — | — | 60 | — |
+| `noxorigin/nox-packer` | godot+android | — | — / just:GODOT_BIN,default,dev,setup,build,install | — | 30 | — |
+| `noxorigin/nox-rings` | godot+android | — | — / just:GODOT_BIN,default,build,install,run,check | — | 23 | — |
+| `noxorigin/nox-tickets` | node+compose | pnpm@11.20.0 node>=24 <25 | dev,build,test,lint,typecheck,check / just:default,check,verify,sync-truth,changelog,deploy-dev | 5432 | 569 | Y |
+| `noxorigin/noxorigin` | node+compose | pnpm@11.20.0 node>=24 <25 | dev,build,lint,typecheck,check / just:default,help,up,down,restart,reconcile | 5432,6379 | 199 | Y |
+| `noxorigin/noxorigin-echo-vault` | android | — | — / just:default,check,ngk-check,test,verify,doctor | — | 10 | — |
 | `noxorigin/noxorigin-molt` | — | — | — | — | none | — |
-| `noxorigin/noxorigin-website` | node | pnpm@11.20.0 node>=24 <25 | dev,build,lint,typecheck,check / just:default,check,verify,sync-truth,changelog,deploy-dev | — | 128 | Y |
+| `noxorigin/noxorigin-website` | node | pnpm@11.20.0 node>=24 <25 | dev,build,lint,typecheck,check / just:default,check,verify,sync-truth,changelog,deploy-dev | — | 130 | Y |
 | `noxorigin/pitch-to-legend` | godot+android | — | — / just:godot,default,bootstrap,lint,validate-content,test | — | 103 | — |
-| `noxorigin/seo-marketing-automation` | node+compose | pnpm@11.20.0 node>=24 <25 | build,test,lint,check / just:default,up,down,status,studio,studio-dev | 5432,6379 | 51 | Y |
+| `noxorigin/seo-marketing-automation` | node+compose | pnpm@11.20.0 node>=24 <25 | build,test,lint,check / just:default,up,down,status,studio,studio-dev | 5432,6379 | 52 | Y |
 | `noxplate` | node | pnpm@11.20.0 node24.x | build,test,lint,typecheck,check | — | none | — |
 | `noxplay` | node+compose | pnpm@10.33.2 node>=24 | dev,build,test,lint,typecheck,check | 55432,55433 | 100 | Y |
-| `pmtc/pmtc-website` | node | pnpm@11.20.0 node>=22.22.0 | dev,build,typecheck | — | 70 | Y |
+| `pmtc/pmtc-website` | node | pnpm@11.20.0 node>=22.22.0 | dev,build,typecheck / just:default,dev,build,check,test | — | 70 | Y |
 | `threadhawk` | node+compose | pnpm@10.33.2 node>=24 | dev,build,test,lint,typecheck | 4000,5173,5432,6379 | 58 | Y |
 | `trackMe` | — | — | — / just:default,up,tunnel-setup,api,web,mobile | — | 189 | — |

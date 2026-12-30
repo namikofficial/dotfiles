@@ -262,35 +262,6 @@ QtObject {
         }
     }
 
-    function setChargeLimit(enabled) {
-        var on = !!enabled;
-        var percent = on ? 80 : 100;
-        state.powerActionState = on ? "Applying 80% charge limit…" : "Removing charge limit…";
-        state.powerActionIsError = false;
-        state.powerFeedbackTimer.restart();
-        if (!state.noxd || !state.noxd.connected) {
-            state.powerActionState = "Cannot change charge limit: desktop service disconnected";
-            state.powerActionIsError = true;
-            state.powerFeedbackTimer.restart();
-            return;
-        }
-        var sent = state.noxd.runAction({ power_set_charge_limit: { percent: percent } }, function() {
-            state.powerActionState = on ? "Battery charge limit: 80%" : "Battery charge limit off";
-            state.powerActionIsError = false;
-            state.powerFeedbackTimer.restart();
-        }, function(code, message) {
-            state.powerActionState = "Charge limit change failed: "
-                + (message || code || "daemon rejected the request");
-            state.powerActionIsError = true;
-            state.powerFeedbackTimer.restart();
-        });
-        if (!sent) {
-            state.powerActionState = "Could not send charge limit change to noxd";
-            state.powerActionIsError = true;
-            state.powerFeedbackTimer.restart();
-        }
-    }
-
     function pairBluetooth(deviceId) {
         if (!state.noxd.connected || !deviceId) return;
         state.bluetoothActionState = "Pairing…";

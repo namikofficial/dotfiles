@@ -109,9 +109,5 @@ Flickable {
             }
         }
 
-        PowerConservationCard {
-            Layout.fillWidth: true
-            host: tabRoot.host
-        }
     }
 }

@@ -196,7 +196,6 @@ pub struct Settings {
     pub soundscape: SoundscapeSettings,
     pub night_light: NightLightSettings,
     pub power: PowerSettings,
-    pub battery: BatterySettings,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -381,12 +380,6 @@ impl Default for PowerSettings {
             default_profile: PowerProfileName::Balanced,
         }
     }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct BatterySettings {
-    pub conservation: bool,
 }
 
 impl Settings {
@@ -584,10 +577,6 @@ impl Settings {
             "power.default_profile".into(),
             json!(self.power.default_profile),
         );
-        map.insert(
-            "battery.conservation".into(),
-            json!(self.battery.conservation),
-        );
         map
     }
 }
@@ -675,8 +664,7 @@ pub fn validate_setting(key: &str, value: &Value) -> Result<(), String> {
         | "soundscape.enabled"
         | "night_light.enabled"
         | "night_light.schedule"
-        | "power.auto_profile"
-        | "battery.conservation" => expect_bool(key, value).map(|_| ()),
+        | "power.auto_profile" => expect_bool(key, value).map(|_| ()),
         "power.default_profile" => expect_enum::<PowerProfileName>(key, value).map(|_| ()),
         "bar.mode" => expect_enum::<BarMode>(key, value).map(|_| ()),
         "bar.layout" => expect_enum::<BarLayout>(key, value).map(|_| ()),
@@ -751,7 +739,6 @@ pub fn is_known_setting(key: &str) -> bool {
             | "night_light.end_hour"
             | "power.auto_profile"
             | "power.default_profile"
-            | "battery.conservation"
     )
 }
 
@@ -902,7 +889,6 @@ pub fn settings_schema() -> Value {
                     .collect::<Vec<_>>(),
             ),
         ),
-        ("battery.conservation", boolean()),
     ];
     for (key, mut schema) in entries {
         if let (Some(default), Some(object)) = (defaults.get(key), schema.as_object_mut()) {
@@ -992,7 +978,6 @@ mod tests {
         assert!(validate_setting("power.default_profile", &json!("balanced")).is_ok());
         assert!(validate_setting("power.default_profile", &json!("power-saver")).is_ok());
         assert!(validate_setting("power.default_profile", &json!("turbo")).is_err());
-        assert!(validate_setting("battery.conservation", &json!(true)).is_ok());
     }
 
     #[test]

@@ -207,20 +207,6 @@ fn handle_request(
         Request::Subscribe { .. } => unreachable!("subscriptions are handled by the client loop"),
         Request::Unsubscribe { .. } => Response::Pong,
         Request::SetSetting { key, value } => {
-            if key == "battery.conservation" {
-                let enabled = value.as_bool().ok_or_else(|| IpcError {
-                    code: ErrorCode::InvalidParams,
-                    message: "invalid value for battery.conservation: value must be a boolean"
-                        .into(),
-                    details: BTreeMap::new(),
-                })?;
-                let percent = if enabled {
-                    noxd::providers::power::CONSERVATION_PERCENT
-                } else {
-                    100
-                };
-                power.set_charge_limit(percent).map_err(power_error)?;
-            }
             settings.set(&key, value.clone())?;
             if matches!(key.as_str(), "power.auto_profile" | "power.default_profile") {
                 power.reload().map_err(power_error)?;
@@ -357,22 +343,6 @@ fn handle_request(
                         });
                     }
                     power.set_profile(profile).map_err(power_error)?;
-                }
-                Action::PowerSetChargeLimit { percent } => {
-                    if !(1..=100).contains(&percent) {
-                        return Err(IpcError {
-                            code: ErrorCode::InvalidParams,
-                            message: "charge limit must be between 1 and 100".into(),
-                            details: BTreeMap::new(),
-                        });
-                    }
-                    power.set_charge_limit(percent).map_err(power_error)?;
-                    let value = json!(percent < 100);
-                    settings.set("battery.conservation", value.clone())?;
-                    let _ = bus.publish(noxd::SettingChangedEvent {
-                        key: "battery.conservation".into(),
-                        value,
-                    });
                 }
                 Action::NetworkWifiSetEnabled { enabled } => network
                     .send(noxd::providers::network::CommandRequest::WifiSetEnabled(
@@ -1160,24 +1130,6 @@ fn run() -> io::Result<()> {
         activity: activity_control.clone(),
         dev_resources: dev_resources_control.clone(),
     };
-    if settings_store
-        .get("battery.conservation")
-        .ok()
-        .and_then(|value| value.as_bool())
-        .unwrap_or(false)
-    {
-        if let Err(error) =
-            power_control.set_charge_limit(noxd::providers::power::CONSERVATION_PERCENT)
-        {
-            log_event(
-                "warn",
-                "charge_limit_unavailable",
-                None,
-                None,
-                Some(&error.to_string()),
-            );
-        }
-    }
     listener.set_nonblocking(true)?;
     log_event("info", "startup", Some(&socket), None, None);
     let mut clients: Vec<(std::sync::Weak<UnixStream>, thread::JoinHandle<()>)> = Vec::new();

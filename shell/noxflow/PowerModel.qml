@@ -36,14 +36,6 @@ ProviderModel {
         ? "fully charged"
         : chargingState.replace(/_/g, " ")
 
-    // ── Battery charge limit (sysfs threshold, when the hardware exposes it) ──
-    property var chargeLimit: null
-    property bool chargeLimitSupported: false
-    property bool chargeLimitWritable: false
-    readonly property bool chargeLimitActive: chargeLimitSupported
-        && chargeLimit !== null && chargeLimit !== undefined
-        && Number(chargeLimit) < 100
-
     // BatteryModel used to expose this as `present` and is now merged here.
     // Views still read `battery.present`, so keep the name.
     readonly property bool present: batteryPresent
@@ -104,10 +96,6 @@ ProviderModel {
         healthPercentage = Utils.nullableNumber(next.health_percentage);
         warningLevel = Utils.stringOr(next.warning_level, "unknown");
         critical = next.critical === true;
-        chargeLimit = Utils.nullableNumber(next.charge_limit);
-        chargeLimitSupported = next.charge_limit_supported === true;
-        chargeLimitWritable = next.charge_limit_writable === true;
-
         // Profile slice. Profiles are sourced from power-profiles-daemon
         // when present; the daemon's own field `profiles_available` is the
         // single source of truth. We never fabricate profile names.

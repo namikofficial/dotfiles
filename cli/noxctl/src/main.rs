@@ -1166,7 +1166,7 @@ fn toggle_direct_surface(surface: &str, json_output: bool) -> Result<(), CliErro
 }
 
 fn shell_ipc_call(function: &str) -> Result<(), CliError> {
-    let status = Command::new("quickshell")
+    let output = Command::new("quickshell")
         .args([
             "ipc",
             "-p",
@@ -1175,14 +1175,27 @@ fn shell_ipc_call(function: &str) -> Result<(), CliError> {
             "noxctl",
             function,
         ])
-        .status()
+        .output()
         .map_err(|e| CliError::Local(sanitize(&e.to_string())))?;
-    if status.success() {
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    // quickshell ipc still exits 0 when the target function does not exist
+    // (for example, a stale shell instance that has not reloaded new QML).
+    // Treat that response as a failed call so callers can fall back or report.
+    if stdout.contains("Function not found") || stderr.contains("Function not found") {
+        return Err(CliError::Local(format!(
+            "shell IPC call {function} failed: function not found (restart the shell service)"
+        )));
+    }
+    if output.status.success() {
         Ok(())
     } else {
-        Err(CliError::Local(format!(
-            "shell IPC call {function} failed with {status}"
-        )))
+        let detail = stderr.trim();
+        Err(CliError::Local(if detail.is_empty() {
+            format!("shell IPC call {function} failed with {}", output.status)
+        } else {
+            detail.to_owned()
+        }))
     }
 }
 

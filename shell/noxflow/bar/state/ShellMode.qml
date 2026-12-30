@@ -10,7 +10,7 @@ import "../../theme" as Theme
 //
 // The shell's creation settings live in Config/Appearance; this singleton
 // owns the W2.6 runtime state (bar layout, Flow State, shader, night-light,
-// live Hyprland tuner values, battery conservation, Pomodoro) and applies the
+// live Hyprland tuner values, Pomodoro) and applies the
 // matching Hyprland changes live. Values persist under
 // $XDG_STATE_HOME/noxflow/shell-w2.json so they survive shell restarts while
 // the noxd settings schema is still growing; SettingsPanel also mirrors the

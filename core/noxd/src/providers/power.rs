@@ -1,11 +1,10 @@
-//! Battery, AC, power-profile, and charge-limit provider.
+//! Battery, AC, and power-profile provider.
 //!
 //! Battery state is read from UPower over the system D-Bus. Power profiles
 //! use power-profiles-daemon's D-Bus interface when it is available, and the
 //! provider owns the AC/battery profile automation that used to live in an
-//! external 30-second watcher script. Charge limits use the standard sysfs
-//! battery threshold attributes when the hardware exposes them. The provider
-//! is deliberately observational about suspend/shutdown: it never requests
+//! external 30-second watcher script. The provider is deliberately
+//! observational about suspend/shutdown: it never requests
 //! either.
 
 use crate::{settings::SettingsStore, EventBus, ProviderEvent};
@@ -13,9 +12,7 @@ use noxflow_ipc::{ProviderState, ProviderStatus};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, HashMap},
-    fs::{self, OpenOptions},
-    io::{self, Write},
-    path::PathBuf,
+    io,
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc, Arc,
@@ -29,7 +26,6 @@ use zbus::{
 };
 
 pub const PROVIDER: &str = "power";
-pub const CONSERVATION_PERCENT: u8 = 80;
 const UPOWER_SERVICE: &str = "org.freedesktop.UPower";
 const UPOWER_PATH: &str = "/org/freedesktop/UPower";
 const UPOWER_INTERFACE: &str = "org.freedesktop.UPower";
@@ -41,7 +37,6 @@ const PROFILE_PATH: &str = "/org/freedesktop/UPower/PowerProfiles";
 const PROFILE_INTERFACE: &str = "org.freedesktop.UPower.PowerProfiles";
 const BATTERY_TYPE: u32 = 2;
 const LINE_POWER_TYPE: u32 = 1;
-const CHARGE_LIMIT_FILES: [&str; 2] = ["charge_control_end_threshold", "charge_stop_threshold"];
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -65,9 +60,6 @@ pub struct RawPowerSnapshot {
     pub active_profile: Option<String>,
     pub available_profiles: Vec<PowerProfile>,
     pub profiles_available: bool,
-    pub charge_limit: Option<u8>,
-    pub charge_limit_supported: bool,
-    pub charge_limit_writable: bool,
 }
 
 impl Default for RawPowerSnapshot {
@@ -84,9 +76,6 @@ impl Default for RawPowerSnapshot {
             active_profile: None,
             available_profiles: Vec::new(),
             profiles_available: false,
-            charge_limit: None,
-            charge_limit_supported: false,
-            charge_limit_writable: false,
         }
     }
 }
@@ -164,15 +153,6 @@ impl RawPowerSnapshot {
                     .collect::<Vec<_>>()),
             ),
             ("profiles_available".into(), json!(self.profiles_available)),
-            ("charge_limit".into(), option_json(self.charge_limit)),
-            (
-                "charge_limit_supported".into(),
-                json!(self.charge_limit_supported),
-            ),
-            (
-                "charge_limit_writable".into(),
-                json!(self.charge_limit_writable),
-            ),
         ]);
         ProviderState {
             provider: PROVIDER.into(),
@@ -200,7 +180,6 @@ fn warning_name(level: u32) -> &'static str {
 #[derive(Debug, Clone)]
 pub enum CommandRequest {
     SetProfile(String),
-    SetChargeLimit(u8),
     Refresh,
     Reload,
 }
@@ -223,10 +202,6 @@ impl Control {
 
     pub fn set_profile(&self, profile: String) -> io::Result<()> {
         self.send(CommandRequest::SetProfile(profile))
-    }
-
-    pub fn set_charge_limit(&self, percent: u8) -> io::Result<()> {
-        self.send(CommandRequest::SetChargeLimit(percent))
     }
 
     pub fn refresh(&self) -> io::Result<()> {
@@ -288,18 +263,6 @@ fn run(
                             apply_default = false;
                         } else if let Err(error) = &result {
                             publish_action_failure(&bus, "set_profile", error, previous.as_ref());
-                        }
-                        let _ = reply.send(result);
-                    }
-                    CommandRequest::SetChargeLimit(percent) => {
-                        let result = write_charge_limit(percent);
-                        if let Err(error) = &result {
-                            publish_action_failure(
-                                &bus,
-                                "set_charge_limit",
-                                error,
-                                previous.as_ref(),
-                            );
                         }
                         let _ = reply.send(result);
                     }
@@ -444,7 +407,7 @@ fn run(
 }
 
 fn changed_data(snapshot: &RawPowerSnapshot) -> BTreeMap<String, Value> {
-    // Send the complete state so profile availability, health, charge limits
+    // Send the complete state so profile availability and health
     // and timers cannot go stale in the shell's merged snapshot cache.
     snapshot.snapshot(ProviderStatus::Available).data
 }
@@ -545,14 +508,10 @@ fn read_snapshot(connection: &Connection) -> io::Result<RawPowerSnapshot> {
             .and_then(|proxy| proxy.get_property::<bool>("Online").ok());
     }
 
-    let (charge_limit, charge_limit_supported, charge_limit_writable) = read_charge_limit();
     let mut snapshot = RawPowerSnapshot {
         battery_present,
         ac_online,
         health_percentage,
-        charge_limit,
-        charge_limit_supported,
-        charge_limit_writable,
         ..Default::default()
     };
     if battery_present {
@@ -589,59 +548,6 @@ fn set_profile(connection: &Connection, profile: &str) -> io::Result<()> {
                 "power-profiles-daemon rejected profile '{profile}': {error}"
             ))
         })
-}
-
-fn charge_limit_path() -> Option<PathBuf> {
-    let entries = fs::read_dir("/sys/class/power_supply").ok()?;
-    let mut directories: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
-    directories.sort();
-    for directory in directories {
-        for file in CHARGE_LIMIT_FILES {
-            let candidate = directory.join(file);
-            if candidate.exists() {
-                return Some(candidate);
-            }
-        }
-    }
-    None
-}
-
-fn read_charge_limit() -> (Option<u8>, bool, bool) {
-    let Some(path) = charge_limit_path() else {
-        return (None, false, false);
-    };
-    let percent = fs::read_to_string(&path)
-        .ok()
-        .and_then(|text| text.trim().parse::<u8>().ok());
-    // Opening write-only checks permission without altering the threshold.
-    let writable = OpenOptions::new().write(true).open(&path).is_ok();
-    (percent, true, writable)
-}
-
-fn write_charge_limit(percent: u8) -> io::Result<()> {
-    if !(1..=100).contains(&percent) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("charge limit {percent} is out of range 1-100"),
-        ));
-    }
-    let path = charge_limit_path().ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::Unsupported,
-            "this battery does not expose a charge limit control",
-        )
-    })?;
-    let mut file = OpenOptions::new().write(true).open(&path).map_err(|error| {
-        io::Error::new(
-            error.kind(),
-            format!(
-                "cannot set charge limit on {}: {error}; run setup/install-charge-limit-udev.sh once so the desktop user can write it",
-                path.display()
-            ),
-        )
-    })?;
-    file.write_all(format!("{percent}\n").as_bytes())?;
-    file.flush()
 }
 
 fn profile(values: HashMap<String, OwnedValue>) -> Option<PowerProfile> {
@@ -710,18 +616,6 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_exposes_charge_limit_capability() {
-        let mut state = battery(1, Some(true));
-        state.charge_limit = Some(80);
-        state.charge_limit_supported = true;
-        state.charge_limit_writable = true;
-        let snapshot = state.snapshot(ProviderStatus::Available);
-        assert_eq!(snapshot.data["charge_limit"], json!(80));
-        assert_eq!(snapshot.data["charge_limit_supported"], json!(true));
-        assert_eq!(snapshot.data["charge_limit_writable"], json!(true));
-    }
-
-    #[test]
     fn state_changed_payload_carries_complete_snapshot_fields() {
         let mut state = battery(1, Some(true));
         state.profiles_available = true;
@@ -729,19 +623,6 @@ mod tests {
         let data = changed_data(&state);
         assert_eq!(data["profiles_available"], json!(true));
         assert_eq!(data["health_percentage"], json!(59.7));
-        assert_eq!(data["charge_limit_supported"], json!(false));
-    }
-
-    #[test]
-    fn charge_limit_rejects_out_of_range_percentages() {
-        assert_eq!(
-            write_charge_limit(0).unwrap_err().kind(),
-            io::ErrorKind::InvalidInput
-        );
-        assert_eq!(
-            write_charge_limit(101).unwrap_err().kind(),
-            io::ErrorKind::InvalidInput
-        );
     }
 
     #[test]
